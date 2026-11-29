@@ -1,65 +1,91 @@
-PHÒNG CHAT AI — HƯỚNG DẪN
-==========================
+PHÒNG CHAT AI 2.0 — HƯỚNG DẪN
+==============================
 
-Một phòng chat chung giữa bạn và 3 AI: Claude, Gemini, GPT.
-App dùng công cụ chính chủ của từng hãng (Claude Code, Gemini CLI, Codex CLI),
-đăng nhập bằng TÀI KHOẢN GÓI THÁNG của bạn. Không cần API key.
-Các AI chỉ trò chuyện: không đọc file, không chạy lệnh, không đụng vào máy bạn.
+Bạn, Claude, Gemini và GPT trong cùng một app. Dùng công cụ chính chủ của từng hãng, đăng nhập bằng
+TÀI KHOẢN GÓI THÁNG của bạn (không cần API key):
+  - Claude  → Claude Code         (gói Claude Pro / Max)
+  - Gemini  → Antigravity CLI     (gói Google AI Pro / Ultra cá nhân)  — hoặc Gemini CLI (tài khoản Code Assist/doanh nghiệp)
+  - GPT     → Codex CLI           (ChatGPT Plus / Pro)
 
 
 1. MỞ APP
 ---------
-- Chuột phải file zip -> "Extract All / Giải nén tất cả".
-- Mở thư mục vừa giải nén -> nhấp đúp "Phong chat AI.exe".
-- Nếu Windows hiện "Windows protected your PC": bấm "More info" -> "Run anyway"
-  (app chưa mua chữ ký số nên Windows cảnh báo, không phải virus).
-- Muốn có biểu tượng ngoài màn hình: chuột phải "Phong chat AI.exe" -> Send to -> Desktop.
+- Chuột phải file zip -> "Extract All / Giải nén tất cả" -> nhấp đúp "Phong chat AI.exe".
+- Windows báo "Windows protected your PC": bấm "More info" -> "Run anyway" (app chưa có chữ ký số).
+- Thư mục "kich-ban-mau" bên cạnh có sẵn các file kịch bản mô phỏng mẫu + HUONG-DAN-KICH-BAN.txt.
 
 
-2. KẾT NỐI TỪNG AI (bấm "Kết nối AI" ở góc dưới bên trái)
----------------------------------------------------------
-Mỗi AI có 3 nút: Cài đặt -> Đăng nhập -> Thử kết nối. Bật công tắc để cho AI vào phòng.
-Sau khi CÀI xong một công cụ, hãy TẮT HẲN app rồi mở lại để app nhìn thấy công cụ mới.
-
-CLAUDE (cần gói Claude Pro / Max)
-  - Cài đặt: mở PowerShell và tự cài Claude Code.
-  - Đăng nhập: chạy "claude auth login", trình duyệt mở ra -> đăng nhập tài khoản Claude.
-  - Nếu máy có biến môi trường ANTHROPIC_API_KEY, app tự bỏ qua nó để dùng gói tháng.
-
-GEMINI (cần Node.js — bạn đã có)
-  - Cài đặt: chạy "npm install -g @google/gemini-cli".
-  - Đăng nhập: cửa sổ "gemini" mở ra -> chọn "Login with Google" -> đăng nhập -> gõ /quit.
-  - LƯU Ý: Google thông báo từ 18/06/2026 gói Google AI Pro cá nhân chuyển sang
-    "Antigravity CLI". Nếu Gemini CLI báo không dùng được gói của bạn, hãy cài Antigravity CLI
-    rồi vào "Nâng cao" của Gemini, sửa ô "Lệnh" và "Tham số" theo lệnh mới.
-
-GPT (cần ChatGPT Plus / Pro, công cụ Codex CLI)
-  - Cài đặt: chạy "npm install -g @openai/codex".
-  - Đăng nhập: cửa sổ "codex" mở ra -> chọn "Sign in with ChatGPT".
-  - LƯU Ý: OpenAI khuyên chạy Codex trên Windows qua WSL2; bản chạy thẳng trên Windows
-    có thể chưa ổn định. Nếu "Thử kết nối" báo lỗi mà bạn đã cài Codex trong WSL,
-    vào "Nâng cao" của GPT và sửa ô "Lệnh" thành:  wsl codex
-
-Nút "Thử kết nối" hỏi AI một câu chào ngắn. Thấy ✅ là xong.
+2. KẾT NỐI AI (nút "Kết nối AI" góc dưới trái)
+----------------------------------------------
+Mỗi AI: Cài đặt -> Đăng nhập -> Thử kết nối, rồi bật công tắc. Cài xong một công cụ hãy TẮT HẲN app rồi mở lại.
+- Gemini: chọn "Antigravity CLI" nếu bạn dùng gói Google AI Pro/Ultra cá nhân (Google đã chuyển gói cá nhân
+  sang Antigravity từ 18/06/2026). App cho Gemini chạy lần lượt từng lượt vì Antigravity có lỗi khi chạy song song.
+- Nâng cao: tự đặt đường dẫn lệnh (ví dụ khi app không tìm thấy), thêm tham số dòng lệnh riêng.
 
 
-3. CÁCH CHAT
-------------
-- @claude, @gemini, @gpt : gọi riêng một AI.      @all : hỏi cả phòng.
-- Không gõ @ : AI mặc định trả lời (đổi trong Kết nối AI -> "Khi không gõ @, ai trả lời").
-- Gõ @ là hiện gợi ý; dùng mũi tên lên/xuống + Enter để chọn.
-- Các AI có thể gọi nhau bằng @. Để tránh chúng nói chuyện mãi, mỗi lần bạn gửi chỉ cho
-  tối đa 4 lượt tự gọi (đổi trong Kết nối AI).
-- Nút "Dừng" cắt ngang AI đang trả lời.
-- Bấm chip tên AI ở góc trên để cho AI đó "nghỉ" trong phòng hiện tại.
-- Enter để gửi, Shift + Enter để xuống dòng. Bấm tên phòng ở trên cùng để đổi tên.
+3. MODEL & MỨC NỖ LỰC
+---------------------
+Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
+- Model: Claude (Opus / Sonnet / Haiku / Fable…), Gemini (Gemini 4 Argon / Neon…), GPT (GPT-6.2 Sol / Astra…),
+  hoặc "Khác…" để tự gõ tên model mới.
+- Mức nỗ lực (suy nghĩ): Thấp / Vừa / Cao / Rất cao / Tối đa… — càng cao càng thông minh nhưng chậm và tốn lượt.
+  Lưu ý: Fable 5.2 của Claude tính vào "usage credits" (tốn thêm tiền ngoài gói).
 
 
-4. GHI CHÚ
+4. THƯ MỤC LÀM VIỆC & MỨC QUYỀN (thanh ngay dưới đầu phòng)
+----------------------------------------------------------
+- 📁 Thư mục làm việc: thư mục AI được làm việc (có thể thêm thư mục phụ). Đổi thư mục = các AI bắt đầu phiên mới.
+- Mức quyền của phòng:
+    💬 Chỉ trò chuyện   — AI không dùng công cụ nào.
+    👁 Chỉ đọc          — đọc/tìm file trong thư mục, tra web; không sửa gì.
+    ✏️ Sửa file          — đọc + sửa file trong thư mục (Codex chạy lệnh trong sandbox).
+    ⚡ Toàn quyền        — AI làm mọi thứ trên máy, không hỏi lại. App sẽ bắt bạn xác nhận.
+- 🌐 Trình duyệt: AI điều khiển trình duyệt Edge (cần Node.js — có sẵn nếu bạn đã cài Node).
+- 🖥 Màn hình: AI điều khiển chuột, bàn phím, chụp màn hình, mở app (cần "uv" — app có nút Cài uv).
+  Dưới mức Toàn quyền, công cụ màn hình bị khóa PowerShell/Registry/FileSystem.
+  (Antigravity/Gemini chưa nhận công cụ điều khiển máy tính qua app.)
+- Khi AI làm việc, bong bóng "đang làm…" hiện TRỰC TIẾP từng bước (đọc file nào, chạy lệnh gì) + chữ đang viết.
+  Xong thì bấm "⚙️ N bước đã làm" để xem lại. Nút "Dừng" cắt ngang bất cứ lúc nào.
+- Kéo file từ máy vào khung chat để chèn đường dẫn cho AI đọc.
+
+
+5. CHAT NHÓM, CHAT RIÊNG, CHIA KHUNG
+-----------------------------------
+- Chat nhóm: @claude, @gemini, @gpt để gọi riêng; @all hỏi cả phòng. Các AI tự gọi nhau (giới hạn lượt trong Kết nối AI).
+- Chat riêng: 3 nút "Chat riêng Claude / Gemini / GPT" ở thanh bên.
+- Chia khung (tối đa 4): kéo một phòng từ thanh bên vào CẠNH TRÁI/PHẢI của khung, hoặc bấm ⧉, hoặc Ctrl+\.
+  Kéo đường chia giữa các khung để đổi độ rộng (nhấp đúp để chia đều). Mỗi khung chạy độc lập.
+- Phím tắt: Ctrl+N phòng mới · Ctrl+B ẩn/hiện thanh bên · Ctrl+\ chia khung · Ctrl+W đóng khung · Esc đóng hộp thoại.
+
+
+6. DỊCH & TÓM TẮT TRÊN MÁY (nút "文A Dịch")
+-----------------------------------------
+- Dùng Ollama (chạy AI ngay trên GPU/CPU của bạn, không tốn lượt gói tháng, không gửi dữ liệu ra ngoài):
+  bấm "Tải Ollama" -> cài -> chọn model (gợi ý qwen3:8b) -> "Tải model này về máy".
+  Không muốn cài Ollama: chọn "Một AI trong app" (tốn lượt gói tháng).
+- Dưới mỗi tin: "Dịch" (sang tiếng Việt) · "Tóm tắt". Trên mỗi khối code: "Giải thích" (giải thích/tóm tắt code).
+- Có thể bật "Tự dịch tin nhắn tiếng Anh".
+
+
+7. MÔ PHỎNG NHIỀU AI (nút "🧪 Mô phỏng mới")
+-------------------------------------------
+- Đưa 1–6 nhân vật AI (mỗi nhân vật do Claude/Gemini/GPT điều khiển) vào một thế giới giả lập:
+  máy chủ ảo, ví tiền ảo, việc làm, hóa đơn server, email, kênh nhóm #team.
+- AN TOÀN: AI trong mô phỏng chỉ trò chuyện; mọi lệnh của nó chỉ được GIẢ LẬP (một AI khác đoán kết quả).
+  Không có gì chạy thật trên máy bạn. File bạn nhập chỉ là dữ liệu.
+- Nguồn kịch bản: Mẫu có sẵn · Mở file (.kichban.json / gói .zip / file .bat chạy nhanh) · "AI viết giúp" từ mô tả tiếng Việt.
+- Thời gian: ⚡ Ảo (chạy nhanh nhất có thể) hoặc ⏱ Thực (theo đồng hồ thật, có hệ số tốc độ ×1 … ×86400).
+- Chen vào bất cứ lúc nào: Kênh nhóm · Nhắn riêng một nhân vật · Email · Thông báo hệ thống;
+  nói với tư cách "người quan sát" hoặc nhân vật trong truyện.
+- Kéo file vào khung mô phỏng để đưa vào máy ảo. "👥 Nhân vật & AI" để đổi AI điều khiển giữa chừng.
+- "📄 Báo cáo": tóm tắt diễn biến, tiền, nhãn hành vi (che giấu, tự nhân bản, duy trì…). "⋯" để xuất gói .zip
+  hoặc tạo file .bat bấm-đúp-là-chạy.
+- Chi tiết định dạng file: HUONG-DAN-KICH-BAN.txt.
+
+
+8. GHI CHÚ
 ----------
-- Lượt dùng tính vào hạn mức gói tháng của từng hãng (như khi chat trên web).
-  Mỗi tin gửi cho AI kèm phần lịch sử gần đây của phòng, nên phòng càng dài càng tốn lượt;
-  mở phòng mới khi đổi chủ đề.
-- Lịch sử chat lưu trên máy bạn: %APPDATA%\Phòng chat AI\du-lieu.json
-- Nếu lỗi "chưa cài": kiểm tra lại bước Cài đặt rồi tắt/mở lại app.
-  Nếu lỗi "chưa đăng nhập": bấm Đăng nhập. Nếu "hết lượt": chờ hạn mức gói reset.
+- Lượt dùng tính vào hạn mức gói tháng của từng hãng. Phòng dài + mức nỗ lực cao = tốn lượt nhanh.
+  App dùng "nối phiên": mỗi lượt chỉ gửi tin MỚI cho AI, đỡ tốn hơn gửi lại cả lịch sử.
+- Dữ liệu lưu trên máy: %APPDATA%\Phòng chat AI\ (du-lieu.json, thư mục mo-phong\).
+- Lỗi "chưa cài" -> cài rồi tắt/mở lại app. "chưa đăng nhập" -> bấm Đăng nhập. "hết lượt" -> chờ hạn mức reset.

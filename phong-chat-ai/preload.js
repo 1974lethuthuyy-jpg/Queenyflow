@@ -1,13 +1,87 @@
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
+
+const goi = (kenh) => (...thamSo) => ipcRenderer.invoke(kenh, ...thamSo);
+
+// Đăng ký nghe sự kiện từ tiến trình chính; trả về hàm hủy đăng ký.
+function nghe(kenh, cb) {
+  const xuLy = (_e, duLieu) => cb(duLieu);
+  ipcRenderer.on(kenh, xuLy);
+  return () => ipcRenderer.removeListener(kenh, xuLy);
+}
 
 contextBridge.exposeInMainWorld("api", {
-  docDuLieu: () => ipcRenderer.invoke("du-lieu:doc"),
-  luuDuLieu: (d) => ipcRenderer.invoke("du-lieu:luu", d),
-  hoi: (id, prompt, maYeuCau) => ipcRenderer.invoke("ai:hoi", { id, prompt, maYeuCau }),
-  dung: (maYeuCau) => ipcRenderer.invoke("ai:dung", maYeuCau),
-  kiemTra: (id) => ipcRenderer.invoke("ai:kiem-tra", id),
-  caiDat: (id) => ipcRenderer.invoke("ai:cai-dat", id),
-  dangNhap: (id) => ipcRenderer.invoke("ai:dang-nhap", id),
-  macDinh: (id) => ipcRenderer.invoke("ai:mac-dinh", id),
   nenTang: process.platform,
+
+  // dữ liệu
+  docDuLieu: goi("du-lieu:doc"),
+  luuDuLieu: goi("du-lieu:luu"),
+
+  // AI
+  hoi: (yeuCau) => ipcRenderer.invoke("ai:hoi", yeuCau),
+  dung: goi("ai:dung"),
+  kiemTra: goi("ai:kiem-tra"),
+  engine: goi("ai:engine"),
+  caiDat: goi("ai:cai-dat"),
+  dangNhap: goi("ai:dang-nhap"),
+  macDinh: goi("ai:mac-dinh"),
+  onSuKienAi: (cb) => nghe("ai:su-kien", cb),
+
+  // thư mục & máy tính
+  chonThuMuc: goi("thu-muc:chon"),
+  moThuMuc: goi("thu-muc:mo"),
+  kiemTraMayTinh: goi("may-tinh:kiem-tra"),
+  caiMayTinh: goi("may-tinh:cai"),
+  duongDanCuaFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file) || "";
+    } catch {
+      return "";
+    }
+  },
+
+  // dịch & tóm tắt trên máy
+  dich: {
+    kiemTra: goi("dich:kiem-tra"),
+    goiY: goi("dich:goi-y"),
+    caiOllama: goi("dich:cai-ollama"),
+    taiModel: (yc) => ipcRenderer.invoke("dich:tai-model", yc),
+    laTiengAnh: goi("dich:la-tieng-anh"),
+    chay: (yc) => ipcRenderer.invoke("dich:chay", yc),
+    huy: goi("dich:huy"),
+    onTienDo: (cb) => nghe("dich:tien-do", cb),
+    onTaiTienDo: (cb) => nghe("dich:tai-tien-do", cb),
+  },
+
+  // mô phỏng
+  moPhong: {
+    dsMau: goi("mo-phong:ds-mau"),
+    docMau: goi("mo-phong:doc-mau"),
+    docDuongDan: goi("mo-phong:doc-duong-dan"),
+    moFile: goi("mo-phong:mo-file"),
+    kiemTraText: goi("mo-phong:kiem-tra-text"),
+    viet: (yc) => ipcRenderer.invoke("mo-phong:viet", yc),
+    luuFile: (yc) => ipcRenderer.invoke("mo-phong:luu-file", yc),
+    xuatMau: goi("mo-phong:xuat-mau"),
+    xuatGoi: goi("mo-phong:xuat-goi"),
+    taoBat: goi("mo-phong:tao-bat"),
+    tao: (yc) => ipcRenderer.invoke("mo-phong:tao", yc),
+    thongTin: goi("mo-phong:thong-tin"),
+    chay: goi("mo-phong:chay"),
+    dieuKhien: (yc) => ipcRenderer.invoke("mo-phong:dieu-khien", yc),
+    tuyChon: (yc) => ipcRenderer.invoke("mo-phong:tuy-chon", yc),
+    guiTin: (yc) => ipcRenderer.invoke("mo-phong:gui-tin", yc),
+    themTep: (yc) => ipcRenderer.invoke("mo-phong:them-tep", yc),
+    baoCao: goi("mo-phong:bao-cao"),
+    lamLai: goi("mo-phong:lam-lai"),
+    xoa: goi("mo-phong:xoa"),
+    onSuKien: (cb) => nghe("mo-phong:su-kien", cb),
+    onTrangThai: (cb) => nghe("mo-phong:trang-thai", cb),
+    onDangViet: (cb) => nghe("mo-phong:dang-viet", cb),
+    onNgung: (cb) => nghe("mo-phong:ngung", cb),
+    onVietTienDo: (cb) => nghe("mo-phong:viet-tien-do", cb),
+  },
+
+  // khởi động từ file .bat
+  thamSoKhoiDong: goi("khoi-dong:tham-so"),
+  onThamSoMoi: (cb) => nghe("khoi-dong:tham-so-moi", cb),
 });

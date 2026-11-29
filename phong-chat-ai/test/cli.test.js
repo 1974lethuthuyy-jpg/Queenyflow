@@ -1,4 +1,5 @@
-// Kiểm thử cli.js bằng các "CLI giả" (script node) thay cho Claude/Gemini/Codex thật.
+// Kiểm thử cli.js bằng các "CLI giả" (script node) mô phỏng định dạng luồng sự kiện của Claude Code,
+// Codex CLI, Gemini CLI và Antigravity CLI. Không gọi AI thật.
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
@@ -15,73 +16,226 @@ function taoGia(ten, code) {
   return `${node} ${JSON.stringify(f)}`;
 }
 
-const docStdin = `let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>main(s));`;
+const in1 = (o) => `process.stdout.write(JSON.stringify(${o})+"\\n");`;
 
+// Claude giả: đọc 1 dòng stream-json từ stdin, phát init → delta → assistant(tool_use) → tool_result → result.
 const claudeGia = taoGia(
   "claude",
-  `${docStdin}function main(s){const a=process.argv.slice(2);process.stdout.write(JSON.stringify({type:"result",is_error:false,result:"Xin chào! args="+JSON.stringify(a)+" key="+(process.env.ANTHROPIC_API_KEY||"none")+" len="+s.length}));}`,
+  `const a=process.argv.slice(2);let buf="";
+if(a.includes("--resume")&&a[a.indexOf("--resume")+1]==="hong"){${in1(`{type:"result",subtype:"success",is_error:true,result:"No conversation found with session ID: hong"}`)}process.exit(1);}
+process.stdin.on("data",d=>{buf+=d;const i=buf.indexOf("\\n");if(i<0)return;const m=JSON.parse(buf.slice(0,i));buf="__done__";
+const sid=a.includes("--resume")?a[a.indexOf("--resume")+1]:(a[a.indexOf("--session-id")+1]||"none");
+${in1(`{type:"system",subtype:"init",session_id:sid,model:"claude-opus-5-5",effort:"high",permissionMode:"default"}`)}
+${in1(`{type:"stream_event",event:{type:"content_block_delta",delta:{type:"text_delta",text:"Đang "}}}`)}
+${in1(`{type:"stream_event",event:{type:"content_block_delta",delta:{type:"text_delta",text:"đọc."}}}`)}
+${in1(`{type:"assistant",message:{content:[{type:"text",text:"Đang đọc."},{type:"tool_use",id:"t1",name:"Read",input:{file_path:"/x/a.txt"}}]}}`)}
+${in1(`{type:"user",message:{content:[{type:"tool_result",tool_use_id:"t1",content:"abc",is_error:false}]}}`)}
+${in1(`{type:"result",subtype:"success",is_error:false,session_id:sid,result:"XONG args="+JSON.stringify(a)+" key="+(process.env.ANTHROPIC_API_KEY||"none")+" prompt="+m.message.content}`)}
+});process.stdin.on("end",()=>process.exit(0));`,
 );
-const geminiGia = taoGia("gemini", `${docStdin}function main(s){console.log("Loaded cached credentials.");console.log(JSON.stringify({response:"Gemini đây: "+s.split("\\n")[0]}));}`);
+
+// Codex giả: đọc hết stdin, phát JSONL, ghi -o.
 const codexGia = taoGia(
   "codex",
-  `${docStdin}function main(s){const a=process.argv.slice(2);const f=a[a.indexOf("--output-last-message")+1];require("fs").writeFileSync(f,"GPT trả lời: "+s.trim());console.log("[log] thinking...");}`,
+  `const a=process.argv.slice(2);let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{
+${in1(`{type:"thread.started",thread_id:"th-1"}`)}
+${in1(`{type:"item.started",item:{id:"item_0",type:"command_execution",command:"ls",status:"in_progress"}}`)}
+${in1(`{type:"item.completed",item:{id:"item_0",type:"command_execution",command:"ls",aggregated_output:"a.txt",exit_code:0,status:"completed"}}`)}
+${in1(`{type:"item.completed",item:{id:"item_1",type:"agent_message",text:"GPT xong: "+s.trim()+" args="+JSON.stringify(a)}}`)}
+${in1(`{type:"turn.completed",usage:{}}`)}
+const o=a[a.indexOf("-o")+1];if(o)require("fs").writeFileSync(o,"tu file");});`,
 );
-const chuaDangNhap = taoGia("login", `console.error("Error: Not logged in. Please run /login");process.exit(1);`);
-const hetLuot = taoGia("quota", `console.log(JSON.stringify({is_error:true,result:"Claude AI usage limit reached"}));process.exit(1);`);
-const cham = taoGia("slow", `setTimeout(()=>console.log(JSON.stringify({result:"muộn"})),20000);`);
 
-const hoi = (cauHinh, prompt, them = {}) =>
-  cli.hoi({ id: them.id || "claude", cauHinh: { model: "", ...cauHinh }, prompt, thuMucApp: tam, maYeuCau: them.ma, thoiGianToiDaMs: them.ms });
+// Gemini CLI giả.
+const geminiGia = taoGia(
+  "gemini",
+  `const a=process.argv.slice(2);let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{
+${in1(`{type:"init",session_id:"g-1",model:"auto"}`)}
+${in1(`{type:"message",role:"assistant",content:"Để mình xem. ",delta:true}`)}
+${in1(`{type:"tool_use",tool_name:"read_file",tool_id:"r1",parameters:{file_path:"a.txt"}}`)}
+${in1(`{type:"tool_result",tool_id:"r1",status:"success",output:"abc"}`)}
+${in1(`{type:"message",role:"assistant",content:"Gemini xong. env="+(process.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH?require("fs").readFileSync(process.env.GEMINI_CLI_SYSTEM_SETTINGS_PATH,"utf8"):"none")+" args="+JSON.stringify(a),delta:true}`)}
+${in1(`{type:"result",status:"success",stats:{}}`)}
+});`,
+);
 
-test("Claude: đọc .result, xóa API key, bỏ --model rỗng, prompt qua stdin", async () => {
+// Antigravity giả: prompt trong argv sau -p, stdin đóng; ghi thời điểm chạy để kiểm tra hàng chờ.
+const nhatKyAgy = path.join(tam, "agy-log.txt");
+const agyGia = taoGia(
+  "agy",
+  `const a=process.argv.slice(2);const fs=require("fs");fs.appendFileSync(${JSON.stringify(nhatKyAgy)},"start "+Date.now()+"\\n");
+setTimeout(()=>{fs.appendFileSync(${JSON.stringify(nhatKyAgy)},"end "+Date.now()+"\\n");
+const p=a[a.indexOf("-p")+1];
+if(p==="nhieu-dong"){process.stdout.write(JSON.stringify({conversation_id:"c-9",status:"SUCCESS",response:"nhiều dòng ok"},null,2));return;}
+${in1(`{type:"init",model:"gemini-4-argon"}`)}
+${in1(`{type:"step_update",tool_info:{name:"read_file",parameters:{path:"a.txt"},output:"x"}}`)}
+${in1(`{type:"result",conversation_id:"c-1",status:"SUCCESS",response:"AGY: "+p+" args="+JSON.stringify(a)}`)}
+},250);`,
+);
+
+const cham = taoGia("slow", `setTimeout(()=>{},60000);process.stdin.resume();`);
+
+const hoi = (engine, lenh, them = {}) =>
+  cli.hoi({
+    id: them.id || "claude",
+    cauHinh: { engine, lenh, model: them.model || "", effort: them.effort || "", thamSoThem: [] },
+    phong: { id: "p1", quyen: them.quyen || "chat", mayTinh: them.mayTinh || {}, thuMuc: them.thuMuc, thuMucThem: [] },
+    phien: them.phien || null,
+    motLan: !!them.motLan,
+    prompt: them.prompt || "Xin chào",
+    thuMucApp: tam,
+    maYeuCau: them.ma,
+    thoiGianToiDaMs: them.ms,
+    onSuKien: them.onSuKien || (() => {}),
+  });
+
+test("Claude: stream-json vào/ra, sự kiện trực tiếp, xóa API key, chế độ chat tắt công cụ", async () => {
   process.env.ANTHROPIC_API_KEY = "sk-gia";
-  const kq = await hoi({ ...cli.AI_MAC_DINH.claude, lenh: claudeGia, model: "" }, "Chào cả nhà — có dấu “ngoặc” và 'nháy' & | > <");
+  const suKien = [];
+  const kq = await hoi("claude", claudeGia, { prompt: "Chào “bạn” & | <x>", onSuKien: (e) => suKien.push(e) });
   delete process.env.ANTHROPIC_API_KEY;
   assert.equal(kq.ok, true, kq.text);
-  assert.match(kq.text, /^Xin chào!/);
+  assert.match(kq.text, /^XONG/);
   assert.match(kq.text, /key=none/);
-  assert.ok(!kq.text.includes('"--model"'), kq.text);
-  assert.ok(kq.text.includes('"--tools",""'), kq.text);
-  assert.match(kq.text, /len=\d+/);
+  assert.match(kq.text, /prompt=Chào “bạn” & \| <x>/);
+  const args = JSON.parse(/args=(\[.*?\]) key=/.exec(kq.text)[1]);
+  assert.deepEqual(args.slice(args.indexOf("--tools"), args.indexOf("--tools") + 2), ["--tools", ""]);
+  assert.ok(args.includes("--disallowedTools"));
+  assert.ok(args.includes("--session-id"));
+  assert.ok(kq.phien && kq.phien !== "none");
+  assert.equal(kq.model, "claude-opus-5-5");
+  assert.ok(suKien.some((e) => e.loai === "chu" && e.text.includes("Đang đọc.")));
+  const buoc = suKien.filter((e) => e.loai === "buoc" && e.id === "t1");
+  assert.equal(buoc[0].trangThai, "dang");
+  assert.equal(buoc[0].ten, "Đọc file");
+  assert.equal(buoc.at(-1).trangThai, "xong");
 });
 
-test("Claude: giữ --model khi có giá trị", async () => {
-  const kq = await hoi({ ...cli.AI_MAC_DINH.claude, lenh: claudeGia, model: "sonnet" }, "hi");
-  assert.ok(kq.text.includes('"--model","sonnet"'), kq.text);
+test("Claude: model/effort, toàn quyền, MCP máy tính, nối phiên, một lần", async () => {
+  const kq = await hoi("claude", claudeGia, { model: "opus", effort: "max", quyen: "toan", mayTinh: { trinhDuyet: true, manHinh: true }, phien: "abc" });
+  const args = JSON.parse(/args=(\[.*?\]) key=/.exec(kq.text)[1]);
+  const lay = (co) => args[args.indexOf(co) + 1];
+  assert.equal(lay("--model"), "opus");
+  assert.equal(lay("--effort"), "max");
+  assert.equal(lay("--permission-mode"), "bypassPermissions");
+  assert.equal(lay("--resume"), "abc");
+  assert.ok(args.includes("--mcp-config"));
+  const sua = await hoi("claude", claudeGia, { quyen: "sua", mayTinh: { trinhDuyet: true } });
+  const a2 = JSON.parse(/args=(\[.*?\]) key=/.exec(sua.text)[1]);
+  assert.equal(a2[a2.indexOf("--permission-mode") + 1], "acceptEdits");
+  assert.ok(a2.includes("mcp__trinh-duyet__*"));
+  const motLan = await hoi("claude", claudeGia, { motLan: true, phien: "abc" });
+  const a3 = JSON.parse(/args=(\[.*?\]) key=/.exec(motLan.text)[1]);
+  assert.ok(a3.includes("--no-session-persistence"));
+  assert.ok(!a3.includes("--resume"));
 });
 
-test("Gemini: bỏ qua dòng log, đọc .response", async () => {
-  const kq = await hoi({ ...cli.AI_MAC_DINH.gemini, lenh: geminiGia, model: "auto" }, "Dòng đầu\nDòng hai", { id: "gemini" });
-  assert.deepEqual(kq, { ok: true, text: "Gemini đây: Dòng đầu" });
+test("MCP: Windows-MCP dưới mức toàn quyền bị loại PowerShell/Registry/FileSystem; chat thì không có MCP", () => {
+  const d = cli.mayChuMcp({ quyen: "sua", mayTinh: { trinhDuyet: true, manHinh: true }, phongId: "p/../x" }, tam);
+  assert.ok(d["trinh-duyet"] && d["man-hinh"]);
+  assert.equal(d["man-hinh"].env.WINDOWS_MCP_EXCLUDE_TOOLS, "PowerShell,Registry,FileSystem");
+  assert.ok(d["trinh-duyet"].args.join(" ").includes(path.join(tam, "trinh-duyet", "px")));
+  const toan = cli.mayChuMcp({ quyen: "toan", mayTinh: { manHinh: true } }, tam);
+  assert.equal(toan["man-hinh"].env.WINDOWS_MCP_EXCLUDE_TOOLS, undefined);
+  assert.deepEqual(cli.mayChuMcp({ quyen: "chat", mayTinh: { trinhDuyet: true } }, tam), {});
 });
 
-test("Codex: đọc câu trả lời từ file --output-last-message", async () => {
-  const kq = await hoi({ ...cli.AI_MAC_DINH.gpt, lenh: codexGia }, "Ping", { id: "gpt" });
-  assert.deepEqual(kq, { ok: true, text: "GPT trả lời: Ping" });
+test("Claude: phiên hỏng → loiPhien để app thử lại phiên mới", async () => {
+  const kq = await hoi("claude", claudeGia, { phien: "hong" });
+  assert.equal(kq.ok, false);
+  assert.equal(kq.loiPhien, true);
 });
 
-test("Lỗi: chưa cài / chưa đăng nhập / hết lượt", async () => {
-  const chuaCai = await hoi({ ...cli.AI_MAC_DINH.claude, lenh: "lenh-khong-ton-tai-xyz" }, "hi");
-  assert.equal(chuaCai.ok, false);
-  assert.match(chuaCai.text, /chưa được cài/);
-  const dn = await hoi({ ...cli.AI_MAC_DINH.claude, lenh: chuaDangNhap }, "hi");
-  assert.match(dn.text, /chưa đăng nhập/);
-  const ql = await hoi({ ...cli.AI_MAC_DINH.claude, lenh: hetLuot }, "hi");
-  assert.match(ql.text, /hết lượt/);
+test("Codex: JSONL, bước lệnh, câu trả lời cuối, cờ sandbox theo mức quyền", async () => {
+  const suKien = [];
+  const kq = await hoi("codex", codexGia, { id: "gpt", quyen: "sua", effort: "high", model: "gpt-6.2-sol", prompt: "Ping", onSuKien: (e) => suKien.push(e) });
+  assert.equal(kq.ok, true, kq.text);
+  assert.match(kq.text, /^GPT xong: Ping/);
+  assert.equal(kq.phien, "th-1");
+  const args = JSON.parse(/args=(\[.*\])$/.exec(kq.text)[1]);
+  assert.equal(args[args.indexOf("-s") + 1], "workspace-write");
+  assert.ok(args.includes('model_reasoning_effort="high"'));
+  assert.equal(args.at(-1), "-");
+  assert.ok(suKien.some((e) => e.loai === "buoc" && e.trangThai === "xong" && e.moTa === "ls"));
+  const tiep = await hoi("codex", codexGia, { id: "gpt", quyen: "toan", phien: "th-1", prompt: "Tiếp" });
+  const a2 = JSON.parse(/args=(\[.*\])$/.exec(tiep.text)[1]);
+  assert.ok(a2.includes("--dangerously-bypass-approvals-and-sandbox"));
+  assert.ok(a2.indexOf("-C") < a2.indexOf("resume"), "cờ -C phải đứng trước resume");
+  assert.equal(a2[a2.indexOf("resume") + 1], "th-1");
+  const chat = await hoi("codex", codexGia, { id: "gpt", quyen: "chat", motLan: true });
+  const a3 = JSON.parse(/args=(\[.*\])$/.exec(chat.text)[1]);
+  assert.ok(a3.includes("features.shell_tool=false"));
+  assert.ok(a3.includes("--ephemeral"));
+});
+
+test("Gemini CLI: stream-json, văn bản sau công cụ cuối, file cài đặt riêng cho chat/effort", async () => {
+  const kq = await hoi("gemini-cli", geminiGia, { id: "gemini", quyen: "chat", effort: "low" });
+  assert.equal(kq.ok, true, kq.text);
+  assert.match(kq.text, /^Gemini xong\./);
+  assert.match(kq.text, /"core":\[\]/);
+  assert.match(kq.text, /"thinkingLevel":"LOW"/);
+  assert.equal(kq.phien, "g-1");
+});
+
+test("Antigravity: prompt qua -p, đọc result, JSON nhiều dòng, chế độ theo mức quyền", async () => {
+  const kq = await hoi("agy", agyGia, { id: "gemini", quyen: "sua", prompt: "câu hỏi" });
+  assert.equal(kq.ok, true, kq.text);
+  assert.match(kq.text, /^AGY: câu hỏi/);
+  assert.equal(kq.phien, "c-1");
+  const args = JSON.parse(/args=(\[.*\])$/.exec(kq.text)[1]);
+  assert.equal(args[args.indexOf("--mode") + 1], "accept-edits");
+  const nhieu = await hoi("agy", agyGia, { id: "gemini", prompt: "nhieu-dong" });
+  assert.equal(nhieu.text, "nhiều dòng ok");
+  assert.equal(nhieu.phien, "c-9");
+});
+
+test("Antigravity: chạy lần lượt (hàng chờ) và hủy được yêu cầu đang chờ", async () => {
+  fs.rmSync(nhatKyAgy, { force: true });
+  const p1 = hoi("agy", agyGia, { id: "gemini", ma: "q1" });
+  const p2 = hoi("agy", agyGia, { id: "gemini", ma: "q2" });
+  const p3 = hoi("agy", agyGia, { id: "gemini", ma: "q3" });
+  cli.dung("q3");
+  const [k1, k2, k3] = await Promise.all([p1, p2, p3]);
+  assert.equal(k1.ok, true);
+  assert.equal(k2.ok, true);
+  assert.equal(k3.daDung, true);
+  const dong = fs.readFileSync(nhatKyAgy, "utf8").trim().split("\n");
+  assert.deepEqual(dong.map((d) => d.split(" ")[0]), ["start", "end", "start", "end"], "không được chạy chồng nhau");
 });
 
 test("Dừng giữa chừng và quá thời gian", async () => {
-  const p = hoi({ ...cli.AI_MAC_DINH.claude, lenh: cham }, "hi", { ma: "m1" });
+  const p = hoi("codex", cham, { id: "gpt", ma: "m1" });
   setTimeout(() => cli.dung("m1"), 300);
   const t0 = Date.now();
   const kq = await p;
   assert.equal(kq.daDung, true);
   assert.ok(Date.now() - t0 < 5000);
-  const qua = await hoi({ ...cli.AI_MAC_DINH.claude, lenh: cham }, "hi", { ms: 500 });
+  const qua = await hoi("codex", cham, { id: "gpt", ms: 500 });
   assert.match(qua.text, /quá lâu/);
 });
 
-test("kiemTra: có và không có công cụ", async () => {
-  assert.equal((await cli.kiemTra({ lenh: node })).daCai, true);
-  assert.equal((await cli.kiemTra({ lenh: "lenh-khong-ton-tai-xyz" })).daCai, false);
+test("Lỗi: chưa cài / thư mục không tồn tại", async () => {
+  const chuaCai = await hoi("claude", "lenh-khong-ton-tai-xyz");
+  assert.equal(chuaCai.ok, false);
+  assert.match(chuaCai.text, /chưa được cài/);
+  const thuMuc = await hoi("claude", claudeGia, { thuMuc: path.join(tam, "khong-co") });
+  assert.match(thuMuc.text, /không còn tồn tại/);
+});
+
+test("giaiLenh/tachLenh và kiemTra", async () => {
+  assert.deepEqual(cli.tachLenh(`node "a b.js" --x 'y z'`), ["node", "a b.js", "--x", "y z"]);
+  const g = cli.giaiLenh(`${node} x.js`);
+  assert.equal(g.file, process.execPath);
+  assert.deepEqual(g.thamSoDau, ["x.js"]);
+  assert.equal((await cli.kiemTra({ engine: "claude", lenh: node })).daCai, true);
+  assert.equal((await cli.kiemTra({ engine: "claude", lenh: "lenh-khong-ton-tai-xyz" })).daCai, false);
+});
+
+test("moTaEngine có đủ 4 engine với model và mức nỗ lực", () => {
+  const m = cli.moTaEngine();
+  for (const k of ["claude", "codex", "gemini-cli", "agy"]) {
+    assert.ok(m[k].models.length >= 1, k);
+    assert.ok(Array.isArray(m[k].efforts), k);
+  }
+  assert.equal(m.agy.khongMayTinh, true);
 });

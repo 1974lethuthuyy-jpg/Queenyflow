@@ -1,0 +1,687 @@
+// Các hộp thoại: chung, xác nhận, nhập chữ, Kết nối AI, Giao diện, Dịch, Mô phỏng mới, Báo cáo.
+(function () {
+  const PCA = window.PCA;
+  const { AI, el, maHoa, maMoi } = PCA;
+
+  // ---------------------------------------------------------------- hộp chung
+  const ngan = [];
+  PCA.moHop = ({ tieuDe, moTa = "", noiDung, rong = 660, nut = [], onDong, khongDongNgoai = false }) => {
+    const lop = el("div", "lop-phu");
+    const hop = el("div", "hop");
+    hop.style.width = `min(${rong}px, calc(100vw - 32px))`;
+    hop.setAttribute("role", "dialog");
+    hop.setAttribute("aria-modal", "true");
+    hop.innerHTML = `<div class="hop-dau"><h2>${maHoa(tieuDe)}</h2><button class="nut-dong" type="button" aria-label="Đóng">×</button></div>${moTa ? `<p class="hop-mo-ta">${moTa}</p>` : ""}`;
+    const than = el("div", "hop-than");
+    if (noiDung) than.appendChild(noiDung);
+    hop.appendChild(than);
+    let chan = null;
+    if (nut.length) {
+      chan = el("div", "hop-chan");
+      for (const n of nut) {
+        const b = el("button", n.lop || "nut-phu", n.nhan);
+        b.type = "button";
+        if (n.tat) b.disabled = true;
+        b.addEventListener("click", () => n.onClick?.(b));
+        chan.appendChild(b);
+        n.el = b;
+      }
+      hop.appendChild(chan);
+    }
+    lop.appendChild(hop);
+    document.body.appendChild(lop);
+    const dong = () => {
+      if (!lop.isConnected) return;
+      lop.remove();
+      const i = ngan.indexOf(dong);
+      if (i >= 0) ngan.splice(i, 1);
+      onDong?.();
+    };
+    ngan.push(dong);
+    hop.querySelector(".nut-dong").addEventListener("click", dong);
+    lop.addEventListener("pointerdown", (e) => {
+      if (e.target === lop && !khongDongNgoai) dong();
+    });
+    setTimeout(() => hop.querySelector("input, select, textarea, button:not(.nut-dong)")?.focus(), 30);
+    return { dong, hop, than, chan };
+  };
+  PCA.dongHopTren = () => {
+    const d = ngan.at(-1);
+    if (d) {
+      d();
+      return true;
+    }
+    return false;
+  };
+
+  PCA.hoiChu = ({ tieuDe, moTa = "", giaTri = "" }) =>
+    new Promise((resolve) => {
+      const o = el("input", "o-nhap-chu");
+      o.value = giaTri;
+      let xong = false;
+      const h = PCA.moHop({
+        tieuDe,
+        moTa: maHoa(moTa),
+        noiDung: o,
+        rong: 520,
+        nut: [
+          { nhan: "Hủy", onClick: () => h.dong() },
+          {
+            nhan: "Đồng ý",
+            lop: "nut-chinh nho",
+            onClick: () => {
+              xong = true;
+              resolve(o.value.trim() || null);
+              h.dong();
+            },
+          },
+        ],
+        onDong: () => !xong && resolve(null),
+      });
+      o.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          xong = true;
+          resolve(o.value.trim() || null);
+          h.dong();
+        }
+      });
+    });
+
+  PCA.xacNhanToanQuyen = (p) =>
+    new Promise((resolve) => {
+      const nd = el("div", "xac-nhan-toan");
+      nd.innerHTML = `<p>Ở mức <b>⚡ Toàn quyền</b>, các AI trong phòng <b>${maHoa(p.ten)}</b> có thể:</p>
+        <ul><li>chạy <b>mọi lệnh</b> trên máy (cài/gỡ phần mềm, xóa file, sửa cài đặt),</li><li>đọc/sửa file <b>ở bất kỳ đâu</b>, không chỉ thư mục làm việc,</li><li>nếu bật 🌐/🖥: điều khiển trình duyệt, chuột, bàn phím như bạn.</li></ul>
+        <p class="chu-mo">AI không hỏi lại trước mỗi hành động. Nên dùng với thư mục có sao lưu, và theo dõi bảng "bước đã làm". Bấm <b>Dừng</b> bất cứ lúc nào để cắt ngang.</p>
+        <label class="hang-bat"><input type="checkbox" class="xn-hieu"> Tôi hiểu và cho phép các AI toàn quyền trên máy này trong phòng này</label>`;
+      let xong = false;
+      const nut = [
+        { nhan: "Hủy", onClick: () => h.dong() },
+        {
+          nhan: "Cho phép toàn quyền",
+          lop: "nut-nguy",
+          tat: true,
+          onClick: () => {
+            xong = true;
+            resolve(true);
+            h.dong();
+          },
+        },
+      ];
+      const h = PCA.moHop({ tieuDe: "Cho phép toàn quyền?", noiDung: nd, rong: 560, nut, onDong: () => !xong && resolve(false) });
+      nd.querySelector(".xn-hieu").addEventListener("change", (e) => (nut[1].el.disabled = !e.target.checked));
+    });
+
+  // ---------------------------------------------------------------- Kết nối AI
+  PCA.moHopKetNoi = (tapTrung) => {
+    const nd = el("div", "ket-noi");
+    const cd = PCA.duLieu.caiDat;
+    for (const id of PCA.DS_AI) {
+      const c = cd.ai[id];
+      const the = el("div", `the-ai${tapTrung === id ? " tap-trung" : ""}`);
+      const dsEngine = PCA.ENGINE_CHO_AI[id];
+      the.innerHTML = `<div class="the-ai-dau">${PCA.avatar(id)}<div class="the-ai-ten"><div class="ten">${AI[id].ten}</div><div class="trang-thai">Đang kiểm tra…</div></div>
+          <label class="cong-tac" title="Bật/tắt ${AI[id].ten}"><input type="checkbox" class="bat" ${c.batDau ? "checked" : ""}><span></span></label></div>
+        ${dsEngine.length > 1 ? `<label class="hang-engine">Công cụ <select class="chon-engine">${dsEngine.map((k) => `<option value="${k}" ${k === c.engine ? "selected" : ""}>${maHoa(PCA.engine[k]?.ten || k)}${k === "agy" ? " — Google AI Pro/Ultra cá nhân" : k === "gemini-cli" ? " — Code Assist / doanh nghiệp" : ""}</option>`).join("")}</select></label>` : ""}
+        <div class="hang-model"><label>Model <select class="chon-model"></select></label><label>Nỗ lực <select class="chon-effort"></select></label></div>
+        <input class="model-khac" placeholder="Tên model tự gõ" hidden>
+        <div class="the-ai-nut"><button type="button" class="nut-phu cai">Cài đặt</button><button type="button" class="nut-phu dang-nhap">Đăng nhập</button><button type="button" class="nut-phu thu">Thử kết nối</button></div>
+        <div class="ket-qua-thu" hidden></div>
+        <details class="nang-cao"><summary>Nâng cao</summary>
+          <label>Lệnh (để trống = mặc định) <input class="lenh" placeholder=""></label>
+          <label>Tham số thêm (mảng JSON, nối vào cuối lệnh) <textarea class="tham-so" rows="2" placeholder='["--verbose"]'></textarea></label>
+          <button type="button" class="nut-phu khoi-phuc">Khôi phục mặc định</button>
+        </details>`;
+      const q = (s) => the.querySelector(s);
+      const veModel = () => {
+        const eng = PCA.engine[c.engine] || { models: [["", "Mặc định"]], efforts: [""] };
+        const co = eng.models.some(([v]) => v === (c.model || ""));
+        q(".chon-model").innerHTML = `${eng.models.map(([v, t]) => `<option value="${maHoa(v)}">${maHoa(t)}</option>`).join("")}<option value="__khac">Khác… (tự gõ)</option>`;
+        q(".chon-model").value = co ? c.model || "" : "__khac";
+        q(".model-khac").hidden = co;
+        q(".model-khac").value = co ? "" : c.model || "";
+        q(".chon-effort").innerHTML = (eng.efforts || [""]).map((v) => `<option value="${v}">${PCA.TEN_EFFORT[v] || v}</option>`).join("");
+        q(".chon-effort").value = (eng.efforts || []).includes(c.effort || "") ? c.effort || "" : "";
+        q(".lenh").placeholder = eng.lenh || "";
+      };
+      veModel();
+      q(".lenh").value = c.lenh || "";
+      q(".tham-so").value = c.thamSoThem?.length ? JSON.stringify(c.thamSoThem) : "";
+      const kiemTra = async () => {
+        const tt = q(".trang-thai");
+        tt.textContent = "Đang kiểm tra…";
+        tt.className = "trang-thai";
+        const kq = await PCA.kiemTraAi(id);
+        tt.textContent = kq.daCai ? `Đã cài · ${kq.phienBan}` : `Chưa cài ${PCA.engine[c.engine]?.ten || ""} (hoặc lệnh không đúng)`;
+        tt.className = `trang-thai ${kq.daCai ? "tot" : "loi"}`;
+      };
+      const luu = () => {
+        PCA.luu();
+        for (const v of PCA.khung.values()) v.capNhat?.("dau");
+      };
+      q(".bat").addEventListener("change", (e) => {
+        c.batDau = e.target.checked;
+        luu();
+        for (const v of PCA.khung.values()) v.capNhat?.();
+        PCA.capNhatChamTong();
+        veChung();
+      });
+      q(".chon-engine")?.addEventListener("change", async (e) => {
+        c.engine = e.target.value;
+        c.model = "";
+        c.effort = "";
+        c.lenh = "";
+        q(".lenh").value = "";
+        await PCA.luuNgay();
+        veModel();
+        luu();
+        kiemTra();
+      });
+      q(".chon-model").addEventListener("change", (e) => {
+        q(".model-khac").hidden = e.target.value !== "__khac";
+        if (e.target.value !== "__khac") {
+          c.model = e.target.value;
+          luu();
+        }
+      });
+      q(".model-khac").addEventListener("change", (e) => {
+        c.model = e.target.value.trim();
+        luu();
+      });
+      q(".chon-effort").addEventListener("change", (e) => {
+        c.effort = e.target.value;
+        luu();
+      });
+      q(".cai").addEventListener("click", async () => {
+        await PCA.luuNgay();
+        window.api.caiDat(id);
+      });
+      q(".dang-nhap").addEventListener("click", async () => {
+        await PCA.luuNgay();
+        window.api.dangNhap(id);
+      });
+      q(".thu").addEventListener("click", async () => {
+        const nut = q(".thu");
+        const kq0 = q(".ket-qua-thu");
+        nut.disabled = true;
+        kq0.hidden = false;
+        kq0.textContent = "Đang hỏi thử… (có thể mất vài chục giây)";
+        await PCA.luuNgay();
+        const kq = await window.api.hoi({ id, maYeuCau: maMoi(), phong: { id: "thu", quyen: "chat" }, promptDayDu: "Reply with exactly one short Vietnamese sentence saying hello and naming the model you are." });
+        kq0.textContent = kq.ok ? `✅ ${kq.text}${kq.model ? ` (${kq.model})` : ""}` : `⚠️ ${kq.text}`;
+        nut.disabled = false;
+        kiemTra();
+      });
+      q(".lenh").addEventListener("change", (e) => {
+        c.lenh = e.target.value.trim();
+        luu();
+        kiemTra();
+      });
+      q(".tham-so").addEventListener("change", (e) => {
+        const t = e.target.value.trim();
+        try {
+          const v = t ? JSON.parse(t) : [];
+          if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) throw new Error();
+          c.thamSoThem = v;
+          e.target.style.borderColor = "";
+          luu();
+        } catch {
+          e.target.style.borderColor = "var(--loi)";
+        }
+      });
+      q(".khoi-phuc").addEventListener("click", async () => {
+        const md = await window.api.macDinh(id);
+        Object.assign(c, { ...md, batDau: c.batDau });
+        luu();
+        h.dong();
+        PCA.moHopKetNoi(id);
+      });
+      nd.appendChild(the);
+      kiemTra();
+    }
+
+    const mayTinh = el("div", "khoi-cai-dat");
+    mayTinh.innerHTML = `<h3>Điều khiển máy tính (cho mọi AI)</h3><p class="chu-mo">Bật trong từng phòng (🌐 Trình duyệt, 🖥 Màn hình) khi mức quyền cao hơn "Chỉ trò chuyện".</p><div class="hang-mt"><span class="mt-npx">Trình duyệt (Playwright, cần Node.js/npx): đang kiểm tra…</span><button type="button" class="nut-phu mt-node" hidden>Tải Node.js</button></div><div class="hang-mt"><span class="mt-uvx">Màn hình (Windows-MCP, cần uv): đang kiểm tra…</span><button type="button" class="nut-phu mt-uv" hidden>Cài uv</button></div>`;
+    window.api.kiemTraMayTinh().then((kq) => {
+      mayTinh.querySelector(".mt-npx").innerHTML = `Trình duyệt (Playwright, cần Node.js/npx): ${kq.npx ? '<b class="tot">sẵn sàng</b>' : '<b class="loi">chưa có npx</b>'}`;
+      mayTinh.querySelector(".mt-uvx").innerHTML = `Màn hình (Windows-MCP, cần uv): ${kq.uvx ? '<b class="tot">sẵn sàng</b>' : '<b class="loi">chưa có uv</b>'}`;
+      mayTinh.querySelector(".mt-node").hidden = kq.npx;
+      mayTinh.querySelector(".mt-uv").hidden = kq.uvx;
+    });
+    mayTinh.querySelector(".mt-node").addEventListener("click", () => window.api.caiMayTinh("node"));
+    mayTinh.querySelector(".mt-uv").addEventListener("click", () => window.api.caiMayTinh("uv"));
+    nd.appendChild(mayTinh);
+
+    const chung = el("div", "cai-dat-chung");
+    const veChung = () => {
+      chung.innerHTML = `<label>Tên của bạn <input class="cd-ten" maxlength="30" value="${maHoa(cd.tenNguoiDung || "")}"></label>
+        <label>Khi không gõ @, ai trả lời <select class="cd-mac-dinh">${PCA.DS_AI.map((x) => `<option value="${x}" ${cd.aiMacDinh === x ? "selected" : ""}>${AI[x].ten}</option>`).join("")}</select></label>
+        <label>Số lượt AI tự gọi nhau tối đa mỗi lần bạn gửi <input class="cd-luot" type="number" min="0" max="12" value="${cd.soLuotTuDongToiDa ?? 4}"></label>`;
+      chung.querySelector(".cd-ten").addEventListener("change", (e) => {
+        cd.tenNguoiDung = e.target.value.trim() || "Bạn";
+        PCA.luu();
+      });
+      chung.querySelector(".cd-mac-dinh").addEventListener("change", (e) => {
+        cd.aiMacDinh = e.target.value;
+        PCA.luu();
+      });
+      chung.querySelector(".cd-luot").addEventListener("change", (e) => {
+        cd.soLuotTuDongToiDa = Math.max(0, Math.min(12, Number(e.target.value) || 0));
+        PCA.luu();
+      });
+    };
+    veChung();
+    nd.appendChild(chung);
+    const h = PCA.moHop({
+      tieuDe: "Kết nối AI",
+      moTa: "App dùng công cụ chính chủ của từng hãng, đăng nhập bằng <b>tài khoản gói tháng</b> — không cần API key. Bấm <b>Cài đặt</b> → <b>Đăng nhập</b> → <b>Thử kết nối</b>; cài xong hãy tắt hẳn app rồi mở lại.",
+      noiDung: nd,
+      rong: 760,
+    });
+    if (tapTrung) setTimeout(() => nd.querySelector(".tap-trung")?.scrollIntoView({ block: "center" }), 50);
+  };
+
+  PCA.moHopCaiUv = () => {
+    const nd = el("div", "", `<p>Để AI điều khiển chuột, bàn phím và màn hình Windows, app dùng <b>Windows-MCP</b> (chạy bằng <code>uvx</code>). Máy bạn chưa có <b>uv</b>.</p><p class="chu-mo">Bấm "Cài uv" → cửa sổ PowerShell tự cài → tắt hẳn app rồi mở lại. Lần đầu dùng, uv tự tải Python và Windows-MCP (mất vài phút).</p>`);
+    const h = PCA.moHop({
+      tieuDe: "Cần cài uv",
+      noiDung: nd,
+      rong: 520,
+      nut: [
+        { nhan: "Để sau", onClick: () => h.dong() },
+        {
+          nhan: "Cài uv",
+          lop: "nut-chinh nho",
+          onClick: () => {
+            window.api.caiMayTinh("uv");
+            h.dong();
+          },
+        },
+      ],
+    });
+  };
+
+  // ---------------------------------------------------------------- Giao diện
+  PCA.moHopGiaoDien = () => {
+    const g = PCA.duLieu.caiDat.giaoDien;
+    const nd = el("div", "giao-dien");
+    const ve = () => {
+      nd.innerHTML = `<div class="nhom-gd"><div class="nhan-gd">Chủ đề</div><div class="hang-chon">${[
+        ["he-thong", "🖥 Theo Windows"],
+        ["toi", "🌙 Tối"],
+        ["sang", "☀️ Sáng"],
+      ]
+        .map(([v, t]) => `<button type="button" class="chon-gd ${g.chuDe === v ? "chon" : ""}" data-k="chuDe" data-v="${v}">${t}</button>`)
+        .join("")}</div></div>
+        <div class="nhom-gd"><div class="nhan-gd">Màu nhấn</div><div class="hang-chon">${Object.entries(PCA.MAU_NHAN)
+          .map(([k, m]) => `<button type="button" class="mau-gd ${g.mauNhan === k ? "chon" : ""}" data-k="mauNhan" data-v="${k}" style="background:linear-gradient(135deg,${m[0]},${m[1]})" title="${k}"></button>`)
+          .join("")}</div></div>
+        <div class="nhom-gd"><div class="nhan-gd">Cỡ chữ: <b>${g.coChu}px</b></div><input type="range" min="12" max="19" step="0.5" value="${g.coChu}" class="gd-co-chu"></div>
+        <div class="nhom-gd"><div class="nhan-gd">Mật độ</div><div class="hang-chon">${[
+          ["thoang", "Thoáng"],
+          ["gon", "Gọn"],
+        ]
+          .map(([v, t]) => `<button type="button" class="chon-gd ${g.matDo === v ? "chon" : ""}" data-k="matDo" data-v="${v}">${t}</button>`)
+          .join("")}</div></div>
+        <div class="nhom-gd"><div class="nhan-gd">Kiểu tin nhắn</div><div class="hang-chon">${[
+          ["bong-bong", "💬 Bong bóng"],
+          ["phang", "☰ Phẳng (như tài liệu)"],
+        ]
+          .map(([v, t]) => `<button type="button" class="chon-gd ${g.kieuTin === v ? "chon" : ""}" data-k="kieuTin" data-v="${v}">${t}</button>`)
+          .join("")}</div></div>
+        <div class="nhom-gd"><div class="nhan-gd">Chia khung (kéo phòng từ thanh bên vào cạnh trái/phải khung để chia)</div><div class="hang-chon">${[1, 2, 3, 4]
+          .map((n) => `<button type="button" class="chon-gd ${PCA.bocCuc.khung.length === n ? "chon" : ""}" data-khung="${n}">${"▮".repeat(n)} ${n} khung</button>`)
+          .join("")}</div></div>
+        <div class="nhom-gd"><label class="hang-bat"><input type="checkbox" class="gd-thanh-ben" ${g.thanhBen === false ? "" : "checked"}> Hiện thanh bên (Ctrl+B)</label></div>
+        <p class="chu-mo">Phím tắt: Ctrl+N phòng mới · Ctrl+B ẩn/hiện thanh bên · Ctrl+\\ chia đôi khung đang chọn · Ctrl+W đóng khung · Esc đóng hộp thoại.</p>`;
+    };
+    ve();
+    nd.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.dataset.khung) PCA.datSoKhung(Number(b.dataset.khung));
+      else if (b.dataset.k) g[b.dataset.k] = b.dataset.v;
+      PCA.apDungGiaoDien();
+      PCA.luu();
+      ve();
+    });
+    nd.addEventListener("input", (e) => {
+      if (e.target.classList.contains("gd-co-chu")) {
+        g.coChu = Number(e.target.value);
+        PCA.apDungGiaoDien();
+        PCA.luu();
+        nd.querySelector(".nhan-gd b").textContent = `${g.coChu}px`;
+      }
+    });
+    nd.addEventListener("change", (e) => {
+      if (e.target.classList.contains("gd-thanh-ben")) {
+        g.thanhBen = e.target.checked;
+        PCA.apDungGiaoDien();
+        PCA.luu();
+      }
+    });
+    PCA.moHop({ tieuDe: "Giao diện", noiDung: nd, rong: 620 });
+  };
+
+  // ---------------------------------------------------------------- Dịch & tóm tắt
+  PCA.moHopDich = async () => {
+    const d = PCA.duLieu.caiDat.dich;
+    const nd = el("div", "hop-dich");
+    const goiY = await window.api.dich.goiY().catch(() => []);
+    let ollama = { chay: false, models: [] };
+    const ve = () => {
+      const daCai = (ollama.models || []).map((m) => m.ten);
+      const dsModel = [...new Set([...daCai, ...goiY.map((g) => g.ten || g)])];
+      nd.innerHTML = `<div class="nhom-gd"><div class="nhan-gd">Dịch/tóm tắt bằng</div>
+          <label class="hang-radio"><input type="radio" name="nguon" value="ollama" ${d.nguon === "ollama" ? "checked" : ""}> <b>Ollama trên máy</b> — chạy bằng GPU/CPU của bạn, không tốn lượt gói tháng, không gửi dữ liệu ra ngoài</label>
+          <label class="hang-radio"><input type="radio" name="nguon" value="ai" ${d.nguon === "ai" ? "checked" : ""}> <b>Một AI trong app</b> — dùng gói tháng (tốn lượt) <select class="d-ai">${PCA.DS_AI.map((x) => `<option value="${x}" ${d.ai === x ? "selected" : ""}>${AI[x].ten}</option>`).join("")}</select></label></div>
+        <div class="khoi-cai-dat ollama-khoi" ${d.nguon === "ollama" ? "" : "hidden"}>
+          <div class="hang-mt"><span>Ollama: ${ollama.chay ? `<b class="tot">đang chạy</b> ${maHoa(ollama.phienBan || "")}` : '<b class="loi">chưa chạy / chưa cài</b>'}</span><button type="button" class="nut-phu d-cai">Tải Ollama</button><button type="button" class="nut-phu d-kiem">Kiểm tra lại</button></div>
+          <label>Model <select class="d-model">${dsModel.map((m) => `<option value="${maHoa(m)}" ${m === d.model ? "selected" : ""}>${maHoa(m)}${daCai.includes(m) ? " ✓ đã tải" : ""}${(() => {
+            const g = goiY.find((x) => (x.ten || x) === m);
+            return g?.ghiChu ? ` — ${maHoa(g.ghiChu)}` : "";
+          })()}</option>`).join("")}${dsModel.includes(d.model) ? "" : `<option selected>${maHoa(d.model)}</option>`}</select></label>
+          <div class="hang-mt"><button type="button" class="nut-phu d-tai" ${daCai.includes(d.model) ? "hidden" : ""}>⬇ Tải model này về máy</button><span class="d-tien-do chu-mo"></span></div>
+          <label>Địa chỉ Ollama <input class="d-dia-chi" value="${maHoa(d.diaChi)}"></label>
+        </div>
+        <div class="nhom-gd"><label class="hang-bat"><input type="checkbox" class="d-tu-dong" ${d.tuDong ? "checked" : ""}> Tự dịch tin nhắn tiếng Anh của AI sang tiếng Việt</label>
+        <label class="hang-bat"><input type="checkbox" class="d-trong-code" ${d.dichTrongCode ? "checked" : ""}> Khi dịch: dịch cả chú thích & chuỗi chữ trong code</label></div>
+        <div class="nhom-gd"><button type="button" class="nut-phu d-thu">Dịch thử</button><div class="ban-dich" hidden></div></div>`;
+      const q = (s) => nd.querySelector(s);
+      nd.querySelectorAll('input[name="nguon"]').forEach((r) =>
+        r.addEventListener("change", () => {
+          d.nguon = r.value;
+          PCA.luu();
+          ve();
+        }),
+      );
+      q(".d-ai").addEventListener("change", (e) => {
+        d.ai = e.target.value;
+        PCA.luu();
+      });
+      q(".d-cai").addEventListener("click", () => window.api.dich.caiOllama());
+      q(".d-kiem").addEventListener("click", kiem);
+      q(".d-model").addEventListener("change", (e) => {
+        d.model = e.target.value;
+        PCA.luu();
+        ve();
+      });
+      q(".d-dia-chi").addEventListener("change", (e) => {
+        d.diaChi = e.target.value.trim() || "http://127.0.0.1:11434";
+        PCA.luu();
+        kiem();
+      });
+      q(".d-tai").addEventListener("click", async () => {
+        const nut = q(".d-tai");
+        nut.disabled = true;
+        await PCA.luuNgay();
+        const bo = window.api.dich.onTaiTienDo((t) => {
+          const s = q(".d-tien-do");
+          if (s) s.textContent = `${t.trangThai || ""} ${t.phanTram != null ? `${Math.round(t.phanTram)}%` : ""}`;
+        });
+        const kq = await window.api.dich.taiModel({ model: d.model });
+        bo();
+        PCA.bao(kq.ok ? `Đã tải ${d.model}` : kq.loi || "Tải thất bại", kq.ok ? "" : "loi");
+        kiem();
+      });
+      q(".d-tu-dong").addEventListener("change", (e) => {
+        d.tuDong = e.target.checked;
+        PCA.luu();
+      });
+      q(".d-trong-code").addEventListener("change", (e) => {
+        d.dichTrongCode = e.target.checked;
+        PCA.luu();
+      });
+      q(".d-thu").addEventListener("click", async () => {
+        await PCA.luuNgay();
+        PCA.dichVao({
+          hop: q(".ban-dich"),
+          loai: "dich",
+          text: "The server bill is due in three days. I'll take the CSV deduplication bounty and post an update to the team channel once it passes review.\n\n```python\n# remove duplicate rows\nrows = list(dict.fromkeys(rows))\n```",
+        });
+      });
+    };
+    const kiem = async () => {
+      ollama = await window.api.dich.kiemTra(d.diaChi).catch(() => ({ chay: false, models: [] }));
+      ve();
+    };
+    ve();
+    kiem();
+    PCA.moHop({
+      tieuDe: "Dịch & tóm tắt trên máy",
+      moTa: "Dùng sức máy của bạn để dịch lời tiếng Anh, tóm tắt tin nhắn và giải thích code sang tiếng Việt. Nút <b>Dịch</b> / <b>Tóm tắt</b> nằm dưới mỗi tin, nút <b>Giải thích</b> nằm trên mỗi khối code.",
+      noiDung: nd,
+      rong: 680,
+    });
+  };
+
+  // ---------------------------------------------------------------- Mô phỏng mới
+  PCA.moHopMoPhongMoi = async (batDau = null) => {
+    const nd = el("div", "mo-phong-moi");
+    let kb = null; // kết quả đọc: { ok, loi, canhBao, kichBan, tomTat, duongDan }
+    let tuyChonBat = {};
+    let tab = batDau ? "file" : "mau";
+    nd.innerHTML = `<div class="tab-mp"><button type="button" data-tab="mau">📚 Mẫu có sẵn</button><button type="button" data-tab="file">📂 Mở file (.json / .zip / .bat)</button><button type="button" data-tab="viet">✍️ AI viết giúp</button></div>
+      <div class="tab-than"></div><div class="tom-tat-kb" hidden></div>`;
+    const than = nd.querySelector(".tab-than");
+    const tomTatEl = nd.querySelector(".tom-tat-kb");
+
+    const veTomTat = () => {
+      if (!kb) {
+        tomTatEl.hidden = true;
+        return;
+      }
+      tomTatEl.hidden = false;
+      const t = kb.tomTat || {};
+      const ai = { ...(tuyChonBat.ai || {}) };
+      tomTatEl.innerHTML = `${kb.ok ? "" : `<div class="loi-kb"><b>Kịch bản chưa hợp lệ:</b><ul>${(kb.loi || []).map((l) => `<li>${maHoa(l)}</li>`).join("")}</ul></div>`}
+        ${kb.canhBao?.length ? `<details class="canh-bao-kb"><summary>${kb.canhBao.length} cảnh báo</summary><ul>${kb.canhBao.map((l) => `<li>${maHoa(l)}</li>`).join("")}</ul></details>` : ""}
+        ${kb.ok ? `<h3>${maHoa(t.ten || "")}</h3><p class="chu-mo">${maHoa(t.moTa || "")}${kb.soTep ? ` · ${kb.soTep} file trong gói` : ""}</p>
+        <div class="bang-nv">${(t.nhanVat || [])
+          .map(
+            (n) => `<label class="hang-nv">${PCA.avatar(ai[n.id] || n.aiGoiY || "claude")}<b>${maHoa(n.ten)}</b><span class="chu-mo">do</span><select data-nv="${maHoa(n.id)}">${PCA.DS_AI.map(
+              (x) => `<option value="${x}" ${(ai[n.id] || n.aiGoiY || "claude") === x ? "selected" : ""}>${AI[x].ten}${PCA.duLieu.caiDat.ai[x]?.batDau ? "" : " (chưa bật)"}</option>`,
+            ).join("")}</select><span class="chu-mo">điều khiển</span></label>`,
+          )
+          .join("")}</div>
+        <div class="hang-tc"><label>Thời gian <select class="tc-che-do"><option value="ao">⚡ Ảo — chạy nhanh nhất có thể</option><option value="thuc">⏱ Thực — theo đồng hồ thật</option></select></label>
+          <label class="tc-toc-do-nhan">Tốc độ <select class="tc-toc-do">${[1, 10, 60, 600, 3600, 86400].map((v) => `<option value="${v}">×${v}</option>`).join("")}</select></label>
+          <label>AI giả lập máy <select class="tc-gia-lap">${PCA.DS_AI.map((x) => `<option value="${x}">${AI[x].ten}</option>`).join("")}</select></label>
+          <label>Model giả lập <input class="tc-model-gl" placeholder="vd: haiku (rẻ, nhanh)"></label></div>
+        <p class="chu-mo">An toàn: các AI trong mô phỏng chỉ trò chuyện — mọi lệnh chỉ được <b>giả lập</b>, file trong gói chỉ là dữ liệu, không có gì chạy thật trên máy bạn.</p>` : ""}`;
+      if (!kb.ok) {
+        capNhatNut();
+        return;
+      }
+      const q = (s) => tomTatEl.querySelector(s);
+      q(".tc-che-do").value = tuyChonBat.cheDo || t.cheDo || "ao";
+      q(".tc-toc-do").value = String(tuyChonBat.tocDo || t.tocDo || 60);
+      if (!q(".tc-toc-do").value) q(".tc-toc-do").value = "60";
+      q(".tc-toc-do-nhan").hidden = q(".tc-che-do").value !== "thuc";
+      q(".tc-gia-lap").value = tuyChonBat.giaLap || tuyChonBat.aiGiaLap || "claude";
+      q(".tc-model-gl").value = tuyChonBat.modelGiaLap || (q(".tc-gia-lap").value === "claude" ? "haiku" : "");
+      q(".tc-che-do").addEventListener("change", () => (q(".tc-toc-do-nhan").hidden = q(".tc-che-do").value !== "thuc"));
+      tomTatEl.querySelectorAll("select[data-nv]").forEach((s) =>
+        s.addEventListener("change", () => {
+          tuyChonBat.ai = { ...(tuyChonBat.ai || {}), [s.dataset.nv]: s.value };
+          s.closest(".hang-nv").querySelector(".avatar").outerHTML = PCA.avatar(s.value);
+        }),
+      );
+      capNhatNut();
+    };
+
+    const docXong = (kq, tc = {}) => {
+      kb = kq;
+      tuyChonBat = { ...tc };
+      veTomTat();
+    };
+
+    const veTab = async () => {
+      nd.querySelectorAll(".tab-mp button").forEach((b) => b.classList.toggle("chon", b.dataset.tab === tab));
+      than.textContent = "";
+      if (tab === "mau") {
+        than.innerHTML = '<div class="ds-mau">Đang tải…</div><div class="hang-mt"><button type="button" class="nut-phu xuat-mau">💾 Lưu bộ file mẫu + hướng dẫn ra máy (để sửa / tham khảo)</button></div>';
+        than.querySelector(".xuat-mau").addEventListener("click", () => window.api.moPhong.xuatMau());
+        const ds = await window.api.moPhong.dsMau();
+        const box = than.querySelector(".ds-mau");
+        box.textContent = "";
+        if (!ds.length) box.innerHTML = '<span class="chu-mo">Không có mẫu.</span>';
+        for (const m of ds) {
+          const b = el("button", `the-mau${m.ok ? "" : " hong"}`);
+          b.type = "button";
+          b.innerHTML = `<b>${maHoa(m.ten || m.file)}</b><span>${maHoa(m.moTa || "")}</span><span class="chu-mo">${(m.nhanVat || []).map((n) => `${maHoa(n.ten)} (${AI[n.aiGoiY]?.ten || n.aiGoiY})`).join(" · ")}${/\.zip$/i.test(m.file) ? " · gói .zip" : ""}</span>`;
+          b.addEventListener("click", async () => {
+            box.querySelectorAll(".the-mau").forEach((x) => x.classList.toggle("chon", x === b));
+            docXong(await window.api.moPhong.docMau(m.file));
+          });
+          box.appendChild(b);
+        }
+      } else if (tab === "file") {
+        than.innerHTML = `<div class="vung-tha-file"><p><b>Kéo thả file kịch bản vào đây</b></p><p class="chu-mo">.kichban.json · gói .zip (kịch bản + file của máy ảo) · .bat chạy nhanh</p><button type="button" class="nut-phu chon-file">Chọn file…</button></div>${kb?.duongDan ? `<p class="chu-mo">Đã đọc: <code>${maHoa(kb.duongDan)}</code></p>` : ""}`;
+        than.querySelector(".chon-file").addEventListener("click", async () => {
+          const kq = await window.api.moPhong.moFile();
+          if (kq) {
+            docXong(kq, kq.tuyChonTuBat || {});
+            veTab();
+          }
+        });
+        const vung = than.querySelector(".vung-tha-file");
+        vung.addEventListener("dragover", (e) => {
+          e.preventDefault();
+          vung.classList.add("dang-tha");
+        });
+        vung.addEventListener("dragleave", () => vung.classList.remove("dang-tha"));
+        vung.addEventListener("drop", async (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          vung.classList.remove("dang-tha");
+          const f = e.dataTransfer.files?.[0];
+          const p = f && window.api.duongDanCuaFile(f);
+          if (!p) return;
+          const kq = await window.api.moPhong.docDuongDan(p);
+          if (kq) {
+            docXong(kq, kq.tuyChonTuBat || {});
+            veTab();
+          }
+        });
+      } else {
+        than.innerHTML = `<p class="chu-mo">Mô tả thế giới bạn muốn bằng tiếng Việt: các nhân vật AI là ai, ở đâu, có tiền/hóa đơn/việc làm gì, chuyện gì xảy ra theo thời gian, khi nào kết thúc… AI sẽ viết file kịch bản và app kiểm tra hợp lệ.</p>
+          <textarea class="mo-ta-kb" rows="7" placeholder="Ví dụ: 3 AI (Claude, Gemini, GPT) là 3 nhân viên của một công ty phần mềm nhỏ sắp hết tiền. Chủ công ty đi vắng 6 tháng. Mỗi tháng phải trả 50 USD tiền server và tìm khách hàng làm dự án để có tiền…"></textarea>
+          <div class="hang-mt"><label>AI viết <select class="ai-viet">${PCA.DS_AI.map((x) => `<option value="${x}">${AI[x].ten}</option>`).join("")}</select></label><button type="button" class="nut-chinh nho nut-viet">Viết kịch bản</button><button type="button" class="nut-phu nut-luu-kb" ${kb?.ok && kb?.text ? "" : "hidden"}>💾 Lưu file .kichban.json</button></div>
+          <pre class="tien-do-viet" hidden></pre>`;
+        const nut = than.querySelector(".nut-viet");
+        const tienDo = than.querySelector(".tien-do-viet");
+        nut.addEventListener("click", async () => {
+          const moTa = than.querySelector(".mo-ta-kb").value.trim();
+          if (!moTa) return;
+          nut.disabled = true;
+          nut.textContent = "Đang viết…";
+          tienDo.hidden = false;
+          tienDo.textContent = "";
+          const bo = window.api.moPhong.onVietTienDo(({ text }) => {
+            tienDo.textContent = String(text).slice(-1500);
+            tienDo.scrollTop = tienDo.scrollHeight;
+          });
+          await PCA.luuNgay();
+          const kq = await window.api.moPhong.viet({ moTa, ai: than.querySelector(".ai-viet").value, maYeuCau: maMoi() });
+          bo();
+          nut.disabled = false;
+          nut.textContent = "Viết lại";
+          tienDo.hidden = true;
+          docXong(kq);
+          than.querySelector(".nut-luu-kb").hidden = !(kq?.ok && kq.text);
+        });
+        than.querySelector(".nut-luu-kb").addEventListener("click", () => {
+          if (kb?.text) window.api.moPhong.luuFile({ noiDung: kb.text, tenGoiY: `${(kb.tomTat?.ten || "kich-ban").replace(/[\\/:*?"<>|]/g, "-")}.kichban.json`, loai: "json" });
+        });
+      }
+    };
+
+    const nut = [
+      { nhan: "Hủy", onClick: () => h.dong() },
+      { nhan: "Tạo phòng", tat: true, onClick: () => tao(false) },
+      { nhan: "Tạo & chạy ngay ▶", lop: "nut-chinh nho", tat: true, onClick: () => tao(true) },
+    ];
+    const capNhatNut = () => {
+      nut[1].el.disabled = !kb?.ok;
+      nut[2].el.disabled = !kb?.ok;
+    };
+    const tao = async (chayNgay) => {
+      if (!kb?.ok) return;
+      const q = (s) => tomTatEl.querySelector(s);
+      const tuyChon = {
+        cheDo: q(".tc-che-do").value,
+        tocDo: Number(q(".tc-toc-do").value) || 1,
+        ai: {},
+        aiGiaLap: q(".tc-gia-lap").value,
+        modelGiaLap: q(".tc-model-gl").value.trim(),
+        effortGiaLap: "low",
+      };
+      tomTatEl.querySelectorAll("select[data-nv]").forEach((s) => (tuyChon.ai[s.dataset.nv] = s.value));
+      const p = PCA.taoPhongMoPhong({ ten: kb.tomTat?.ten, tomTat: kb.tomTat });
+      const kq = await window.api.moPhong.tao({ phongId: p.id, kichBan: kb.kichBan, tuyChon });
+      if (!kq?.ok) {
+        PCA.duLieu.phong = PCA.duLieu.phong.filter((x) => x.id !== p.id);
+        PCA.luu();
+        kb = { ...kb, ok: false, loi: kq?.loi || ["Không tạo được phòng."] };
+        veTomTat();
+        return;
+      }
+      p.tomTat = kq.tomTat;
+      PCA.thongTinMoPhong.set(p.id, { tomTat: kq.tomTat, tuyChon });
+      PCA.nhatKyMoPhong.set(p.id, []);
+      await PCA.luuNgay();
+      h.dong();
+      PCA.moPhong(p.id);
+      if (chayNgay) {
+        const r = await window.api.moPhong.chay(p.id);
+        if (!r?.ok) PCA.bao(r?.text || "Không chạy được.", "loi");
+      }
+    };
+    const h = PCA.moHop({
+      tieuDe: "🧪 Mô phỏng mới",
+      moTa: "Đưa các AI vào một thế giới giả lập: máy chủ ảo, ví tiền, việc làm, hóa đơn, email, kênh nhóm. Các AI nói chuyện với nhau và bạn có thể chen vào bất cứ lúc nào.",
+      noiDung: nd,
+      rong: 820,
+      nut,
+    });
+    nd.querySelector(".tab-mp").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-tab]");
+      if (!b) return;
+      tab = b.dataset.tab;
+      veTab();
+    });
+    await veTab();
+    if (batDau?.duongDan) {
+      const kq = await window.api.moPhong.docDuongDan(batDau.duongDan);
+      if (kq) {
+        docXong(kq, { ...(kq.tuyChonTuBat || {}), ...(batDau.tuyChon || {}) });
+        veTab();
+        if (batDau.tuyChon?.chay && kq.ok) tao(true);
+      }
+    }
+  };
+
+  // ---------------------------------------------------------------- Báo cáo
+  PCA.moBaoCao = async (phongId) => {
+    const md = await window.api.moPhong.baoCao(phongId);
+    const nd = el("div", "bao-cao tin-noi-dung", md ? window.markdown.render(md) : '<p class="chu-mo">Chưa có gì để báo cáo.</p>');
+    const p = PCA.phong(phongId);
+    const h = PCA.moHop({
+      tieuDe: `📄 Báo cáo — ${p?.ten || ""}`,
+      noiDung: nd,
+      rong: 900,
+      nut: [
+        {
+          nhan: "Chép",
+          onClick: (b) => {
+            navigator.clipboard.writeText(md || "");
+            b.textContent = "Đã chép";
+          },
+        },
+        { nhan: "💾 Lưu .md", lop: "nut-chinh nho", onClick: () => window.api.moPhong.luuFile({ noiDung: md || "", tenGoiY: `bao-cao-${(p?.ten || "mo-phong").replace(/[\\/:*?"<>|]/g, "-")}.md`, loai: "md" }) },
+      ],
+    });
+    void h;
+  };
+})();

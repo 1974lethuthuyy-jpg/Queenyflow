@@ -1,0 +1,458 @@
+// Lõi giao diện: dữ liệu, lưu, chủ đề, phòng, bố cục chia khung, thanh bên, phân phối sự kiện.
+(function () {
+  const AI = {
+    claude: { ten: "Claude", chu: "C", mau: "av-claude", moTa: "Anthropic — giỏi suy luận, viết, code" },
+    gemini: { ten: "Gemini", chu: "G", mau: "av-gemini", moTa: "Google — rộng kiến thức, nhanh nhạy" },
+    gpt: { ten: "GPT", chu: "AI", mau: "av-gpt", moTa: "OpenAI — đa năng, sáng tạo" },
+  };
+  const DS_AI = Object.keys(AI);
+  const ENGINE_CHO_AI = { claude: ["claude"], gemini: ["agy", "gemini-cli"], gpt: ["codex"] };
+  const TOI_DA_KHUNG = 4;
+
+  const $ = (s, goc = document) => goc.querySelector(s);
+  const $$ = (s, goc = document) => [...goc.querySelectorAll(s)];
+  const el = (tag, cls, html) => {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (html !== undefined) e.innerHTML = html;
+    return e;
+  };
+  const maHoa = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const maMoi = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  const gio = (t) => new Date(t).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
+  const ngayGio = (t) => new Date(t).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric" });
+
+  const PCA = {
+    AI,
+    DS_AI,
+    ENGINE_CHO_AI,
+    TOI_DA_KHUNG,
+    $,
+    $$,
+    el,
+    maHoa,
+    maMoi,
+    gio,
+    ngayGio,
+    duLieu: null,
+    engine: {},
+    trangThaiAi: {},
+    khung: new Map(), // khungId -> view
+    yeuCau: new Map(), // maYeuCau -> { onSuKien }
+    chay: new Map(), // phongId -> trạng thái chạy (chat)
+    lop: {}, // KhungChat, KhungMoPhong đăng ký ở file khác
+  };
+  window.PCA = PCA;
+
+  // ---------------------------------------------------------------- avatar
+  PCA.avatar = (id, them = "") => {
+    if (id === "nguoi") {
+      const ten = PCA.duLieu?.caiDat?.tenNguoiDung || "B";
+      return `<div class="avatar av-nguoi ${them}">${maHoa(ten.trim()[0]?.toUpperCase() || "B")}</div>`;
+    }
+    if (!AI[id]) return `<div class="avatar av-he-thong ${them}">⚙</div>`;
+    return `<div class="avatar ${AI[id].mau} ${them}">${AI[id].chu}</div>`;
+  };
+
+  // ---------------------------------------------------------------- lưu
+  let henLuu = null;
+  PCA.luu = () => {
+    clearTimeout(henLuu);
+    henLuu = setTimeout(() => window.api.luuDuLieu(PCA.duLieu), 250);
+  };
+  PCA.luuNgay = async () => {
+    clearTimeout(henLuu);
+    await window.api.luuDuLieu(PCA.duLieu);
+  };
+
+  // ---------------------------------------------------------------- giao diện
+  const MAU_NHAN = {
+    tim: ["#8b7bff", "#43c6ff", "#6d5dfc", "#3d8bfd"],
+    xanh: ["#3b82f6", "#22d3ee", "#2563eb", "#0ea5e9"],
+    luc: ["#10b981", "#84cc16", "#059669", "#16a34a"],
+    cam: ["#f97316", "#facc15", "#ea580c", "#f59e0b"],
+    hong: ["#ec4899", "#a855f7", "#db2777", "#c026d3"],
+  };
+  PCA.MAU_NHAN = MAU_NHAN;
+  PCA.apDungGiaoDien = () => {
+    const g = PCA.duLieu.caiDat.giaoDien || {};
+    const r = document.documentElement;
+    if (g.chuDe === "toi" || g.chuDe === "sang") r.dataset.chuDe = g.chuDe;
+    else delete r.dataset.chuDe;
+    const m = MAU_NHAN[g.mauNhan] || MAU_NHAN.tim;
+    r.style.setProperty("--nhan", m[0]);
+    r.style.setProperty("--nhan-2", m[1]);
+    r.style.setProperty("--nguoi-a", m[2]);
+    r.style.setProperty("--nguoi-b", m[3]);
+    r.style.setProperty("--co-chu", `${Math.min(19, Math.max(12, Number(g.coChu) || 15))}px`);
+    r.dataset.matDo = g.matDo === "gon" ? "gon" : "thoang";
+    r.dataset.kieuTin = g.kieuTin === "phang" ? "phang" : "bong-bong";
+    document.body.classList.toggle("an-thanh-ben", g.thanhBen === false);
+  };
+
+  // ---------------------------------------------------------------- phòng
+  PCA.phong = (id) => PCA.duLieu.phong.find((p) => p.id === id);
+  PCA.aiDangBat = () => DS_AI.filter((id) => PCA.duLieu.caiDat.ai[id]?.batDau);
+  PCA.aiTrongPhong = (p) => {
+    if (!p) return [];
+    if (p.rieng) return PCA.duLieu.caiDat.ai[p.rieng]?.batDau ? [p.rieng] : [];
+    return PCA.aiDangBat().filter((id) => p.thanhVien?.[id] !== false);
+  };
+
+  PCA.taoPhongChat = ({ rieng = null, moO = null } = {}) => {
+    const p = {
+      id: maMoi(),
+      loai: "chat",
+      ten: rieng ? `Chat riêng với ${AI[rieng].ten}` : "Phòng chat mới",
+      taoLuc: Date.now(),
+      thanhVien: {},
+      tinNhan: [],
+      thuMuc: null,
+      thuMucThem: [],
+      quyen: "chat",
+      mayTinh: { trinhDuyet: false, manHinh: false },
+      phien: {},
+    };
+    if (rieng) {
+      p.rieng = rieng;
+      if (!PCA.duLieu.caiDat.ai[rieng].batDau) {
+        PCA.duLieu.caiDat.ai[rieng].batDau = true;
+      }
+    }
+    PCA.duLieu.phong.unshift(p);
+    PCA.luu();
+    PCA.moPhong(p.id, moO || {});
+    return p;
+  };
+
+  PCA.taoPhongMoPhong = ({ ten, tomTat }) => {
+    const p = { id: maMoi(), loai: "mo-phong", ten: ten || tomTat?.ten || "Mô phỏng", taoLuc: Date.now(), tomTat: tomTat || null };
+    PCA.duLieu.phong.unshift(p);
+    PCA.luu();
+    return p;
+  };
+
+  PCA.xoaPhong = async (id) => {
+    const p = PCA.phong(id);
+    if (!p) return;
+    if (!confirm(`Xóa "${p.ten}"?`)) return;
+    if (p.loai === "mo-phong") await window.api.moPhong.xoa(id);
+    PCA.duLieu.phong = PCA.duLieu.phong.filter((x) => x.id !== id);
+    for (const k of PCA.bocCuc.khung) if (k.phongId === id) k.phongId = null;
+    if (!PCA.duLieu.phong.length) PCA.taoPhongChat();
+    for (const k of PCA.bocCuc.khung) if (!k.phongId) k.phongId = PCA.duLieu.phong[0]?.id;
+    PCA.luu();
+    PCA.veBocCuc();
+    PCA.veThanhBen();
+  };
+
+  // ---------------------------------------------------------------- bố cục chia khung
+  PCA.bocCuc = { khung: [], chon: null };
+
+  function khungMoi(phongId) {
+    return { id: maMoi(), phongId, rong: 1 };
+  }
+
+  PCA.khungDangChon = () => PCA.bocCuc.khung.find((k) => k.id === PCA.bocCuc.chon) || PCA.bocCuc.khung[0];
+
+  PCA.chonKhung = (khungId) => {
+    if (PCA.bocCuc.chon === khungId) return;
+    PCA.bocCuc.chon = khungId;
+    for (const [id, v] of PCA.khung) v.goc.classList.toggle("dang-chon", id === khungId);
+    PCA.veThanhBen();
+  };
+
+  // Mở phòng: vào khung đang chọn, hoặc tách khung mới bên trái/phải một khung.
+  PCA.moPhong = (phongId, { khungId = null, tach = null } = {}) => {
+    const bc = PCA.bocCuc;
+    if (!bc.khung.length) bc.khung.push(khungMoi(phongId));
+    const goc = bc.khung.find((k) => k.id === khungId) || PCA.khungDangChon();
+    if (tach && bc.khung.length < TOI_DA_KHUNG) {
+      const moi = khungMoi(phongId);
+      const i = bc.khung.indexOf(goc);
+      const nua = (goc.rong || 1) / 2;
+      goc.rong = nua;
+      moi.rong = nua;
+      bc.khung.splice(tach === "trai" ? i : i + 1, 0, moi);
+      bc.chon = moi.id;
+    } else {
+      goc.phongId = phongId;
+      bc.chon = goc.id;
+    }
+    PCA.duLieu.bocCuc = bc;
+    PCA.luu();
+    PCA.veBocCuc();
+    PCA.veThanhBen();
+  };
+
+  PCA.dongKhung = (khungId) => {
+    const bc = PCA.bocCuc;
+    if (bc.khung.length <= 1) return;
+    const i = bc.khung.findIndex((k) => k.id === khungId);
+    if (i < 0) return;
+    const [bo] = bc.khung.splice(i, 1);
+    const ke = bc.khung[Math.max(0, i - 1)];
+    ke.rong = (ke.rong || 1) + (bo.rong || 1);
+    if (bc.chon === khungId) bc.chon = ke.id;
+    PCA.luu();
+    PCA.veBocCuc();
+    PCA.veThanhBen();
+  };
+
+  PCA.datSoKhung = (n) => {
+    const bc = PCA.bocCuc;
+    n = Math.max(1, Math.min(TOI_DA_KHUNG, n));
+    const dangMo = new Set(bc.khung.map((k) => k.phongId));
+    while (bc.khung.length > n) bc.khung.pop();
+    while (bc.khung.length < n) {
+      const p = PCA.duLieu.phong.find((x) => !dangMo.has(x.id)) || PCA.duLieu.phong[0];
+      dangMo.add(p?.id);
+      bc.khung.push(khungMoi(p?.id));
+    }
+    for (const k of bc.khung) k.rong = 1;
+    if (!bc.khung.some((k) => k.id === bc.chon)) bc.chon = bc.khung[0].id;
+    PCA.luu();
+    PCA.veBocCuc();
+    PCA.veThanhBen();
+  };
+
+  // Dựng lại vùng làm việc: giữ lại view của khung cũ nếu vẫn cùng phòng.
+  PCA.veBocCuc = () => {
+    const vung = $("#vung-lam-viec");
+    const bc = PCA.bocCuc;
+    const conLai = new Set(bc.khung.map((k) => k.id));
+    for (const [id, v] of PCA.khung) {
+      const k = bc.khung.find((x) => x.id === id);
+      if (!conLai.has(id) || !k || v.phongId !== k.phongId) {
+        v.huy?.();
+        PCA.khung.delete(id);
+      }
+    }
+    vung.textContent = "";
+    bc.khung.forEach((k, i) => {
+      if (i > 0) vung.appendChild(taoThanhChia(i));
+      let v = PCA.khung.get(k.id);
+      if (!v) {
+        const p = PCA.phong(k.phongId) || PCA.duLieu.phong[0];
+        k.phongId = p?.id;
+        const Lop = p?.loai === "mo-phong" ? PCA.lop.KhungMoPhong : PCA.lop.KhungChat;
+        v = new Lop(k.id, p?.id);
+        PCA.khung.set(k.id, v);
+      }
+      v.goc.style.flex = `${k.rong || 1} 1 0`;
+      v.goc.classList.toggle("dang-chon", k.id === bc.chon);
+      v.goc.classList.toggle("nhieu-khung", bc.khung.length > 1);
+      vung.appendChild(v.goc);
+    });
+    vung.dataset.soKhung = String(bc.khung.length);
+  };
+
+  function taoThanhChia(i) {
+    const t = el("div", "thanh-chia");
+    t.title = "Kéo để đổi độ rộng";
+    t.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      t.setPointerCapture(e.pointerId);
+      const bc = PCA.bocCuc;
+      const trai = bc.khung[i - 1];
+      const phai = bc.khung[i];
+      const vt = PCA.khung.get(trai.id).goc;
+      const vp = PCA.khung.get(phai.id).goc;
+      const tongPx = vt.getBoundingClientRect().width + vp.getBoundingClientRect().width;
+      const tongRong = (trai.rong || 1) + (phai.rong || 1);
+      const x0 = e.clientX;
+      const w0 = vt.getBoundingClientRect().width;
+      document.body.classList.add("dang-keo-chia");
+      const di = (ev) => {
+        const w = Math.max(300, Math.min(tongPx - 300, w0 + ev.clientX - x0));
+        trai.rong = (tongRong * w) / tongPx;
+        phai.rong = tongRong - trai.rong;
+        vt.style.flex = `${trai.rong} 1 0`;
+        vp.style.flex = `${phai.rong} 1 0`;
+      };
+      const tha = () => {
+        t.removeEventListener("pointermove", di);
+        document.body.classList.remove("dang-keo-chia");
+        PCA.luu();
+      };
+      t.addEventListener("pointermove", di);
+      t.addEventListener("pointerup", tha, { once: true });
+      t.addEventListener("pointercancel", tha, { once: true });
+    });
+    t.addEventListener("dblclick", () => {
+      PCA.bocCuc.khung[i - 1].rong = 1;
+      PCA.bocCuc.khung[i].rong = 1;
+      PCA.veBocCuc();
+      PCA.luu();
+    });
+    return t;
+  }
+
+  // Thả một phòng (kéo từ thanh bên) lên khung: trái/phải = tách, giữa = thay.
+  PCA.ganKeoTha = (view) => {
+    const goc = view.goc;
+    let lop = null;
+    const vungTha = (e) => {
+      const r = goc.getBoundingClientRect();
+      const x = (e.clientX - r.left) / r.width;
+      if (PCA.bocCuc.khung.length >= TOI_DA_KHUNG) return "giua";
+      return x < 0.28 ? "trai" : x > 0.72 ? "phai" : "giua";
+    };
+    goc.addEventListener("dragover", (e) => {
+      if (!e.dataTransfer.types.includes("text/x-phong")) return;
+      e.preventDefault();
+      if (!lop) {
+        lop = el("div", "lop-tha");
+        goc.appendChild(lop);
+      }
+      lop.dataset.vung = vungTha(e);
+    });
+    goc.addEventListener("dragleave", (e) => {
+      if (lop && !goc.contains(e.relatedTarget)) {
+        lop.remove();
+        lop = null;
+      }
+    });
+    goc.addEventListener("drop", (e) => {
+      const phongId = e.dataTransfer.getData("text/x-phong");
+      if (lop) {
+        lop.remove();
+        lop = null;
+      }
+      if (!phongId) return;
+      e.preventDefault();
+      const v = vungTha(e);
+      PCA.moPhong(phongId, { khungId: view.khungId, tach: v === "giua" ? null : v });
+    });
+  };
+
+  PCA.capNhatPhong = (phongId, loai) => {
+    for (const v of PCA.khung.values()) if (v.phongId === phongId) v.capNhat?.(loai);
+    if (loai !== "live") PCA.veThanhBen();
+  };
+
+  // ---------------------------------------------------------------- thanh bên
+  let tuKhoa = "";
+  PCA.veThanhBen = () => {
+    const ds = $("#ds-phong");
+    if (!ds) return;
+    ds.textContent = "";
+    const dangMo = new Map(PCA.bocCuc.khung.map((k, i) => [k.phongId, i + 1]));
+    const chon = PCA.khungDangChon()?.phongId;
+    const loc = tuKhoa.trim().toLowerCase();
+    for (const p of PCA.duLieu.phong) {
+      if (loc && !p.ten.toLowerCase().includes(loc)) continue;
+      const nut = el("button", `muc-phong${p.id === chon ? " dang-mo" : ""}${dangMo.has(p.id) ? " trong-khung" : ""}`);
+      nut.type = "button";
+      nut.draggable = true;
+      let xem = "Chưa có tin nhắn";
+      let bieuTuong = "💬";
+      let cham = "";
+      if (p.loai === "mo-phong") {
+        bieuTuong = "🧪";
+        xem = p.tomTat?.nhanVat?.map((n) => n.ten).join(" · ") || "Mô phỏng";
+        const tt = PCA.trangThaiMoPhong?.get(p.id);
+        if (tt?.dangChay && !tt.tamDung) cham = '<i class="cham-chay"></i>';
+      } else {
+        if (p.rieng) bieuTuong = PCA.avatar(p.rieng, "nho");
+        const cuoi = p.tinNhan.at(-1);
+        if (cuoi) xem = `${cuoi.tu === "nguoi" ? "Bạn" : AI[cuoi.tu]?.ten ?? ""}: ${cuoi.text}`;
+        cham = DS_AI.filter((id) => p.tinNhan.some((t) => t.tu === id))
+          .map((id) => `<i style="background:var(--${id})"></i>`)
+          .join("");
+        if (PCA.chay.get(p.id)?.dangBan) cham = '<i class="cham-chay"></i>';
+      }
+      nut.innerHTML = `<span class="muc-phong-bt">${bieuTuong}</span><div class="muc-phong-chu"><div class="muc-phong-ten">${maHoa(p.ten)}</div><div class="muc-phong-xem">${maHoa(String(xem).slice(0, 80))}</div></div><span class="cham-nho">${cham}</span>${
+        dangMo.has(p.id) && PCA.bocCuc.khung.length > 1 ? `<span class="so-khung">${dangMo.get(p.id)}</span>` : ""
+      }<span class="muc-phong-tach" title="Mở ở khung mới bên phải">⧉</span><span class="muc-phong-xoa" title="Xóa">✕</span>`;
+      nut.addEventListener("click", (e) => {
+        if (e.target.classList.contains("muc-phong-xoa")) return PCA.xoaPhong(p.id);
+        if (e.target.classList.contains("muc-phong-tach")) return PCA.moPhong(p.id, { tach: "phai" });
+        PCA.moPhong(p.id);
+      });
+      nut.addEventListener("auxclick", (e) => {
+        if (e.button === 1) PCA.moPhong(p.id, { tach: "phai" });
+      });
+      nut.addEventListener("dragstart", (e) => {
+        e.dataTransfer.setData("text/x-phong", p.id);
+        e.dataTransfer.effectAllowed = "move";
+        document.body.classList.add("dang-keo-phong");
+      });
+      nut.addEventListener("dragend", () => document.body.classList.remove("dang-keo-phong"));
+      ds.appendChild(nut);
+    }
+  };
+  PCA.datTuKhoa = (t) => {
+    tuKhoa = t;
+    PCA.veThanhBen();
+  };
+
+  // ---------------------------------------------------------------- trạng thái AI (kết nối)
+  PCA.kiemTraAi = async (id) => {
+    const kq = await window.api.kiemTra(id);
+    PCA.trangThaiAi[id] = kq;
+    PCA.capNhatChamTong();
+    return kq;
+  };
+  PCA.capNhatChamTong = () => {
+    const bat = PCA.aiDangBat();
+    const tot = bat.some((id) => PCA.trangThaiAi[id]?.daCai);
+    const c = $("#cham-tong");
+    if (c) c.className = `cham-trang-thai ${tot ? "tot" : bat.length ? "loi" : ""}`;
+  };
+
+  // Nhãn model/effort ngắn cho chip.
+  PCA.nhanModel = (id) => {
+    const cd = PCA.duLieu.caiDat.ai[id] || {};
+    const eng = PCA.engine[cd.engine] || {};
+    const m = (eng.models || []).find(([v]) => v === (cd.model || ""));
+    const tenModel = cd.model ? (m ? m[1].split(" — ")[0] : cd.model) : "";
+    return [tenModel, cd.effort].filter(Boolean).join(" · ");
+  };
+
+  // ---------------------------------------------------------------- sự kiện từ tiến trình chính
+  PCA.ganSuKien = () => {
+    window.api.onSuKienAi((ev) => {
+      const r = PCA.yeuCau.get(ev.maYeuCau);
+      if (r) r.onSuKien(ev);
+    });
+  };
+
+  // Popover dùng chung (chọn model, nhân vật…). Đóng khi bấm ra ngoài / Esc.
+  let popHienTai = null;
+  PCA.moPopover = (neo, noiDung, { rong = 300 } = {}) => {
+    PCA.dongPopover();
+    const pop = el("div", "popover");
+    pop.style.width = `${rong}px`;
+    pop.appendChild(noiDung);
+    document.body.appendChild(pop);
+    const r = neo.getBoundingClientRect();
+    const x = Math.min(window.innerWidth - rong - 8, Math.max(8, r.left));
+    pop.style.left = `${x}px`;
+    const duoi = r.bottom + 6;
+    pop.style.top = `${duoi}px`;
+    requestAnimationFrame(() => {
+      const h = pop.getBoundingClientRect().height;
+      if (duoi + h > window.innerHeight - 8) pop.style.top = `${Math.max(8, r.top - h - 6)}px`;
+    });
+    popHienTai = pop;
+    setTimeout(() => document.addEventListener("pointerdown", dongNeuRaNgoai, true), 0);
+    return pop;
+  };
+  function dongNeuRaNgoai(e) {
+    if (popHienTai && !popHienTai.contains(e.target)) PCA.dongPopover();
+  }
+  PCA.dongPopover = () => {
+    document.removeEventListener("pointerdown", dongNeuRaNgoai, true);
+    popHienTai?.remove();
+    popHienTai = null;
+  };
+
+  // Thông báo nhỏ góc dưới.
+  PCA.bao = (text, loai = "") => {
+    const t = el("div", `thong-bao-nho ${loai}`, maHoa(text));
+    document.body.appendChild(t);
+    setTimeout(() => t.classList.add("an"), 3500);
+    setTimeout(() => t.remove(), 4000);
+  };
+})();

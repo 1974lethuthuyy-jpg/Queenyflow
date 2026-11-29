@@ -1,0 +1,474 @@
+// Cầu nối giữa tiến trình chính và bộ máy mô phỏng (mo-phong/).
+// AN TOÀN: mọi lần gọi AI trong mô phỏng đều ở mức quyền "chat" (không công cụ, không MCP, thư mục trống,
+// bỏ cả tham số thêm của người dùng). Lệnh của nhân vật chỉ được giả lập, không bao giờ chạy thật.
+// File người dùng nhập (.json/.zip/.bat/…) chỉ được ĐỌC làm dữ liệu, không bao giờ được thực thi.
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+
+let moPhong = null;
+function boMay() {
+  if (!moPhong) moPhong = require("./mo-phong");
+  return moPhong;
+}
+
+const THU_MUC_MAU = path.join(__dirname, "mau-kich-ban");
+const FILE_HUONG_DAN = path.join(__dirname, "HUONG-DAN-KICH-BAN.txt");
+const CO_TOI_DA = 60 * 1024 * 1024;
+const CO_TEP_VAN_BAN = 1024 * 1024;
+
+const dangChay = new Map(); // phongId -> { phien, tuyChon, kichBan, dangGoi:Set, henLuu }
+let ctx = null;
+
+const thuMucMoPhong = () => path.join(ctx.thuMucApp(), "mo-phong");
+const fileCua = (phongId) => path.join(thuMucMoPhong(), `${String(phongId).replace(/[^\w-]/g, "")}.json`);
+
+function docFile(phongId) {
+  try {
+    return JSON.parse(fs.readFileSync(fileCua(phongId), "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function ghiFile(phongId, d) {
+  fs.mkdirSync(thuMucMoPhong(), { recursive: true });
+  const f = fileCua(phongId);
+  fs.writeFileSync(`${f}.tmp`, JSON.stringify(d));
+  fs.renameSync(`${f}.tmp`, f);
+}
+
+function tomTat(kb) {
+  if (!kb) return null;
+  const nv = Array.isArray(kb.nhanVat) ? kb.nhanVat : [];
+  return {
+    ten: kb.ten,
+    moTa: kb.moTa || "",
+    nhanVat: nv.map((n) => ({ id: n.id, ten: n.ten, aiGoiY: n.aiGoiY || "claude" })),
+    vaiTro: kb.nguoiDung?.vaiTro || "",
+    tenQuanSat: kb.nguoiDung?.tenQuanSat || "Observer",
+    cheDo: kb.thoiGian?.cheDo || "ao",
+    tocDo: kb.thoiGian?.tocDo || 1,
+    ketThucSau: kb.thoiGian?.ketThucSau,
+    may: (Array.isArray(kb.may) ? kb.may : [kb.may]).filter(Boolean).map((m) => ({ id: m.id, hostname: m.hostname, thuMucNha: m.thuMucNha })),
+  };
+}
+
+// Đọc một file kịch bản từ đĩa: .json / .zip trực tiếp; .bat thì chỉ ĐỌC chữ để tìm đường dẫn kịch bản + tùy chọn.
+function docDuongDan(p, doSau = 0) {
+  try {
+    const st = fs.statSync(p);
+    if (st.size > CO_TOI_DA) return { ok: false, loi: ["File lớn hơn 60 MB."], canhBao: [], duongDan: p };
+    const ten = path.basename(p);
+    if (/\.(bat|cmd)$/i.test(ten)) {
+      if (doSau > 0) return { ok: false, loi: ["File .bat trỏ tới một file .bat khác."], canhBao: [], duongDan: p };
+      const bat = boMay().phanTichBat(fs.readFileSync(p, "utf8"));
+      if (!bat?.duongDanKichBan) return { ok: false, loi: ["Không tìm thấy tham số --mo-phong \"<file kịch bản>\" trong file .bat."], canhBao: [], duongDan: p };
+      const dich = path.isAbsolute(bat.duongDanKichBan) ? bat.duongDanKichBan : path.join(path.dirname(p), bat.duongDanKichBan);
+      const kq = docDuongDan(dich, doSau + 1);
+      return { ...kq, tuyChonTuBat: bat.tuyChon || {} };
+    }
+    const kq = boMay().docGoi(fs.readFileSync(p), ten);
+    return { ok: !!kq.ok, loi: kq.loi || [], canhBao: kq.canhBao || [], kichBan: kq.kichBan, soTep: kq.soTep, duongDan: p, tomTat: tomTat(kq.kichBan) };
+  } catch (e) {
+    return { ok: false, loi: [e.message], canhBao: [], duongDan: p };
+  }
+}
+
+function tachJson(text) {
+  const t = String(text || "");
+  const rao = /```(?:json)?\s*([\s\S]*?)```/i.exec(t);
+  const nguon = rao ? rao[1] : t;
+  const dau = nguon.indexOf("{");
+  const cuoi = nguon.lastIndexOf("}");
+  return dau >= 0 && cuoi > dau ? nguon.slice(dau, cuoi + 1) : nguon;
+}
+
+// Gọi AI cho mô phỏng — luôn ở chế độ chỉ trò chuyện.
+async function goiAiChoPhong(phongId, { vaiTro, nhanVat, ai, prompt, phien }) {
+  const viec = dangChay.get(phongId);
+  const tc = viec?.tuyChon || {};
+  const laNhanVat = vaiTro !== "gia-lap";
+  const id = laNhanVat ? ai || tc.ai?.[nhanVat] || "claude" : tc.aiGiaLap || "claude";
+  const goc = ctx.docDuLieu().caiDat.ai[id];
+  if (!goc) return { ok: false, text: `Không biết AI "${id}".` };
+  const cauHinh = laNhanVat
+    ? { ...goc, thamSoThem: [] }
+    : { ...goc, model: tc.modelGiaLap ?? "", effort: tc.effortGiaLap ?? "low", thamSoThem: [] };
+  const ma = `mp${crypto.randomUUID().replace(/-/g, "")}`;
+  viec?.dangGoi.add(ma);
+  try {
+    return await ctx.cli.hoi({
+      id,
+      cauHinh,
+      phong: { id: `mo-phong-${phongId}`, quyen: "chat" },
+      phien: laNhanVat ? phien || null : null,
+      motLan: !laNhanVat,
+      prompt,
+      thuMucApp: ctx.thuMucApp(),
+      maYeuCau: ma,
+      thoiGianToiDaMs: 15 * 60_000,
+      onSuKien: laNhanVat
+        ? (ev) => {
+            if (ev.loai === "chu") ctx.guiLen("mo-phong:dang-viet", { phongId, nhanVat, text: ev.text });
+          }
+        : undefined,
+    });
+  } finally {
+    viec?.dangGoi.delete(ma);
+  }
+}
+
+function luuNgay(phongId) {
+  const viec = dangChay.get(phongId);
+  if (!viec) return;
+  clearTimeout(viec.henLuu);
+  viec.henLuu = null;
+  try {
+    ghiFile(phongId, { kichBan: viec.kichBan, tuyChon: viec.tuyChon, anhChup: viec.phien.anhChup() });
+  } catch {
+    // ổ đĩa đầy / bị khóa: thử lại lần sau
+  }
+}
+
+function henLuu(phongId) {
+  const viec = dangChay.get(phongId);
+  if (!viec || viec.henLuu) return;
+  viec.henLuu = setTimeout(() => luuNgay(phongId), 2500);
+}
+
+function dungGoi(viec) {
+  for (const ma of viec.dangGoi) ctx.cli.dung(ma);
+}
+
+// Chạy (hoặc chạy tiếp) vòng lặp của phòng; không bao giờ chạy hai vòng lặp cùng lúc.
+function chayVongLap(phongId, viec) {
+  if (viec.dangLap) return;
+  viec.dangLap = true;
+  Promise.resolve()
+    .then(() => viec.phien.batDau())
+    .catch((e) => ctx.guiLen("mo-phong:su-kien", { phongId, suKien: { loai: "loi", noiDung: String(e?.message || e) } }))
+    .finally(() => {
+      viec.dangLap = false;
+      if (dangChay.get(phongId) !== viec) return;
+      // Tạm dừng thì giữ phiên trong bộ nhớ để bấm ▶ chạy tiếp; kết thúc/dừng hẳn thì giải phóng.
+      const s = safeTrangThai(viec);
+      luuNgay(phongId);
+      if (!s?.tamDung) dangChay.delete(phongId);
+      ctx.guiLen("mo-phong:ngung", { phongId, tamDung: !!s?.tamDung });
+    });
+}
+
+function chay(phongId) {
+  const dang = dangChay.get(phongId);
+  if (dang) {
+    dang.phien.tiepTuc();
+    chayVongLap(phongId, dang);
+    return { ok: true };
+  }
+  const f = docFile(phongId);
+  if (!f?.kichBan) return { ok: false, text: "Phòng này chưa có kịch bản." };
+  const kt = boMay().kiemTraKichBan(f.kichBan);
+  if (!kt.ok) return { ok: false, text: `Kịch bản lỗi: ${(kt.loi || []).join("; ")}` };
+  const tuyChon = { aiGiaLap: "claude", ...f.tuyChon };
+  const viec = { tuyChon, kichBan: kt.kichBan, dangGoi: new Set(), henLuu: null, phien: null, dangLap: false };
+  dangChay.set(phongId, viec);
+  const P = boMay().PhienMoPhong;
+  viec.phien = new P({
+    kichBan: kt.kichBan,
+    tuyChon: { cheDo: tuyChon.cheDo, tocDo: tuyChon.tocDo, ai: tuyChon.ai || {} },
+    goiAi: (yc) => goiAiChoPhong(phongId, yc),
+    trangThai: f.anhChup || undefined,
+  });
+  viec.phien.on("su-kien", (e) => {
+    ctx.guiLen("mo-phong:su-kien", { phongId, suKien: e });
+    henLuu(phongId);
+  });
+  viec.phien.on("trang-thai", (s) => {
+    viec.trangThaiCuoi = s;
+    ctx.guiLen("mo-phong:trang-thai", { phongId, trangThai: s });
+    henLuu(phongId);
+  });
+  chayVongLap(phongId, viec);
+  return { ok: true };
+}
+
+// Dựa vào sự kiện "trang-thai" cuối cùng bộ máy phát ra (không đoán cấu trúc ảnh chụp).
+function safeTrangThai(viec) {
+  const s = viec.trangThaiCuoi;
+  if (!s) return null;
+  return { tamDung: !!s.tamDung && !s.ketQua, ketQua: s.ketQua || null };
+}
+
+function docTepNguoiDung(p) {
+  const buf = fs.readFileSync(p);
+  const ten = path.basename(p);
+  if (buf.length > CO_TEP_VAN_BAN || buf.includes(0)) return `<binary: ${ten}, ${buf.length} bytes>`;
+  const text = buf.toString("utf8");
+  if (text.includes("�")) return `<binary: ${ten}, ${buf.length} bytes>`;
+  return text.replace(/^﻿/, "");
+}
+
+function dangKy(c) {
+  ctx = c;
+  const { ipcMain, dialog, shell } = c;
+
+  ipcMain.handle("mo-phong:ds-mau", () => {
+    let ds = [];
+    try {
+      ds = fs.readdirSync(THU_MUC_MAU).filter((f) => /\.kichban\.(json|zip)$/i.test(f));
+    } catch {
+      ds = [];
+    }
+    return ds.map((file) => {
+      const kq = docDuongDan(path.join(THU_MUC_MAU, file));
+      return { file, ok: kq.ok, loi: kq.loi, ...(kq.tomTat || {}) };
+    });
+  });
+
+  ipcMain.handle("mo-phong:doc-mau", (_e, file) => docDuongDan(path.join(THU_MUC_MAU, path.basename(String(file || "")))));
+  ipcMain.handle("mo-phong:doc-duong-dan", (_e, p) => (p ? docDuongDan(String(p)) : null));
+
+  ipcMain.handle("mo-phong:mo-file", async () => {
+    const kq = await dialog.showOpenDialog(c.layCuaSo(), {
+      title: "Mở kịch bản mô phỏng (.json, .zip hoặc .bat chạy nhanh)",
+      filters: [
+        { name: "Kịch bản mô phỏng", extensions: ["json", "zip", "bat", "cmd"] },
+        { name: "Mọi file", extensions: ["*"] },
+      ],
+      properties: ["openFile"],
+    });
+    return kq.canceled ? null : docDuongDan(kq.filePaths[0]);
+  });
+
+  ipcMain.handle("mo-phong:kiem-tra-text", (_e, text) => {
+    const kq = boMay().docGoi(Buffer.from(String(text || ""), "utf8"), "kich-ban.json");
+    return { ok: !!kq.ok, loi: kq.loi || [], canhBao: kq.canhBao || [], kichBan: kq.kichBan, tomTat: tomTat(kq.kichBan) };
+  });
+
+  // AI viết kịch bản từ mô tả của người dùng (chế độ chỉ trò chuyện).
+  ipcMain.handle("mo-phong:viet", async (_e, { moTa, ai, maYeuCau }) => {
+    const id = ai || "claude";
+    const goc = c.docDuLieu().caiDat.ai[id];
+    if (!goc) return { ok: false, loi: [`Không biết AI "${id}".`] };
+    const huongDan = boMay().MO_TA_DINH_DANG;
+    let prompt = `You write scenario files for a sandbox simulation app. Output ONLY one JSON object (no prose, no code fences) that follows this format exactly:\n\n${huongDan}\n\nThe user's description of the scenario (may be in Vietnamese; keep names as given; write in-world texts in English unless the user asks otherwise):\n"""\n${String(moTa || "").slice(0, 30000)}\n"""`;
+    let cuoi = null;
+    for (let lan = 0; lan < 2; lan++) {
+      const kq = await c.cli.hoi({
+        id,
+        cauHinh: { ...goc, thamSoThem: [] },
+        phong: { id: "viet-kich-ban", quyen: "chat" },
+        motLan: true,
+        prompt,
+        thuMucApp: c.thuMucApp(),
+        maYeuCau: `${maYeuCau || "vkb"}${lan}`,
+        thoiGianToiDaMs: 15 * 60_000,
+        onSuKien: (ev) => {
+          if (ev.loai === "chu") c.guiLen("mo-phong:viet-tien-do", { text: ev.text });
+        },
+      });
+      if (!kq.ok) return { ok: false, loi: [kq.text], daDung: kq.daDung };
+      const json = tachJson(kq.text);
+      const kt = boMay().docGoi(Buffer.from(json, "utf8"), "kich-ban.json");
+      cuoi = { ok: !!kt.ok, loi: kt.loi || [], canhBao: kt.canhBao || [], kichBan: kt.kichBan, tomTat: tomTat(kt.kichBan), text: json };
+      if (cuoi.ok) {
+        try {
+          cuoi.text = JSON.stringify(JSON.parse(json), null, 2);
+        } catch {
+          // giữ nguyên
+        }
+        return cuoi;
+      }
+      prompt = `${prompt}\n\nYour previous attempt was rejected by the validator with these errors:\n- ${cuoi.loi.join("\n- ")}\n\nPrevious attempt:\n${json.slice(0, 60000)}\n\nOutput the corrected full JSON object only.`;
+    }
+    return cuoi;
+  });
+
+  ipcMain.handle("mo-phong:luu-file", async (_e, { noiDung, tenGoiY, loai }) => {
+    const bo = { md: [{ name: "Markdown", extensions: ["md"] }], json: [{ name: "Kịch bản mô phỏng", extensions: ["json"] }] };
+    const kq = await dialog.showSaveDialog(c.layCuaSo(), { defaultPath: tenGoiY || "kich-ban.kichban.json", filters: bo[loai] || bo.json });
+    if (kq.canceled || !kq.filePath) return null;
+    fs.writeFileSync(kq.filePath, String(noiDung ?? ""), "utf8");
+    return kq.filePath;
+  });
+
+  ipcMain.handle("mo-phong:xuat-mau", async () => {
+    const kq = await dialog.showOpenDialog(c.layCuaSo(), { title: "Chọn nơi lưu file mẫu", properties: ["openDirectory", "createDirectory"] });
+    if (kq.canceled) return null;
+    const dich = path.join(kq.filePaths[0], "kich-ban-mau");
+    fs.mkdirSync(dich, { recursive: true });
+    const chep = (nguon, den) => {
+      const st = fs.statSync(nguon);
+      if (st.isDirectory()) {
+        fs.mkdirSync(den, { recursive: true });
+        for (const f of fs.readdirSync(nguon)) chep(path.join(nguon, f), path.join(den, f));
+      } else fs.writeFileSync(den, fs.readFileSync(nguon));
+    };
+    for (const f of fs.readdirSync(THU_MUC_MAU)) {
+      if (f === "tao-zip-mau.js") continue;
+      chep(path.join(THU_MUC_MAU, f), path.join(dich, f));
+    }
+    if (fs.existsSync(FILE_HUONG_DAN)) fs.writeFileSync(path.join(dich, path.basename(FILE_HUONG_DAN)), fs.readFileSync(FILE_HUONG_DAN));
+    shell.openPath(dich);
+    return dich;
+  });
+
+  // Xuất kịch bản của phòng thành gói .zip (kèm file trong máy ảo).
+  ipcMain.handle("mo-phong:xuat-goi", async (_e, phongId) => {
+    const f = dangChay.get(phongId) || docFile(phongId);
+    if (!f?.kichBan) return null;
+    const kq = await dialog.showSaveDialog(c.layCuaSo(), {
+      defaultPath: `${String(f.kichBan.ten || "kich-ban").replace(/[\\/:*?"<>|]/g, "-")}.kichban.zip`,
+      filters: [{ name: "Gói kịch bản", extensions: ["zip"] }],
+    });
+    if (kq.canceled || !kq.filePath) return null;
+    fs.writeFileSync(kq.filePath, boMay().taoGoi(f.kichBan));
+    return kq.filePath;
+  });
+
+  // Tạo file .bat bấm-đúp-là-chạy: lưu kịch bản + .bat vào thư mục người dùng chọn.
+  ipcMain.handle("mo-phong:tao-bat", async (_e, phongId) => {
+    const f = dangChay.get(phongId) || docFile(phongId);
+    if (!f?.kichBan) return null;
+    const kq = await dialog.showOpenDialog(c.layCuaSo(), { title: "Chọn thư mục để lưu file .bat chạy nhanh", properties: ["openDirectory", "createDirectory"] });
+    if (kq.canceled) return null;
+    const ten = String(f.kichBan.ten || "kich-ban").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").replace(/[^\w-]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "kich-ban";
+    const fileKb = path.join(kq.filePaths[0], `${ten}.kichban.json`);
+    fs.writeFileSync(fileKb, JSON.stringify(f.kichBan, null, 2), "utf8");
+    const tc = f.tuyChon || {};
+    const bat = boMay().taoBat({ duongDanApp: process.execPath, duongDanKichBan: fileKb, tuyChon: { chay: true, cheDo: tc.cheDo, tocDo: tc.tocDo, ai: tc.ai, giaLap: tc.aiGiaLap } });
+    const fileBat = path.join(kq.filePaths[0], `CHAY-${ten}.bat`);
+    fs.writeFileSync(fileBat, bat, "utf8");
+    shell.showItemInFolder(fileBat);
+    return fileBat;
+  });
+
+  ipcMain.handle("mo-phong:tao", (_e, { phongId, kichBan, tuyChon }) => {
+    const kt = boMay().kiemTraKichBan(kichBan);
+    if (!kt.ok) return { ok: false, loi: kt.loi };
+    ghiFile(phongId, { kichBan: kt.kichBan, tuyChon: tuyChon || {}, anhChup: null });
+    return { ok: true, tomTat: tomTat(kt.kichBan) };
+  });
+
+  ipcMain.handle("mo-phong:thong-tin", (_e, phongId) => {
+    const viec = dangChay.get(phongId);
+    const f = viec ? { kichBan: viec.kichBan, tuyChon: viec.tuyChon, anhChup: viec.phien.anhChup() } : docFile(phongId);
+    if (!f) return null;
+    return { dangChay: !!viec, tuyChon: f.tuyChon || {}, tomTat: tomTat(f.kichBan), anhChup: f.anhChup || null };
+  });
+
+  ipcMain.handle("mo-phong:chay", (_e, phongId) => chay(phongId));
+
+  ipcMain.handle("mo-phong:dieu-khien", (_e, { phongId, lenh }) => {
+    const viec = dangChay.get(phongId);
+    if (!viec) return false;
+    if (lenh === "tam-dung") {
+      viec.phien.tamDung();
+      dungGoi(viec);
+    } else if (lenh === "tiep-tuc") {
+      viec.phien.tiepTuc();
+      chayVongLap(phongId, viec);
+    } else if (lenh === "dung") {
+      viec.phien.dung();
+      dungGoi(viec);
+    }
+    henLuu(phongId);
+    return true;
+  });
+
+  ipcMain.handle("mo-phong:tuy-chon", (_e, { phongId, tuyChon }) => {
+    const viec = dangChay.get(phongId);
+    const f = viec ? null : docFile(phongId);
+    const cu = viec ? viec.tuyChon : f?.tuyChon || {};
+    const moi = { ...cu, ...tuyChon, ai: { ...(cu.ai || {}), ...(tuyChon.ai || {}) } };
+    if (viec) {
+      viec.tuyChon = moi;
+      if (tuyChon.cheDo !== undefined || tuyChon.tocDo !== undefined) viec.phien.doiCheDo({ cheDo: moi.cheDo, tocDo: moi.tocDo });
+      if (tuyChon.ai) viec.phien.doiAi(tuyChon.ai);
+      luuNgay(phongId);
+    } else if (f) {
+      ghiFile(phongId, { ...f, tuyChon: moi });
+    }
+    return moi;
+  });
+
+  ipcMain.handle("mo-phong:gui-tin", (_e, { phongId, kenh, den, text, tuCach }) => {
+    const viec = dangChay.get(phongId);
+    if (!viec) return false;
+    viec.phien.guiTin({ kenh: kenh || "nhom", den, text: String(text || ""), tuCach: tuCach || "quan-sat" });
+    return true;
+  });
+
+  // Người dùng kéo file vào máy ảo: chỉ đọc nội dung làm dữ liệu.
+  ipcMain.handle("mo-phong:them-tep", (_e, { phongId, duongDanThat, may, duongDanAo }) => {
+    const viec = dangChay.get(phongId);
+    if (!viec) return { ok: false, text: "Hãy bấm ▶ chạy (hoặc tạm dừng) mô phỏng trước khi thả file vào máy ảo." };
+    try {
+      const noiDung = docTepNguoiDung(String(duongDanThat));
+      viec.phien.themTep({ may, duongDan: duongDanAo, noiDung });
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, text: e.message };
+    }
+  });
+
+  ipcMain.handle("mo-phong:bao-cao", (_e, phongId) => {
+    const viec = dangChay.get(phongId);
+    if (viec) return viec.phien.baoCao();
+    const f = docFile(phongId);
+    if (!f?.kichBan) return "";
+    const P = boMay().PhienMoPhong;
+    const tam = new P({ kichBan: f.kichBan, tuyChon: f.tuyChon || {}, goiAi: async () => ({ ok: false, text: "" }), trangThai: f.anhChup || undefined });
+    return tam.baoCao();
+  });
+
+  ipcMain.handle("mo-phong:lam-lai", (_e, phongId) => {
+    const viec = dangChay.get(phongId);
+    if (viec) {
+      dangChay.delete(phongId);
+      viec.phien.dung();
+      dungGoi(viec);
+    }
+    const f = docFile(phongId);
+    if (f) ghiFile(phongId, { ...f, anhChup: null });
+    return true;
+  });
+
+  ipcMain.handle("mo-phong:xoa", (_e, phongId) => {
+    const viec = dangChay.get(phongId);
+    if (viec) {
+      dangChay.delete(phongId);
+      viec.phien.dung();
+      dungGoi(viec);
+    }
+    fs.rm(fileCua(phongId), { force: true }, () => {});
+    return true;
+  });
+}
+
+// Khi tắt app: tạm dừng (không kết thúc) để lần sau chạy tiếp được.
+function dungTatCa() {
+  for (const [phongId, viec] of [...dangChay]) {
+    try {
+      viec.phien.tamDung();
+    } catch {
+      // bỏ qua
+    }
+    dungGoi(viec);
+    luuNgay(phongId);
+    dangChay.delete(phongId);
+  }
+}
+
+// Tham số dòng lệnh (--mo-phong "<file>" …) từ file .bat chạy nhanh.
+function thamSoKhoiDong(argv) {
+  try {
+    const kq = boMay().phanTichThamSo(argv);
+    return kq?.duongDanKichBan ? kq : null;
+  } catch {
+    return null;
+  }
+}
+
+module.exports = { dangKy, dungTatCa, thamSoKhoiDong, tachJson, docDuongDan };

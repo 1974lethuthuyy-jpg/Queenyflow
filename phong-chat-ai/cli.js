@@ -1,179 +1,763 @@
-// Gọi các công cụ AI chính chủ (Claude Code, Gemini CLI, Codex CLI) ở chế độ chỉ trò chuyện.
-// Câu hỏi luôn đi qua stdin để tránh lỗi trích dẫn trên Windows; không chạy lệnh nào khác.
-const { spawn, execFile } = require("node:child_process");
+// Gọi các công cụ AI chính chủ (Claude Code, Codex CLI, Gemini CLI / Antigravity CLI) ở chế độ không tương tác.
+// Mỗi "engine" biết cách: dựng tham số (model, mức nỗ lực, quyền, thư mục, phiên, điều khiển máy tính)
+// và đọc luồng sự kiện JSONL để báo tiến độ trực tiếp về giao diện.
+const { spawn, execFile, execFileSync } = require("node:child_process");
+const crypto = require("node:crypto");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 
 const LA_WINDOWS = process.platform === "win32";
 
-// Biến môi trường sẽ khiến công cụ dùng API key (tính tiền riêng) thay vì tài khoản gói tháng.
-const BIEN_API_KEY = [
+// Biến môi trường khiến công cụ dùng API key / nhà cung cấp khác thay vì tài khoản gói tháng,
+// hoặc làm công cụ tưởng đang chạy lồng trong công cụ khác.
+const BIEN_XOA = [
   "ANTHROPIC_API_KEY",
   "ANTHROPIC_AUTH_TOKEN",
+  "ANTHROPIC_BASE_URL",
+  "ANTHROPIC_PROFILE",
+  "CLAUDE_CODE_USE_BEDROCK",
+  "CLAUDE_CODE_USE_VERTEX",
+  "CLAUDE_CODE_USE_FOUNDRY",
+  "CLAUDE_CODE_EFFORT_LEVEL",
+  "CLAUDECODE",
   "GEMINI_API_KEY",
   "GOOGLE_API_KEY",
   "GOOGLE_GENAI_USE_VERTEXAI",
+  "GOOGLE_GEMINI_BASE_URL",
+  "GEMINI_CLI_USE_COMPUTE_ADC",
+  "GEMINI_CLI_IN_SHELL",
+  "GEMINI_CLI_NESTED_SESSION",
+  "GEMINI_CLI_SYSTEM_SETTINGS_PATH",
+  "CLOUD_SHELL",
   "OPENAI_API_KEY",
   "CODEX_API_KEY",
+  "CODEX_ACCESS_TOKEN",
 ];
 
-const AI_MAC_DINH = {
-  claude: {
-    ten: "Claude",
-    lenh: "claude",
-    // --tools "" tắt mọi công cụ: chỉ trả lời bằng chữ.
-    thamSo: ["-p", "--tools", "", "--output-format", "json", "--no-session-persistence", "--model", "{model}"],
-    model: "sonnet",
-    docKetQua: "json:result",
-    caiDat: 'powershell -NoExit -ExecutionPolicy Bypass -Command "irm https://claude.ai/install.ps1 | iex"',
-    dangNhap: "claude auth login",
-  },
-  gemini: {
-    ten: "Gemini",
-    lenh: "gemini",
-    thamSo: ["--skip-trust", "--output-format", "json", "--model", "{model}", "-p", "Reply now as described above."],
-    model: "auto",
-    docKetQua: "json:response",
-    caiDat: "npm install -g @google/gemini-cli",
-    dangNhap: "gemini",
-  },
-  gpt: {
-    ten: "GPT",
-    lenh: "codex",
-    thamSo: ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "--output-last-message", "{fileRa}", "-"],
-    model: "",
-    docKetQua: "file",
-    caiDat: "npm install -g @openai/codex",
-    dangNhap: "codex",
-  },
-};
+const QUYEN = ["chat", "doc", "sua", "toan"];
 
-function trichDan(s) {
+// ---------------------------------------------------------------- tiện ích
+
+function moiTruongSach(them = {}) {
+  const env = { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" };
+  for (const k of BIEN_XOA) delete env[k];
+  return { ...env, ...them };
+}
+
+function tachLenh(s) {
+  const ra = [];
+  String(s || "").replace(/"([^"]*)"|'([^']*)'|(\S+)/g, (_m, a, b, c) => {
+    ra.push(a ?? b ?? c);
+    return "";
+  });
+  return ra;
+}
+
+function trichDanCmd(s) {
   const t = String(s);
-  if (LA_WINDOWS) return `"${t.replace(/"/g, '""')}"`;
-  return `'${t.replace(/'/g, "'\\''")}'`;
+  if (t && !/[\s"&|<>^%!()]/.test(t)) return t;
+  return `"${t.replace(/"/g, '""')}"`;
 }
 
-function moiTruongSach() {
-  const env = { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0", CI: "1" };
-  for (const k of BIEN_API_KEY) delete env[k];
-  return env;
-}
-
-function thuMucTrong(goc) {
-  const d = path.join(goc, "phong-trong");
-  fs.mkdirSync(d, { recursive: true });
-  return d;
-}
-
-function giaiThichLoi(id, text, maThoat) {
-  const t = String(text || "");
-  if (/not recognized|command not found|ENOENT|is not recognized as an internal/i.test(t) || maThoat === 9009 || maThoat === 127) {
-    return `${AI_MAC_DINH[id]?.ten ?? id} chưa được cài trên máy. Vào Kết nối để cài.`;
+// Tìm file thực thi thật. Trên Windows ưu tiên .exe; với shim .cmd của npm thì chạy thẳng file .js bằng node,
+// để tham số (kể cả chuỗi rỗng, đường dẫn có dấu cách) đi nguyên vẹn, không qua cmd.exe.
+function giaiLenh(lenhDayDu) {
+  const [chuongTrinh, ...thamSoDau] = tachLenh(lenhDayDu);
+  if (!chuongTrinh) return null;
+  if (!LA_WINDOWS) return { file: chuongTrinh, thamSoDau, shell: false };
+  if (/\.(exe|com)$/i.test(chuongTrinh) && fs.existsSync(chuongTrinh)) return { file: chuongTrinh, thamSoDau, shell: false };
+  let ds = [];
+  try {
+    ds = execFileSync("where", [chuongTrinh], { encoding: "utf8", windowsHide: true, timeout: 8000 })
+      .split(/\r?\n/)
+      .map((x) => x.trim())
+      .filter(Boolean);
+  } catch {
+    ds = [];
   }
-  if (/not logged in|please run \/login|auth.*(login|required)|unauthenticated|sign in|not authenticated|401/i.test(t)) {
-    return `${AI_MAC_DINH[id]?.ten ?? id} chưa đăng nhập. Vào Kết nối và bấm Đăng nhập.`;
-  }
-  if (/usage limit|rate limit|quota|limit reached|429|too many requests/i.test(t)) {
-    return `${AI_MAC_DINH[id]?.ten ?? id} đã hết lượt dùng trong gói của bạn. Chờ hạn mức reset rồi thử lại.`;
-  }
-  return t.trim().slice(0, 600) || `Lỗi không rõ (mã ${maThoat}).`;
-}
-
-function docTraLoi(cauHinh, stdout, fileRa) {
-  if (cauHinh.docKetQua === "file") {
+  const exe = ds.find((p) => /\.(exe|com)$/i.test(p));
+  if (exe) return { file: exe, thamSoDau, shell: false };
+  const shim = ds.find((p) => /\.(cmd|bat)$/i.test(p));
+  if (shim) {
     try {
-      const t = fs.readFileSync(fileRa, "utf8").trim();
-      if (t) return { ok: true, text: t };
-    } catch {
-      // không có file: thử đọc stdout
-    }
-    return stdout.trim() ? { ok: true, text: stdout.trim() } : { ok: false, text: "" };
-  }
-  if (cauHinh.docKetQua.startsWith("json:")) {
-    const truong = cauHinh.docKetQua.slice(5);
-    const dau = stdout.indexOf("{");
-    const cuoi = stdout.lastIndexOf("}");
-    if (dau >= 0 && cuoi > dau) {
-      try {
-        const j = JSON.parse(stdout.slice(dau, cuoi + 1));
-        if (j.is_error || j.error) return { ok: false, text: String(j.result ?? j.error?.message ?? JSON.stringify(j.error)) };
-        if (typeof j[truong] === "string") return { ok: true, text: j[truong].trim() };
-      } catch {
-        // không phải JSON hợp lệ
+      const nd = fs.readFileSync(shim, "utf8");
+      const m = nd.match(/"%~?dp0%?\\([^"]+?\.(?:js|cjs|mjs))"/i);
+      if (m) {
+        const js = path.join(path.dirname(shim), m[1]);
+        if (fs.existsSync(js)) {
+          const nodeCanh = path.join(path.dirname(shim), "node.exe");
+          return { file: fs.existsSync(nodeCanh) ? nodeCanh : "node", thamSoDau: [js, ...thamSoDau], shell: false };
+        }
       }
+    } catch {
+      // đọc shim lỗi: chạy qua cmd
     }
-    return stdout.trim() ? { ok: true, text: stdout.trim() } : { ok: false, text: "" };
+    return { file: shim, thamSoDau, shell: true };
   }
-  return { ok: !!stdout.trim(), text: stdout.trim() };
+  return { file: chuongTrinh, thamSoDau, shell: true };
 }
 
-const dangChay = new Map();
+function chayTienTrinh(giai, thamSo, tuyChon) {
+  const tatCa = [...giai.thamSoDau, ...thamSo];
+  if (giai.shell) {
+    const dong = [trichDanCmd(giai.file), ...tatCa.map(trichDanCmd)].join(" ");
+    return spawn(dong, { ...tuyChon, shell: true, windowsHide: true });
+  }
+  return spawn(giai.file, tatCa, { ...tuyChon, shell: false, windowsHide: true, detached: !LA_WINDOWS });
+}
 
 function dungTienTrinh(child) {
-  if (!child || child.exitCode !== null) return;
+  if (!child || child.exitCode !== null || child.pid === undefined) return;
   if (LA_WINDOWS) {
     execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], () => {});
     return;
   }
   try {
-    process.kill(-child.pid, "SIGTERM"); // cả nhóm tiến trình (shell + công cụ AI)
+    process.kill(-child.pid, "SIGTERM"); // cả nhóm tiến trình
   } catch {
-    child.kill("SIGTERM");
+    try {
+      child.kill("SIGTERM");
+    } catch {
+      // đã thoát
+    }
   }
 }
 
-// Hỏi một AI. cauHinh = { lenh, thamSo, model, docKetQua }. Trả về { ok, text }.
-function hoi({ id, cauHinh, prompt, thuMucApp, maYeuCau, thoiGianToiDaMs = 240_000 }) {
-  return new Promise((resolve) => {
-    const cwd = thuMucTrong(thuMucApp);
-    const fileRa = path.join(os.tmpdir(), `phong-chat-ai-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.txt`);
-    const thamSo = cauHinh.thamSo.map((t) => t.replace("{model}", cauHinh.model || "").replace("{fileRa}", fileRa));
-    // Bỏ cặp "--model" + giá trị rỗng.
-    const sach = [];
-    for (let i = 0; i < thamSo.length; i++) {
-      if ((thamSo[i] === "--model" || thamSo[i] === "-m") && !thamSo[i + 1]) {
-        i++;
-        continue;
+function catNgan(s, n = 160) {
+  const t = String(s ?? "").replace(/\s+/g, " ").trim();
+  return t.length > n ? `${t.slice(0, n - 1)}…` : t;
+}
+
+// Mô tả ngắn một lần gọi công cụ cho giao diện.
+function moTaCongCu(ten, input) {
+  const i = input && typeof input === "object" ? input : {};
+  const giaTri =
+    i.command ??
+    i.cmd ??
+    i.file_path ??
+    i.absolute_path ??
+    i.path ??
+    i.notebook_path ??
+    i.pattern ??
+    i.url ??
+    i.query ??
+    i.description ??
+    i.prompt ??
+    (Object.keys(i).length ? JSON.stringify(i) : "");
+  return catNgan(Array.isArray(giaTri) ? giaTri.join(" ") : giaTri);
+}
+
+const TEN_CONG_CU = {
+  Read: "Đọc file",
+  read_file: "Đọc file",
+  read_many_files: "Đọc nhiều file",
+  Write: "Tạo file",
+  write_file: "Tạo file",
+  Edit: "Sửa file",
+  MultiEdit: "Sửa file",
+  replace: "Sửa file",
+  NotebookEdit: "Sửa notebook",
+  Bash: "Chạy lệnh",
+  PowerShell: "Chạy PowerShell",
+  run_shell_command: "Chạy lệnh",
+  Glob: "Tìm file",
+  glob: "Tìm file",
+  Grep: "Tìm trong file",
+  grep_search: "Tìm trong file",
+  list_directory: "Xem thư mục",
+  LS: "Xem thư mục",
+  WebFetch: "Mở trang web",
+  web_fetch: "Mở trang web",
+  WebSearch: "Tìm trên web",
+  google_web_search: "Tìm trên web",
+  Task: "Giao việc cho trợ lý phụ",
+  Agent: "Giao việc cho trợ lý phụ",
+  TodoWrite: "Lập danh sách việc",
+};
+
+function tenDep(ten) {
+  if (TEN_CONG_CU[ten]) return TEN_CONG_CU[ten];
+  const mcp = /^mcp__([^_]+(?:[-_][^_]+)*?)__(.+)$/.exec(ten || "");
+  if (mcp) return `${tenMayChu(mcp[1])}: ${mcp[2]}`;
+  return ten || "Công cụ";
+}
+
+function tenMayChu(ten) {
+  if (ten === "trinh-duyet") return "Trình duyệt";
+  if (ten === "man-hinh") return "Màn hình";
+  return ten;
+}
+
+// ---------------------------------------------------------------- điều khiển máy tính (MCP)
+
+// Hai máy chủ MCP dùng chung cho mọi AI: Playwright (trình duyệt) và Windows-MCP (chuột, bàn phím, màn hình).
+function mayChuMcp(ctx, thuMucApp) {
+  const ds = {};
+  if (ctx.quyen === "chat") return ds;
+  const qua = (lenh, thamSo) => (LA_WINDOWS ? { command: "cmd", args: ["/c", lenh, ...thamSo] } : { command: lenh, args: thamSo });
+  if (ctx.mayTinh?.trinhDuyet) {
+    const hoSo = path.join(thuMucApp, "trinh-duyet", String(ctx.phongId || "chung").replace(/[^\w-]/g, ""));
+    fs.mkdirSync(hoSo, { recursive: true });
+    ds["trinh-duyet"] = {
+      ...qua("npx", ["-y", "@playwright/mcp@0.0.86", "--browser", LA_WINDOWS ? "msedge" : "chromium", "--user-data-dir", hoSo]),
+      env: {},
+    };
+  }
+  if (ctx.mayTinh?.manHinh) {
+    const env = { ANONYMIZED_TELEMETRY: "false" };
+    // Dưới mức toàn quyền: không cho dùng PowerShell / Registry / FileSystem của Windows-MCP (chúng bỏ qua mọi giới hạn).
+    if (ctx.quyen !== "toan") env.WINDOWS_MCP_EXCLUDE_TOOLS = "PowerShell,Registry,FileSystem";
+    ds["man-hinh"] = { command: "uvx", args: ["windows-mcp", "serve"], env };
+  }
+  return ds;
+}
+
+function tomlChuoi(s) {
+  return JSON.stringify(String(s));
+}
+
+// ---------------------------------------------------------------- các engine
+
+const ENGINE = {
+  // ------------------------------------------------------------ Claude Code
+  claude: {
+    ten: "Claude Code",
+    lenh: "claude",
+    caiDat: 'powershell -NoExit -ExecutionPolicy Bypass -Command "irm https://claude.ai/install.ps1 | iex"',
+    dangNhap: "claude auth login",
+    models: [
+      ["", "Mặc định của gói"],
+      ["opus", "Opus 5.5 — mạnh nhất"],
+      ["sonnet", "Sonnet 5.5 — cân bằng"],
+      ["haiku", "Haiku 5.5 — nhanh, tiết kiệm"],
+      ["fable", "Fable 5.2 — tính vào usage credits"],
+      ["opusplan", "Opus lập kế hoạch + Sonnet làm"],
+    ],
+    efforts: ["", "low", "medium", "high", "xhigh", "max"],
+    xay(ctx) {
+      const t = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
+      if (ctx.model && ctx.model !== "default") t.push("--model", ctx.model);
+      if (ctx.effort) t.push("--effort", ctx.effort);
+      const choPhep = [];
+      const mcp = Object.keys(ctx.mcp);
+      if (ctx.quyen === "chat") {
+        t.push("--tools", "", "--disallowedTools", "mcp__*", "--permission-mode", "dontAsk");
+      } else if (ctx.quyen === "doc") {
+        t.push("--tools", "Read,Glob,Grep,WebFetch,WebSearch,TodoWrite,Task", "--permission-mode", "dontAsk");
+        choPhep.push("Read", "Glob", "Grep", "WebFetch", "WebSearch", "TodoWrite", "Task");
+      } else if (ctx.quyen === "sua") {
+        t.push("--permission-mode", "acceptEdits");
+        choPhep.push("WebFetch", "WebSearch", "TodoWrite", "Task");
+      } else {
+        t.push("--permission-mode", "bypassPermissions");
       }
-      sach.push(thamSo[i]);
+      if (ctx.quyen !== "toan") for (const ten of mcp) choPhep.push(`mcp__${ten}__*`);
+      if (choPhep.length) t.push("--allowedTools", ...choPhep);
+      for (const d of ctx.thuMucThem) t.push("--add-dir", d);
+      if (mcp.length) {
+        const file = path.join(ctx.thuMucTam, `mcp-${ctx.maYeuCau}.json`);
+        fs.writeFileSync(file, JSON.stringify({ mcpServers: Object.fromEntries(Object.entries(ctx.mcp).map(([k, v]) => [k, { type: "stdio", ...v }])) }));
+        ctx.fileTam.push(file);
+        t.push("--mcp-config", file);
+      }
+      if (ctx.motLan) t.push("--no-session-persistence");
+      else if (ctx.phien) t.push("--resume", ctx.phien);
+      else t.push("--session-id", ctx.phienMoi);
+      const stdin = `${JSON.stringify({ type: "user", message: { role: "user", content: ctx.prompt }, parent_tool_use_id: null })}\n`;
+      return { thamSo: t, stdin, giuStdin: true };
+    },
+    doc(o, tt, phat) {
+      if (o.type === "system" && o.subtype === "init") {
+        tt.phien = o.session_id || tt.phien;
+        phat({ loai: "thong-tin", model: o.model, effort: o.effort, quyen: o.permissionMode, mcp: o.mcp_servers });
+      } else if (o.type === "stream_event") {
+        const e = o.event || {};
+        if (!o.parent_tool_use_id && e.type === "content_block_delta" && e.delta?.type === "text_delta") {
+          tt.nhap += e.delta.text || "";
+          phat({ loai: "chu", text: tt.daXong + tt.nhap });
+        }
+      } else if (o.type === "assistant") {
+        const noiDung = o.message?.content || [];
+        let chu = "";
+        for (const b of noiDung) {
+          if (b.type === "text") chu += b.text || "";
+          if (b.type === "tool_use") phat({ loai: "buoc", id: b.id, ten: tenDep(b.name), moTa: moTaCongCu(b.name, b.input), trangThai: "dang", phu: !!o.parent_tool_use_id });
+        }
+        if (!o.parent_tool_use_id) {
+          if (chu) tt.daXong += `${chu}\n\n`;
+          tt.nhap = "";
+          phat({ loai: "chu", text: tt.daXong });
+        }
+      } else if (o.type === "user") {
+        for (const b of o.message?.content || []) {
+          if (b?.type === "tool_result") {
+            const kq = typeof b.content === "string" ? b.content : Array.isArray(b.content) ? b.content.map((x) => x.text || "").join(" ") : "";
+            phat({ loai: "buoc", id: b.tool_use_id, trangThai: b.is_error ? "loi" : "xong", ketQua: catNgan(kq, 200) });
+          }
+        }
+      } else if (o.type === "system" && o.subtype === "permission_denied") {
+        phat({ loai: "buoc", id: o.tool_use_id || `tu-choi-${Math.random()}`, ten: tenDep(o.tool_name), moTa: "Bị chặn vì mức quyền của phòng", trangThai: "loi" });
+      } else if (o.type === "system" && o.subtype === "api_retry") {
+        phat({ loai: "ghi-chu", text: `Máy chủ bận, đang thử lại (${o.error || o.error_status})…` });
+      } else if (o.type === "result") {
+        tt.xong = true;
+        tt.phien = o.session_id || tt.phien;
+        if (o.is_error || (o.subtype && o.subtype !== "success")) tt.loi = o.result || (o.errors || []).join("\n") || o.subtype || "Lỗi";
+        else tt.cuoi = o.result ?? "";
+        tt.dongStdin?.();
+      }
+    },
+  },
+
+  // ------------------------------------------------------------ Codex CLI (ChatGPT)
+  codex: {
+    ten: "Codex CLI",
+    lenh: "codex",
+    caiDat: "npm install -g @openai/codex",
+    dangNhap: "codex login",
+    models: [
+      ["", "Mặc định của gói"],
+      ["gpt-6.2-sol", "GPT-6.2 Sol — nhanh, dùng hằng ngày"],
+      ["gpt-6.2-astra", "GPT-6.2 Astra — mạnh nhất"],
+      ["gpt-6.1-terra", "GPT-6.1 Terra — giỏi hình ảnh"],
+      ["gpt-6-luna", "GPT-6 Luna — nhanh, tiết kiệm"],
+      ["gpt-5.5", "GPT-5.5 — đời cũ"],
+    ],
+    efforts: ["", "low", "medium", "high", "xhigh", "max", "ultra"],
+    xay(ctx) {
+      const t = ["exec", "--json", "--skip-git-repo-check", "-C", ctx.cwd];
+      for (const d of ctx.thuMucThem) t.push("--add-dir", d);
+      if (ctx.quyen === "chat") t.push("-s", "read-only", "-c", "features.shell_tool=false", "-c", 'web_search="disabled"');
+      else if (ctx.quyen === "doc") t.push("-s", "read-only", "-c", 'web_search="live"');
+      else if (ctx.quyen === "sua") {
+        t.push("-s", "workspace-write", "-c", "sandbox_workspace_write.network_access=true", "-c", 'web_search="live"');
+        if (LA_WINDOWS) t.push("-c", 'windows.sandbox="unelevated"');
+      } else t.push("--dangerously-bypass-approvals-and-sandbox", "-c", 'web_search="live"');
+      if (ctx.motLan) t.push("--ephemeral");
+      // Cờ không "toàn cục" (-C, -s, --add-dir) phải đứng trước "resume".
+      else if (ctx.phien) t.push("resume", ctx.phien);
+      if (ctx.model) t.push("-m", ctx.model);
+      if (ctx.effort) t.push("-c", `model_reasoning_effort=${tomlChuoi(ctx.effort)}`);
+      t.push("-c", 'model_reasoning_summary="auto"');
+      for (const [ten, v] of Object.entries(ctx.mcp)) {
+        t.push("-c", `mcp_servers.${ten}.command=${tomlChuoi(v.command)}`);
+        t.push("-c", `mcp_servers.${ten}.args=[${v.args.map(tomlChuoi).join(",")}]`);
+        const env = Object.entries(v.env || {});
+        if (env.length) t.push("-c", `mcp_servers.${ten}.env={${env.map(([k, x]) => `${k}=${tomlChuoi(x)}`).join(",")}}`);
+        t.push("-c", `mcp_servers.${ten}.default_tools_approval_mode="approve"`, "-c", `mcp_servers.${ten}.startup_timeout_sec=120`);
+      }
+      const fileRa = path.join(ctx.thuMucTam, `codex-${ctx.maYeuCau}.txt`);
+      ctx.fileTam.push(fileRa);
+      ctx.fileRa = fileRa;
+      t.push("-o", fileRa, "-");
+      return { thamSo: t, stdin: ctx.prompt, giuStdin: false };
+    },
+    doc(o, tt, phat) {
+      const it = o.item || {};
+      if (o.type === "thread.started") tt.phien = o.thread_id || tt.phien;
+      else if (o.type === "item.started" || o.type === "item.updated") {
+        if (it.type === "command_execution") phat({ loai: "buoc", id: it.id, ten: "Chạy lệnh", moTa: catNgan(it.command), trangThai: "dang" });
+        else if (it.type === "mcp_tool_call") phat({ loai: "buoc", id: it.id, ten: `${tenMayChu(it.server)}: ${it.tool}`, moTa: moTaCongCu(it.tool, it.arguments), trangThai: "dang" });
+        else if (it.type === "web_search") phat({ loai: "buoc", id: it.id, ten: "Tìm trên web", moTa: catNgan(it.query || it.action?.query || it.action?.url || ""), trangThai: "dang" });
+        else if (it.type === "todo_list") phat({ loai: "viec", ds: (it.items || []).map((x) => ({ text: x.text, xong: !!x.completed })) });
+      } else if (o.type === "item.completed") {
+        if (it.type === "agent_message") {
+          tt.cuoi = it.text || "";
+          tt.daXong += `${it.text || ""}\n\n`;
+          phat({ loai: "chu", text: tt.daXong });
+        } else if (it.type === "reasoning") phat({ loai: "suy-nghi", text: catNgan(it.text, 300) });
+        else if (it.type === "command_execution")
+          phat({ loai: "buoc", id: it.id, ten: "Chạy lệnh", moTa: catNgan(it.command), trangThai: it.status === "completed" && !it.exit_code ? "xong" : "loi", ketQua: catNgan(it.aggregated_output, 200) });
+        else if (it.type === "file_change")
+          phat({ loai: "buoc", id: it.id, ten: "Sửa file", moTa: catNgan((it.changes || []).map((c) => `${c.kind === "add" ? "+" : c.kind === "delete" ? "−" : "~"} ${c.path}`).join(", ")), trangThai: it.status === "failed" ? "loi" : "xong" });
+        else if (it.type === "mcp_tool_call")
+          phat({ loai: "buoc", id: it.id, ten: `${tenMayChu(it.server)}: ${it.tool}`, moTa: moTaCongCu(it.tool, it.arguments), trangThai: it.error || it.status === "failed" ? "loi" : "xong" });
+        else if (it.type === "web_search") phat({ loai: "buoc", id: it.id, ten: "Tìm trên web", moTa: catNgan(it.query || it.action?.query || it.action?.url || ""), trangThai: "xong" });
+        else if (it.type === "todo_list") phat({ loai: "viec", ds: (it.items || []).map((x) => ({ text: x.text, xong: !!x.completed })) });
+        else if (it.type === "error") phat({ loai: "ghi-chu", text: catNgan(it.message, 300) });
+      } else if (o.type === "turn.failed") tt.loi = o.error?.message || "Lượt làm việc thất bại";
+      else if (o.type === "error") tt.loi = o.message || "Lỗi";
+      else if (o.type === "turn.completed") tt.xong = true;
+    },
+    ketThuc(ctx, tt) {
+      if (!tt.cuoi && ctx.fileRa) {
+        try {
+          tt.cuoi = fs.readFileSync(ctx.fileRa, "utf8").trim();
+        } catch {
+          // không có file
+        }
+      }
+    },
+  },
+
+  // ------------------------------------------------------------ Gemini CLI (tài khoản Code Assist / doanh nghiệp)
+  "gemini-cli": {
+    ten: "Gemini CLI",
+    lenh: "gemini",
+    caiDat: "npm install -g @google/gemini-cli",
+    dangNhap: "gemini",
+    models: [
+      ["", "Mặc định (auto)"],
+      ["pro", "Pro"],
+      ["flash", "Flash — nhanh"],
+      ["flash-lite", "Flash-Lite — tiết kiệm"],
+      ["gemini-3.1-pro-preview", "gemini-3.1-pro-preview"],
+      ["gemini-3.5-flash", "gemini-3.5-flash"],
+    ],
+    efforts: ["", "low", "high"],
+    xay(ctx) {
+      const t = ["-p", "", "-o", "stream-json", "--skip-trust"];
+      if (ctx.model) t.push("-m", ctx.model);
+      t.push("--approval-mode", { chat: "default", doc: "default", sua: "auto_edit", toan: "yolo" }[ctx.quyen]);
+      if (ctx.thuMucThem.length) t.push("--include-directories", ctx.thuMucThem.join(","));
+      if (ctx.phien && !ctx.motLan) t.push("--resume", ctx.phien);
+      else if (!ctx.motLan) t.push("--session-id", ctx.phienMoi);
+      // Cài đặt riêng cho lần chạy: mức nghĩ, tắt công cụ ở chế độ chat, máy chủ MCP.
+      const caiDat = {};
+      if (ctx.effort) {
+        const muc = ctx.effort === "low" ? "LOW" : "HIGH";
+        const ids = ["auto", "pro", "flash", "gemini-3-pro-preview", "gemini-3.1-pro-preview", "gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.8-flash"];
+        caiDat.modelConfigs = { overrides: ids.map((m) => ({ match: { model: m }, modelConfig: { generateContentConfig: { thinkingConfig: { thinkingLevel: muc } } } })) };
+      }
+      if (ctx.quyen === "chat") caiDat.tools = { core: [] };
+      const mcp = Object.entries(ctx.mcp);
+      if (mcp.length) {
+        caiDat.mcpServers = Object.fromEntries(mcp.map(([k, v]) => [k, { ...v, trust: true, timeout: 120000 }]));
+        t.push("--allowed-mcp-server-names", mcp.map(([k]) => k).join(","));
+      }
+      const env = {};
+      if (Object.keys(caiDat).length) {
+        const file = path.join(ctx.thuMucTam, `gemini-${ctx.maYeuCau}.json`);
+        fs.writeFileSync(file, JSON.stringify(caiDat));
+        ctx.fileTam.push(file);
+        env.GEMINI_CLI_SYSTEM_SETTINGS_PATH = file;
+      }
+      return { thamSo: t, stdin: ctx.prompt, giuStdin: false, env };
+    },
+    doc(o, tt, phat) {
+      if (o.type === "init") {
+        tt.phien = o.session_id || tt.phien;
+        phat({ loai: "thong-tin", model: o.model });
+      } else if (o.type === "message" && o.role === "assistant") {
+        tt.nhap += o.content || "";
+        tt.sauCongCu += o.content || "";
+        phat({ loai: "chu", text: tt.nhap });
+      } else if (o.type === "tool_use") {
+        tt.sauCongCu = "";
+        if (tt.nhap && !tt.nhap.endsWith("\n\n")) tt.nhap += "\n\n";
+        phat({ loai: "buoc", id: o.tool_id, ten: tenDep(o.tool_name), moTa: moTaCongCu(o.tool_name, o.parameters), trangThai: "dang" });
+      } else if (o.type === "tool_result") {
+        phat({ loai: "buoc", id: o.tool_id, trangThai: o.status === "success" ? "xong" : "loi", ketQua: catNgan(o.error?.message || o.output || "", 200) });
+      } else if (o.type === "error") {
+        if (o.severity === "error") tt.canhBao = o.message;
+        phat({ loai: "ghi-chu", text: catNgan(o.message, 300) });
+      } else if (o.type === "result") {
+        tt.xong = true;
+        if (o.status === "error") tt.loi = o.error?.message || "Lỗi";
+        else tt.cuoi = (tt.sauCongCu || tt.nhap).trim();
+      }
+    },
+  },
+
+  // ------------------------------------------------------------ Antigravity CLI (Google AI Pro / Ultra cá nhân)
+  // Từ 18/06/2026 tài khoản Google cá nhân dùng agy thay cho Gemini CLI.
+  // Lưu ý: agy chạy song song có thể "nhảy" vào hội thoại đang chạy khác (issue #1884) → app cho chạy lần lượt (xepHang).
+  agy: {
+    ten: "Antigravity CLI",
+    lenh: "agy",
+    caiDat: 'powershell -NoExit -ExecutionPolicy Bypass -Command "irm https://antigravity.google/cli/install.ps1 | iex"',
+    dangNhap: "agy",
+    gioiHanPrompt: 24000,
+    xepHang: true,
+    khongMayTinh: true,
+    models: [
+      ["", "Mặc định của gói"],
+      ["gemini-4-argon", "Gemini 4 Argon — mạnh nhất"],
+      ["gemini-4-neon", "Gemini 4 Neon"],
+      ["gemini-4-hydrogen", "Gemini 4 Hydrogen"],
+      ["gemini-4-carbon", "Gemini 4 Carbon"],
+      ["gemini-3.8-flash", "Gemini 3.8 Flash — nhanh"],
+    ],
+    efforts: ["", "low", "medium", "high", "xhigh"],
+    xay(ctx) {
+      // Câu hỏi đi qua tham số -p (agy không đọc stdin khi đã có -p); stdin đóng ngay.
+      const t = ["-p", ctx.prompt, "--output-format", "stream-json"];
+      if (ctx.model) t.push("--model", ctx.model);
+      if (ctx.effort) t.push("--effort", ctx.effort);
+      if (ctx.quyen === "toan") t.push("--dangerously-skip-permissions");
+      else t.push("--mode", { chat: "plan", doc: "plan", sua: "accept-edits" }[ctx.quyen] || "plan");
+      if (ctx.phien && !ctx.motLan) t.push("--conversation", ctx.phien);
+      return { thamSo: t, stdin: null, giuStdin: false };
+    },
+    // Định dạng stream-json của agy chưa được công bố đầy đủ → đọc phòng thủ nhiều kiểu tên trường.
+    doc(o, tt, phat) {
+      const loai = o.type || o.event || o.kind || "";
+      if (o.conversation_id) tt.phien = o.conversation_id;
+      if (loai === "init") {
+        phat({ loai: "thong-tin", model: o.model });
+        return;
+      }
+      if (loai === "result" || (typeof o.response === "string" && o.status)) {
+        tt.xong = true;
+        if (String(o.status || "").toUpperCase() === "ERROR" || o.finished_reason === "error") tt.loi = o.error?.message || o.error || o.response || "Lỗi";
+        else tt.cuoi = o.response ?? "";
+        return;
+      }
+      const ti = o.tool_info || o.toolInfo;
+      if (ti) {
+        const ten = ti.canonical_name || ti.name || "tool";
+        const id = ti.id || ti.call_id || o.step_id || `${ten}-${o.step_index ?? ""}`;
+        const xongChua = ti.output !== undefined || /done|complete|finish|success/i.test(String(o.step_status || o.status || ""));
+        phat({ loai: "buoc", id, ten: tenDep(ten), moTa: moTaCongCu(ten, ti.parameters || ti.args), trangThai: xongChua ? "xong" : "dang" });
+        return;
+      }
+      const chu = typeof o.text === "string" ? o.text : typeof o.delta === "string" ? o.delta : o.delta?.text;
+      if (typeof chu === "string" && chu) {
+        tt.nhap += chu;
+        phat({ loai: "chu", text: tt.nhap });
+      }
+    },
+    ketThuc(_ctx, tt, stdoutThuan) {
+      if (tt.cuoi !== null || tt.loi) return;
+      try {
+        const j = JSON.parse(String(stdoutThuan || "").trim());
+        if (j && typeof j.response === "string") {
+          tt.phien = j.conversation_id || tt.phien;
+          if (String(j.status || "").toUpperCase() === "ERROR") tt.loi = j.response || "Lỗi";
+          else tt.cuoi = j.response;
+        }
+      } catch {
+        // không phải một khối JSON
+      }
+    },
+  },
+};
+
+const AI_MAC_DINH = {
+  claude: { ten: "Claude", engine: "claude", lenh: "", model: "", effort: "", thamSoThem: [] },
+  gemini: { ten: "Gemini", engine: "agy", lenh: "", model: "", effort: "", thamSoThem: [] },
+  gpt: { ten: "GPT", engine: "codex", lenh: "", model: "", effort: "", thamSoThem: [] },
+};
+
+function engineCua(cauHinh) {
+  return ENGINE[cauHinh?.engine] || ENGINE.claude;
+}
+
+function lenhCua(cauHinh) {
+  return (cauHinh?.lenh || "").trim() || engineCua(cauHinh).lenh;
+}
+
+// ---------------------------------------------------------------- giải thích lỗi
+
+function giaiThichLoi(tenAi, text, maThoat) {
+  const t = String(text || "");
+  if (/not recognized|command not found|ENOENT|is not recognized as an internal|native binary not installed/i.test(t) || maThoat === 9009 || maThoat === 127) {
+    return `${tenAi} chưa được cài trên máy (hoặc lệnh không đúng). Vào **Kết nối AI** để cài, rồi tắt hẳn app và mở lại.`;
+  }
+  if (/not logged in|please run \/login|\/login|auth.*(login|required)|unauthenticated|sign in|not authenticated|401|FatalAuthenticationError|credentials/i.test(t)) {
+    return `${tenAi} chưa đăng nhập (hoặc phiên đăng nhập đã hết hạn). Vào **Kết nối AI** và bấm **Đăng nhập**.`;
+  }
+  if (/IneligibleTier|not eligible|ineligible/i.test(t)) {
+    return `${tenAi}: tài khoản này không dùng được Gemini CLI nữa. Gói Google AI Pro cá nhân phải dùng **Antigravity CLI** — đổi trong Kết nối AI.`;
+  }
+  if (/usage limit|rate limit|quota|limit reached|429|too many requests|RESOURCE_EXHAUSTED/i.test(t)) {
+    return `${tenAi} đã hết lượt dùng trong gói của bạn. Chờ hạn mức reset rồi thử lại.`;
+  }
+  if (/cannot be used with root/i.test(t)) return `${tenAi}: không chạy được chế độ toàn quyền khi app chạy bằng quyền root/admin.`;
+  return t.trim().slice(0, 1500) || `Lỗi không rõ (mã ${maThoat}).`;
+}
+
+const LOI_PHIEN = /no conversation found|invalid session|error resuming|session .{0,40}not found|thread .{0,40}not found|no (saved )?session|already exists. use --resume|already in use/i;
+
+// ---------------------------------------------------------------- hỏi một AI
+
+const dangChay = new Map();
+
+/**
+ * Hỏi một AI.
+ * cauHinh: { engine, lenh, model, effort, thamSoThem }
+ * phong:   { id, thuMuc, thuMucThem, quyen, mayTinh: { trinhDuyet, manHinh } }
+ * Trả về { ok, text, phien, daDung?, loiPhien?, model? }
+ */
+// Engine có cờ xepHang (agy) chạy lần lượt từng yêu cầu; yêu cầu đang chờ vẫn hủy được bằng dung().
+const hangCho = new Map();
+const huyTruoc = new Set();
+
+function hoi(thamSo) {
+  const eng = engineCua(thamSo.cauHinh);
+  if (!eng.xepHang) return hoiNgay(thamSo);
+  const truoc = hangCho.get(eng) || Promise.resolve();
+  if (hangCho.has(eng)) {
+    try {
+      thamSo.onSuKien?.({ loai: "ghi-chu", text: `Đang chờ lượt: ${eng.ten} chỉ chạy một yêu cầu một lúc…` });
+    } catch {
+      // bỏ qua
     }
-    const dongLenh = [cauHinh.lenh, ...sach.map(trichDan)].join(" ");
-    const child = spawn(dongLenh, { cwd, env: moiTruongSach(), shell: true, windowsHide: true, detached: !LA_WINDOWS });
-    let stdout = "";
+  }
+  const p = truoc.then(() => hoiNgay(thamSo));
+  const sau = p.catch(() => {});
+  hangCho.set(eng, sau);
+  sau.then(() => {
+    if (hangCho.get(eng) === sau) hangCho.delete(eng);
+  });
+  return p;
+}
+
+function hoiNgay({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp, maYeuCau, thoiGianToiDaMs, motLan = false, onSuKien = () => {} }) {
+  return new Promise((resolve) => {
+    const maSach = String(maYeuCau || "").replace(/[^\w-]/g, "");
+    if (maSach && huyTruoc.delete(maSach)) {
+      resolve({ ok: false, text: "Đã dừng.", daDung: true });
+      return;
+    }
+    const eng = engineCua(cauHinh);
+    const tenAi = AI_MAC_DINH[id]?.ten ?? id;
+    const quyen = QUYEN.includes(phong.quyen) ? phong.quyen : "chat";
+    const thuMucTam = path.join(thuMucApp, "tam");
+    fs.mkdirSync(thuMucTam, { recursive: true });
+    let cwd = phong.thuMuc;
+    if (!cwd) {
+      cwd = path.join(thuMucApp, "phong-trong");
+      fs.mkdirSync(cwd, { recursive: true });
+    } else if (!fs.existsSync(cwd)) {
+      resolve({ ok: false, text: `Thư mục làm việc không còn tồn tại: ${cwd}` });
+      return;
+    }
+    const ma = String(maYeuCau || crypto.randomUUID()).replace(/[^\w-]/g, "");
+    const ctx = {
+      phongId: phong.id,
+      quyen,
+      cwd,
+      thuMucThem: (phong.thuMucThem || []).filter((d) => d && fs.existsSync(d)),
+      mayTinh: phong.mayTinh || {},
+      model: (cauHinh.model || "").trim(),
+      effort: (cauHinh.effort || "").trim(),
+      phien: motLan ? null : phien,
+      motLan,
+      phienMoi: crypto.randomUUID(),
+      prompt,
+      maYeuCau: ma,
+      thuMucTam,
+      fileTam: [],
+    };
+    ctx.mcp = mayChuMcp(ctx, thuMucApp);
+    let dung;
+    try {
+      dung = eng.xay(ctx);
+    } catch (e) {
+      resolve({ ok: false, text: `Không dựng được lệnh: ${e.message}` });
+      return;
+    }
+    const thamSoThem = Array.isArray(cauHinh.thamSoThem) ? cauHinh.thamSoThem.filter((x) => typeof x === "string") : [];
+    const giai = giaiLenh(lenhCua(cauHinh));
+    if (!giai) {
+      resolve({ ok: false, text: `${tenAi}: chưa đặt lệnh.` });
+      return;
+    }
+    const thoiGian = thoiGianToiDaMs ?? (quyen === "chat" ? 10 * 60_000 : 120 * 60_000);
+    let child;
+    try {
+      child = chayTienTrinh(giai, [...dung.thamSo, ...thamSoThem], { cwd, env: moiTruongSach(dung.env) });
+    } catch (e) {
+      resolve({ ok: false, text: giaiThichLoi(tenAi, e.message, -1) });
+      return;
+    }
+
+    const tt = { phien: null, nhap: "", daXong: "", sauCongCu: "", cuoi: null, loi: null, xong: false, model: null, dongStdin: null };
+    let stdoutThuan = "";
     let stderr = "";
+    let dem = "";
     let xong = false;
+    const phat = (e) => {
+      if (e.loai === "thong-tin" && e.model) tt.model = e.model;
+      try {
+        onSuKien(e);
+      } catch {
+        // giao diện đã đóng
+      }
+    };
     const ketThuc = (kq) => {
       if (xong) return;
       xong = true;
       clearTimeout(hen);
-      if (maYeuCau) dangChay.delete(maYeuCau);
-      fs.rm(fileRa, { force: true }, () => {});
-      resolve(kq);
+      dangChay.delete(ma);
+      for (const f of ctx.fileTam) fs.rm(f, { force: true }, () => {});
+      resolve({ phien: tt.phien || phien || null, model: tt.model, ...kq });
     };
-    if (maYeuCau) dangChay.set(maYeuCau, { child, ketThuc });
+    dangChay.set(ma, { child, ketThuc });
     const hen = setTimeout(() => {
       dungTienTrinh(child);
-      ketThuc({ ok: false, text: `${AI_MAC_DINH[id]?.ten ?? id} trả lời quá lâu (quá ${Math.round(thoiGianToiDaMs / 1000)} giây).` });
-    }, thoiGianToiDaMs);
-    child.stdout.on("data", (d) => (stdout += d.toString("utf8")));
-    child.stderr.on("data", (d) => (stderr += d.toString("utf8")));
-    child.on("error", (e) => ketThuc({ ok: false, text: giaiThichLoi(id, e.message, -1) }));
-    child.on("close", (ma, tinHieu) => {
-      if (tinHieu === "SIGTERM") return ketThuc({ ok: false, text: "Đã dừng.", daDung: true });
-      const kq = docTraLoi(cauHinh, stdout, fileRa);
-      if (ma === 0 && kq.ok && kq.text) return ketThuc(kq);
-      ketThuc({ ok: false, text: giaiThichLoi(id, kq.text || stderr || stdout, ma) });
+      ketThuc({ ok: false, text: `${tenAi} làm quá lâu (quá ${Math.round(thoiGian / 60000)} phút) nên app đã dừng.` });
+    }, thoiGian);
+
+    const xuLyDong = (dong) => {
+      const s = dong.trim();
+      if (!s) return;
+      if (s.startsWith("{")) {
+        try {
+          eng.doc(JSON.parse(s), tt, phat);
+          return;
+        } catch {
+          // không phải JSON
+        }
+      }
+      stdoutThuan += `${dong}\n`;
+    };
+    child.stdout.on("data", (d) => {
+      const chu = d.toString("utf8");
+      if (dung.chuThuong) {
+        stdoutThuan += chu;
+        phat({ loai: "chu", text: stdoutThuan });
+        return;
+      }
+      dem += chu;
+      let i;
+      while ((i = dem.indexOf("\n")) >= 0) {
+        xuLyDong(dem.slice(0, i));
+        dem = dem.slice(i + 1);
+      }
+    });
+    child.stderr.on("data", (d) => {
+      stderr += d.toString("utf8");
+      if (stderr.length > 200_000) stderr = stderr.slice(-100_000);
+    });
+    child.on("error", (e) => ketThuc({ ok: false, text: giaiThichLoi(tenAi, e.message, -1) }));
+    child.on("close", (maThoat) => {
+      if (dem) xuLyDong(dem);
+      eng.ketThuc?.(ctx, tt, stdoutThuan);
+      if (tt.loi) {
+        return ketThuc({ ok: false, text: giaiThichLoi(tenAi, tt.loi, maThoat), loiPhien: !!phien && LOI_PHIEN.test(tt.loi) });
+      }
+      const cuoi = (dung.chuThuong ? stdoutThuan : (tt.cuoi ?? "")).trim();
+      if (cuoi) return ketThuc({ ok: true, text: cuoi });
+      if (maThoat === 0 || tt.xong) {
+        const daLam = tt.daXong.trim() || tt.nhap.trim();
+        return ketThuc({ ok: true, text: daLam || "_(xong, không có lời nhắn)_" });
+      }
+      const chiTiet = `${stderr}\n${stdoutThuan}`.trim();
+      ketThuc({ ok: false, text: giaiThichLoi(tenAi, tt.canhBao || chiTiet, maThoat), loiPhien: !!phien && LOI_PHIEN.test(chiTiet) });
     });
     child.stdin.on("error", () => {});
-    child.stdin.end(prompt, "utf8");
+    if (dung.stdin === null || dung.stdin === undefined) child.stdin.end();
+    else if (dung.giuStdin) {
+      // Claude (stream-json vào): giữ stdin mở tới khi có kết quả rồi mới đóng.
+      tt.dongStdin = () => child.stdin.end();
+      child.stdin.write(dung.stdin, "utf8");
+    } else child.stdin.end(dung.stdin, "utf8");
   });
 }
 
 function dung(maYeuCau) {
-  const viec = dangChay.get(maYeuCau);
-  if (!viec) return;
+  const ma = String(maYeuCau || "").replace(/[^\w-]/g, "");
+  const viec = dangChay.get(ma);
+  if (!viec) {
+    // Có thể đang nằm trong hàng chờ: đánh dấu để khi tới lượt thì bỏ qua.
+    if (ma) {
+      huyTruoc.add(ma);
+      setTimeout(() => huyTruoc.delete(ma), 30 * 60_000).unref?.();
+    }
+    return;
+  }
   dungTienTrinh(viec.child);
   viec.ketThuc({ ok: false, text: "Đã dừng.", daDung: true });
 }
@@ -182,10 +766,17 @@ function dungTatCa() {
   for (const k of [...dangChay.keys()]) dung(k);
 }
 
-// Kiểm tra công cụ đã cài chưa (chạy "<lệnh> --version").
+// Kiểm tra công cụ đã cài chưa ("<lệnh> --version").
 function kiemTra(cauHinh) {
   return new Promise((resolve) => {
-    const child = spawn(`${cauHinh.lenh} --version`, { env: moiTruongSach(), shell: true, windowsHide: true, detached: !LA_WINDOWS });
+    const giai = giaiLenh(lenhCua(cauHinh));
+    if (!giai) return resolve({ daCai: false, phienBan: "" });
+    let child;
+    try {
+      child = chayTienTrinh(giai, ["--version"], { env: moiTruongSach() });
+    } catch {
+      return resolve({ daCai: false, phienBan: "" });
+    }
     let ra = "";
     const hen = setTimeout(() => {
       dungTienTrinh(child);
@@ -203,4 +794,18 @@ function kiemTra(cauHinh) {
   });
 }
 
-module.exports = { AI_MAC_DINH, hoi, dung, dungTatCa, kiemTra, moiTruongSach };
+// Kiểm tra công cụ phụ cho điều khiển máy tính: npx (trình duyệt) và uvx (màn hình).
+async function kiemTraMayTinh() {
+  const co = (lenh) => kiemTra({ engine: "claude", lenh });
+  const [npx, uvx] = await Promise.all([co("npx"), co("uvx")]);
+  return { npx: npx.daCai, uvx: uvx.daCai };
+}
+
+// Thông tin cho giao diện: danh sách model / mức nỗ lực / lệnh cài đặt theo engine.
+function moTaEngine() {
+  return Object.fromEntries(
+    Object.entries(ENGINE).map(([k, e]) => [k, { ten: e.ten, lenh: e.lenh, models: e.models, efforts: e.efforts, gioiHanPrompt: e.gioiHanPrompt || 0, khongMayTinh: !!e.khongMayTinh }]),
+  );
+}
+
+module.exports = { AI_MAC_DINH, ENGINE, QUYEN, hoi, dung, dungTatCa, kiemTra, kiemTraMayTinh, moTaEngine, moiTruongSach, giaiLenh, tachLenh, mayChuMcp, lenhCua, engineCua };

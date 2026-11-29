@@ -1,7 +1,7 @@
 {
   "name": "phong-chat-ai",
   "productName": "Phòng chat AI",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Phòng chat chung giữa bạn, Claude, Gemini và GPT — dùng tài khoản gói tháng qua công cụ chính chủ, không cần API key.",
   "main": "main.js",
   "private": true,
@@ -9,7 +9,7 @@
   "license": "UNLICENSED",
   "scripts": {
     "start": "electron .",
-    "test": "node --test test/*.test.js",
+    "test": "node --test --test-timeout=60000 test/*.test.js",
     "build:win": "electron-builder --win zip --x64"
   },
   "devDependencies": {
@@ -23,23 +23,55 @@
     "directories": {
       "output": "dist"
     },
-    "files": ["main.js", "preload.js", "cli.js", "renderer/**", "package.json"],
+    "files": [
+      "main.js",
+      "main-mo-phong.js",
+      "preload.js",
+      "cli.js",
+      "dich.js",
+      "mo-phong/**/*.js",
+      "renderer/**",
+      "mau-kich-ban/**",
+      "!mau-kich-ban/tao-zip-mau.js",
+      "HUONG-DAN-KICH-BAN.txt",
+      "package.json"
+    ],
     "extraFiles": [
       {
         "from": "HUONG-DAN.txt",
         "to": "HUONG-DAN.txt"
+      },
+      {
+        "from": "HUONG-DAN-KICH-BAN.txt",
+        "to": "HUONG-DAN-KICH-BAN.txt"
+      },
+      {
+        "from": "mau-kich-ban",
+        "to": "kich-ban-mau",
+        "filter": [
+          "**/*",
+          "!tao-zip-mau.js"
+        ]
       }
     ],
-    "electronLanguages": ["vi", "en-US"],
+    "electronLanguages": [
+      "vi",
+      "en-US"
+    ],
     "compression": "maximum",
     "win": {
       "target": [
         {
           "target": "zip",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "signAndEditExecutable": false
     }
+  },
+  "dependencies": {
+    "fflate": "0.8.2"
   }
 }

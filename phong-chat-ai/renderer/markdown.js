@@ -24,6 +24,7 @@
     const ra = [];
     let doan = [];
     let ds = null;
+    let soKhoi = 0;
     const dongDoan = () => {
       if (doan.length) ra.push(`<p>${doan.map(trongDong).join("<br>")}</p>`);
       doan = [];
@@ -41,7 +42,10 @@
         const code = [];
         i++;
         while (i < dong.length && !/^\s*```\s*$/.test(dong[i])) code.push(dong[i++]);
-        ra.push(`<div class="khoi-code"><div class="dau-code"><span>${rao[1] || "code"}</span><button class="nut-chep" type="button">Chép</button></div><pre><code>${code.join("\n")}</code></pre></div>`);
+        soKhoi++;
+        ra.push(
+          `<div class="khoi-code" data-khoi="${soKhoi - 1}" data-ngon-ngu="${rao[1] || ""}"><div class="dau-code"><span>${rao[1] || "code"}</span><span class="nut-code"><button class="nut-giai-thich" type="button" title="Giải thích / tóm tắt đoạn code bằng tiếng Việt">Giải thích</button><button class="nut-chep" type="button">Chép</button></span></div><pre><code>${code.join("\n")}</code></pre></div>`,
+        );
         continue;
       }
       const td = l.match(/^(#{1,4})\s+(.*)$/);

@@ -1,8 +1,15 @@
-const { app, BrowserWindow, ipcMain, shell, nativeTheme } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, nativeTheme, dialog } = require("electron");
 const { exec } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const cli = require("./cli");
+const moPhong = require("./main-mo-phong");
+
+let dich = null;
+function dichVu() {
+  if (!dich) dich = require("./dich");
+  return dich;
+}
 
 const thuMucApp = () => app.getPath("userData");
 const fileDuLieu = () => path.join(thuMucApp(), "du-lieu.json");
@@ -10,21 +17,38 @@ const fileDuLieu = () => path.join(thuMucApp(), "du-lieu.json");
 const DU_LIEU_MAC_DINH = {
   phong: [],
   caiDat: {
-    ai: Object.fromEntries(
-      Object.entries(cli.AI_MAC_DINH).map(([id, c]) => [id, { batDau: id === "claude", lenh: c.lenh, thamSo: c.thamSo, model: c.model, docKetQua: c.docKetQua }]),
-    ),
+    ai: Object.fromEntries(Object.entries(cli.AI_MAC_DINH).map(([id, c]) => [id, { ...structuredClone(c), batDau: id === "claude" }])),
     aiMacDinh: "claude",
     soLuotTuDongToiDa: 4,
     tenNguoiDung: "Bạn",
+    dich: { nguon: "ollama", diaChi: "http://127.0.0.1:11434", model: "qwen3:8b", ai: "claude", dichTrongCode: false, tuDong: false },
+    giaoDien: { chuDe: "he-thong", mauNhan: "tim", coChu: 15, matDo: "thoang", kieuTin: "bong-bong", thanhBen: true },
   },
 };
+
+function chuanHoaAi(id, cu) {
+  const macDinh = { ...structuredClone(cli.AI_MAC_DINH[id]), batDau: id === "claude" };
+  if (!cu || typeof cu !== "object") return macDinh;
+  // Dữ liệu bản 1.0 (có "thamSo" đầy đủ, không có "engine"): chỉ giữ công tắc bật/tắt.
+  if (!cu.engine) return { ...macDinh, batDau: !!cu.batDau };
+  const ra = { ...macDinh, ...cu };
+  if (!cli.ENGINE[ra.engine]) ra.engine = macDinh.engine;
+  if (!Array.isArray(ra.thamSoThem)) ra.thamSoThem = [];
+  return ra;
+}
 
 function docDuLieu() {
   try {
     const d = JSON.parse(fs.readFileSync(fileDuLieu(), "utf8"));
-    const caiDat = { ...DU_LIEU_MAC_DINH.caiDat, ...d.caiDat, ai: { ...DU_LIEU_MAC_DINH.caiDat.ai } };
-    for (const id of Object.keys(caiDat.ai)) caiDat.ai[id] = { ...caiDat.ai[id], ...(d.caiDat?.ai?.[id] ?? {}) };
-    return { phong: Array.isArray(d.phong) ? d.phong : [], caiDat };
+    const caiDat = {
+      ...DU_LIEU_MAC_DINH.caiDat,
+      ...d.caiDat,
+      dich: { ...DU_LIEU_MAC_DINH.caiDat.dich, ...(d.caiDat?.dich || {}) },
+      giaoDien: { ...DU_LIEU_MAC_DINH.caiDat.giaoDien, ...(d.caiDat?.giaoDien || {}) },
+      ai: {},
+    };
+    for (const id of Object.keys(cli.AI_MAC_DINH)) caiDat.ai[id] = chuanHoaAi(id, d.caiDat?.ai?.[id]);
+    return { phong: Array.isArray(d.phong) ? d.phong : [], caiDat, bocCuc: d.bocCuc || null };
   } catch {
     return structuredClone(DU_LIEU_MAC_DINH);
   }
@@ -37,6 +61,7 @@ function luuDuLieu(d) {
   fs.renameSync(tam, fileDuLieu());
 }
 
+// Mở cửa sổ dòng lệnh để người dùng tự cài đặt / đăng nhập (cần tương tác: trình duyệt, mã xác nhận…).
 function moCuaSoLenh(lenh, tieuDe) {
   if (process.platform === "win32") {
     exec(`start "${tieuDe}" cmd /k ${lenh}`, { windowsHide: false });
@@ -47,13 +72,15 @@ function moCuaSoLenh(lenh, tieuDe) {
   }
 }
 
+let cuaSoChinh = null;
+
 function taoCuaSo() {
   const toi = nativeTheme.shouldUseDarkColors;
   const win = new BrowserWindow({
-    width: 1240,
-    height: 820,
-    minWidth: 820,
-    minHeight: 560,
+    width: 1280,
+    height: 860,
+    minWidth: 860,
+    minHeight: 580,
     title: "Phòng chat AI",
     backgroundColor: toi ? "#0b0d14" : "#f6f7fb",
     titleBarStyle: "hidden",
@@ -73,18 +100,38 @@ function taoCuaSo() {
     return { action: "deny" };
   });
   win.webContents.on("will-navigate", (e) => e.preventDefault());
+  cuaSoChinh = win;
+  win.on("closed", () => {
+    if (cuaSoChinh === win) cuaSoChinh = null;
+  });
 }
 
+const guiLen = (kenh, duLieu) => {
+  if (cuaSoChinh && !cuaSoChinh.isDestroyed()) cuaSoChinh.webContents.send(kenh, duLieu);
+};
+
+// ---------------------------------------------------------------- dữ liệu
 ipcMain.handle("du-lieu:doc", () => docDuLieu());
 ipcMain.handle("du-lieu:luu", (_e, d) => {
   luuDuLieu(d);
   return true;
 });
-ipcMain.handle("ai:hoi", (_e, { id, prompt, maYeuCau }) => {
-  const d = docDuLieu();
-  const cauHinh = d.caiDat.ai[id];
+
+// ---------------------------------------------------------------- AI
+// phong: { id, thuMuc, thuMucThem, quyen, mayTinh, phien } do giao diện gửi lên.
+ipcMain.handle("ai:hoi", async (_e, { id, maYeuCau, phong, promptDayDu, promptTiep }) => {
+  const cauHinh = docDuLieu().caiDat.ai[id];
   if (!cauHinh) return { ok: false, text: `Không biết AI "${id}".` };
-  return cli.hoi({ id, cauHinh, prompt, thuMucApp: thuMucApp(), maYeuCau });
+  const onSuKien = (ev) => guiLen("ai:su-kien", { maYeuCau, id, ...ev });
+  const chung = { id, cauHinh, phong: phong || {}, thuMucApp: thuMucApp(), maYeuCau, onSuKien };
+  const phien = phong?.phien || null;
+  let kq = await cli.hoi({ ...chung, phien, prompt: phien && promptTiep ? promptTiep : promptDayDu });
+  if (!kq.ok && kq.loiPhien && !kq.daDung) {
+    onSuKien({ loai: "ghi-chu", text: "Phiên cũ không mở lại được — bắt đầu phiên mới với toàn bộ lịch sử phòng." });
+    kq = await cli.hoi({ ...chung, phien: null, prompt: promptDayDu });
+    kq.phienMoi = true;
+  }
+  return kq;
 });
 ipcMain.handle("ai:dung", (_e, maYeuCau) => {
   if (maYeuCau) cli.dung(maYeuCau);
@@ -95,29 +142,129 @@ ipcMain.handle("ai:kiem-tra", async (_e, id) => {
   const cauHinh = docDuLieu().caiDat.ai[id];
   return cauHinh ? cli.kiemTra(cauHinh) : { daCai: false, phienBan: "" };
 });
+ipcMain.handle("ai:engine", () => cli.moTaEngine());
 ipcMain.handle("ai:cai-dat", (_e, id) => {
-  const c = cli.AI_MAC_DINH[id];
-  if (c) moCuaSoLenh(c.caiDat, `Cai ${c.ten}`);
+  const eng = cli.engineCua(docDuLieu().caiDat.ai[id]);
+  moCuaSoLenh(eng.caiDat, `Cai ${eng.ten}`);
   return true;
 });
 ipcMain.handle("ai:dang-nhap", (_e, id) => {
-  const c = cli.AI_MAC_DINH[id];
-  if (c) moCuaSoLenh(docDuLieu().caiDat.ai[id]?.lenh === c.lenh ? c.dangNhap : docDuLieu().caiDat.ai[id].lenh, `Dang nhap ${c.ten}`);
+  const cauHinh = docDuLieu().caiDat.ai[id];
+  const eng = cli.engineCua(cauHinh);
+  const lenh = (cauHinh?.lenh || "").trim();
+  moCuaSoLenh(lenh && lenh !== eng.lenh ? lenh : eng.dangNhap, `Dang nhap ${eng.ten}`);
   return true;
 });
-ipcMain.handle("ai:mac-dinh", (_e, id) => {
-  const c = cli.AI_MAC_DINH[id];
-  return c ? { lenh: c.lenh, thamSo: c.thamSo, model: c.model, docKetQua: c.docKetQua } : null;
+ipcMain.handle("ai:mac-dinh", (_e, id) => (cli.AI_MAC_DINH[id] ? structuredClone(cli.AI_MAC_DINH[id]) : null));
+
+// ---------------------------------------------------------------- thư mục & máy tính
+ipcMain.handle("thu-muc:chon", async (_e, tieuDe) => {
+  const kq = await dialog.showOpenDialog(cuaSoChinh, {
+    title: tieuDe || "Chọn thư mục làm việc cho phòng",
+    properties: ["openDirectory", "createDirectory"],
+  });
+  return kq.canceled ? null : kq.filePaths[0];
+});
+ipcMain.handle("thu-muc:mo", (_e, p) => (p && fs.existsSync(p) ? shell.openPath(p) : "Không tìm thấy thư mục"));
+ipcMain.handle("may-tinh:kiem-tra", () => cli.kiemTraMayTinh());
+ipcMain.handle("may-tinh:cai", (_e, loai) => {
+  if (loai === "uv") {
+    moCuaSoLenh(
+      process.platform === "win32"
+        ? 'powershell -NoExit -ExecutionPolicy ByPass -Command "irm https://astral.sh/uv/install.ps1 | iex"'
+        : "curl -LsSf https://astral.sh/uv/install.sh | sh",
+      "Cai uv",
+    );
+  } else if (loai === "node") {
+    shell.openExternal("https://nodejs.org/");
+  }
+  return true;
+});
+
+// ---------------------------------------------------------------- dịch & tóm tắt trên máy
+ipcMain.handle("dich:kiem-tra", (_e, diaChi) => dichVu().kiemTraOllama({ diaChi: diaChi || docDuLieu().caiDat.dich.diaChi }));
+ipcMain.handle("dich:goi-y", () => dichVu().MODEL_GOI_Y || []);
+ipcMain.handle("dich:cai-ollama", () => shell.openExternal("https://ollama.com/download"));
+ipcMain.handle("dich:tai-model", (_e, { model, diaChi }) =>
+  dichVu().taiModel({
+    diaChi: diaChi || docDuLieu().caiDat.dich.diaChi,
+    model,
+    onTienDo: (t) => guiLen("dich:tai-tien-do", { model, ...t }),
+  }),
+);
+ipcMain.handle("dich:la-tieng-anh", (_e, text) => !!dichVu().laTiengAnh?.(String(text || "")));
+ipcMain.handle("dich:chay", (_e, { ma, loai, text, ngonNguCode }) => {
+  const d = docDuLieu().caiDat;
+  const cauHinh = { ...d.dich, ngonNguCode };
+  return dichVu().chay({
+    ma,
+    loai,
+    text,
+    cauHinh,
+    onChu: (t) => guiLen("dich:tien-do", { ma, text: t }),
+    goiAiCli: async ({ id, prompt, onChu }) => {
+      const aiId = id || d.dich.ai || "claude";
+      const goc = d.ai[aiId];
+      if (!goc) return { ok: false, text: `Không biết AI "${aiId}".` };
+      const kq = await cli.hoi({
+        id: aiId,
+        cauHinh: { ...goc, effort: "low", thamSoThem: [] },
+        phong: { id: "dich", quyen: "chat" },
+        motLan: true,
+        prompt,
+        thuMucApp: thuMucApp(),
+        maYeuCau: `dich${String(ma || "").replace(/[^\w-]/g, "")}`,
+        thoiGianToiDaMs: 10 * 60_000,
+        onSuKien: (ev) => {
+          if (ev.loai === "chu") onChu?.(ev.text);
+        },
+      });
+      return { ok: kq.ok, text: kq.text };
+    },
+  });
+});
+ipcMain.handle("dich:huy", (_e, ma) => {
+  dichVu().huy(ma);
+  cli.dung(`dich${String(ma || "").replace(/[^\w-]/g, "")}`);
+  return true;
+});
+
+// ---------------------------------------------------------------- mô phỏng
+moPhong.dangKy({ ipcMain, dialog, shell, app, cli, docDuLieu, thuMucApp, guiLen, layCuaSo: () => cuaSoChinh });
+
+// File .bat chạy nhanh: "Phong chat AI.exe" --mo-phong "<kịch bản>" [--chay] … — chỉ một bản app chạy.
+let thamSoCho = moPhong.thamSoKhoiDong(process.argv);
+ipcMain.handle("khoi-dong:tham-so", () => {
+  const t = thamSoCho;
+  thamSoCho = null;
+  return t;
+});
+const coKhoa = app.requestSingleInstanceLock();
+if (!coKhoa) app.quit();
+app.on("second-instance", (_e, argv) => {
+  if (cuaSoChinh) {
+    if (cuaSoChinh.isMinimized()) cuaSoChinh.restore();
+    cuaSoChinh.focus();
+  }
+  const t = moPhong.thamSoKhoiDong(argv);
+  if (t) guiLen("khoi-dong:tham-so-moi", t);
 });
 
 app.whenReady().then(() => {
+  if (!coKhoa) return;
   taoCuaSo();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) taoCuaSo();
   });
 });
 
+app.on("before-quit", () => {
+  moPhong.dungTatCa();
+  cli.dungTatCa();
+});
+
 app.on("window-all-closed", () => {
+  moPhong.dungTatCa();
   cli.dungTatCa();
   if (process.platform !== "darwin") app.quit();
 });
