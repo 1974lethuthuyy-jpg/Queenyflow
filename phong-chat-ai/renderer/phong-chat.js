@@ -294,9 +294,11 @@
     }
     if (PCA.xacNhanHanMuc && !PCA.xacNhanHanMuc(hangDoi)) return false;
     p.tinNhan.push({ id: maMoi(), tu: "nguoi", text, luc: Date.now() });
-    if (p.ten === "Phòng chat mới") p.ten = text.replace(/@\w+/g, "").trim().slice(0, 40) || "Phòng chat";
+    const doiTen = p.ten === "Phòng chat mới";
+    if (doiTen) p.ten = text.replace(/@\w+/g, "").trim().slice(0, 40) || "Phòng chat";
     PCA.luu();
     PCA.capNhatPhong(phongId, "tin");
+    if (doiTen) PCA.capNhatPhong(phongId, "dau");
     PCA.chayHangDoi(phongId, hangDoi);
     return true;
   };
@@ -867,7 +869,11 @@
       if (hd === "thu-lai") {
         if (PCA.chay.get(p.id)?.dangBan) return;
         const i = p.tinNhan.indexOf(t);
-        if (i >= 0) p.tinNhan.splice(i, 1);
+        if (i >= 0) {
+          p.tinNhan.splice(i, 1);
+          // Giữ đúng mốc "đã thấy tới tin thứ mấy" của từng AI sau khi bỏ một tin.
+          for (const ph of Object.values(p.phien || {})) if (ph && ph.den > i) ph.den -= 1;
+        }
         PCA.luu();
         PCA.capNhatPhong(p.id, "tin");
         PCA.chayHangDoi(p.id, [t.thuLai || t.tu]);
@@ -892,6 +898,8 @@
             t.dich = { ...(t.dich || {}), [hd]: { text, nguon } };
             t.moDich = hd;
             PCA.luu();
+            // Nếu khung đã vẽ lại trong lúc dịch, hộp cũ đã mất → vẽ lại để hiện kết quả.
+            if (!hop.isConnected) PCA.capNhatPhong(p.id, "tin");
           },
           onDong: () => {
             t.moDich = null;
@@ -931,6 +939,7 @@
           if (!t) return;
           t.giaiThich = { ...(t.giaiThich || {}), [k]: { text, nguon, mo: true } };
           PCA.luu();
+          if (!hop.isConnected) PCA.capNhatPhong(this.phongId, "tin");
         },
       });
     }
@@ -1025,15 +1034,9 @@
         }
       });
       e["luong-tin"].addEventListener("click", (ev) => {
-        const chep = ev.target.closest(".nut-chep");
-        if (chep) {
-          navigator.clipboard.writeText(chep.closest(".khoi-code").querySelector("code").textContent);
-          chep.textContent = "Đã chép";
-          setTimeout(() => (chep.textContent = "Chép"), 1200);
-          return;
-        }
         const gt = ev.target.closest(".nut-giai-thich");
-        if (gt) return this.giaiThichCode(gt);
+        if (gt && gt.closest(".tin")) return this.giaiThichCode(gt);
+        if (PCA.xuLyNutCode(ev)) return;
         const hd = ev.target.closest(".tin-hanh-dong button");
         if (hd) return this.hanhDongTin(hd);
       });

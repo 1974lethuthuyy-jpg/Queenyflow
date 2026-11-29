@@ -68,6 +68,7 @@ contextBridge.exposeInMainWorld("api", {
     moFile: goi("mo-phong:mo-file"),
     kiemTraText: goi("mo-phong:kiem-tra-text"),
     viet: (yc) => ipcRenderer.invoke("mo-phong:viet", yc),
+    huyViet: goi("mo-phong:huy-viet"),
     luuFile: (yc) => ipcRenderer.invoke("mo-phong:luu-file", yc),
     xuatMau: goi("mo-phong:xuat-mau"),
     xuatGoi: goi("mo-phong:xuat-goi"),

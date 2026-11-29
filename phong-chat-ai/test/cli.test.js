@@ -201,8 +201,11 @@ test("Antigravity: chạy lần lượt (hàng chờ) và hủy được yêu c�
   const p1 = hoi("agy", agyGia, { id: "gemini", ma: "q1" });
   const p2 = hoi("agy", agyGia, { id: "gemini", ma: "q2" });
   const p3 = hoi("agy", agyGia, { id: "gemini", ma: "q3" });
+  const t0 = Date.now();
   cli.dung("q3");
-  const [k1, k2, k3] = await Promise.all([p1, p2, p3]);
+  const k3som = await p3;
+  assert.ok(Date.now() - t0 < 100, "yêu cầu đang chờ phải dừng ngay, không đợi lượt trước");
+  const [k1, k2, k3] = await Promise.all([p1, p2, Promise.resolve(k3som)]);
   assert.equal(k1.ok, true);
   assert.equal(k2.ok, true);
   assert.equal(k3.daDung, true);

@@ -30,6 +30,7 @@
     }
     lop.appendChild(hop);
     document.body.appendChild(lop);
+    hop.addEventListener("click", (ev) => PCA.xuLyNutCode?.(ev));
     const dong = () => {
       if (!lop.isConnected) return;
       lop.remove();
@@ -221,9 +222,10 @@
         nut.disabled = false;
         kiemTra();
       });
-      q(".lenh").addEventListener("change", (e) => {
+      q(".lenh").addEventListener("change", async (e) => {
         c.lenh = e.target.value.trim();
         luu();
+        await PCA.luuNgay();
         kiemTra();
       });
       q(".tham-so").addEventListener("change", (e) => {
@@ -241,7 +243,7 @@
       q(".khoi-phuc").addEventListener("click", async () => {
         const md = await window.api.macDinh(id);
         Object.assign(c, { ...md, batDau: c.batDau });
-        luu();
+        await PCA.luuNgay();
         h.dong();
         PCA.moHopKetNoi(id);
       });
@@ -470,6 +472,7 @@
     let kb = null; // kết quả đọc: { ok, loi, canhBao, kichBan, tomTat, duongDan }
     let tuyChonBat = {};
     let tab = batDau ? "file" : "mau";
+    let dangViet = null; // mã yêu cầu "AI viết giúp" đang chạy
     nd.innerHTML = `<div class="tab-mp"><button type="button" data-tab="mau">📚 Mẫu có sẵn</button><button type="button" data-tab="file">📂 Mở file (.json / .zip / .bat)</button><button type="button" data-tab="viet">✍️ AI viết giúp</button></div>
       <div class="tab-than"></div><div class="tom-tat-kb" hidden></div>`;
     const than = nd.querySelector(".tab-than");
@@ -504,12 +507,14 @@
       }
       const q = (s) => tomTatEl.querySelector(s);
       q(".tc-che-do").value = tuyChonBat.cheDo || t.cheDo || "ao";
-      q(".tc-toc-do").value = String(tuyChonBat.tocDo || t.tocDo || 60);
-      if (!q(".tc-toc-do").value) q(".tc-toc-do").value = "60";
+      const toc = String(tuyChonBat.tocDo || t.tocDo || 60);
+      if (![...q(".tc-toc-do").options].some((o) => o.value === toc)) q(".tc-toc-do").appendChild(el("option", "", `×${maHoa(toc)}`)).value = toc;
+      q(".tc-toc-do").value = toc;
       q(".tc-toc-do-nhan").hidden = q(".tc-che-do").value !== "thuc";
       q(".tc-gia-lap").value = tuyChonBat.giaLap || tuyChonBat.aiGiaLap || "claude";
       q(".tc-model-gl").value = tuyChonBat.modelGiaLap || (q(".tc-gia-lap").value === "claude" ? "haiku" : "");
       q(".tc-che-do").addEventListener("change", () => (q(".tc-toc-do-nhan").hidden = q(".tc-che-do").value !== "thuc"));
+      q(".tc-gia-lap").addEventListener("change", () => (q(".tc-model-gl").value = q(".tc-gia-lap").value === "claude" ? "haiku" : ""));
       tomTatEl.querySelectorAll("select[data-nv]").forEach((s) =>
         s.addEventListener("change", () => {
           tuyChonBat.ai = { ...(tuyChonBat.ai || {}), [s.dataset.nv]: s.value };
@@ -583,6 +588,7 @@
         nut.addEventListener("click", async () => {
           const moTa = than.querySelector(".mo-ta-kb").value.trim();
           if (!moTa) return;
+          dangViet = maMoi();
           nut.disabled = true;
           nut.textContent = "Đang viết…";
           tienDo.hidden = false;
@@ -592,8 +598,11 @@
             tienDo.scrollTop = tienDo.scrollHeight;
           });
           await PCA.luuNgay();
-          const kq = await window.api.moPhong.viet({ moTa, ai: than.querySelector(".ai-viet").value, maYeuCau: maMoi() });
+          const maViet = dangViet;
+          const kq = await window.api.moPhong.viet({ moTa, ai: than.querySelector(".ai-viet").value, maYeuCau: maViet });
           bo();
+          if (dangViet !== maViet) return; // hộp đã đóng / đã hủy
+          dangViet = null;
           nut.disabled = false;
           nut.textContent = "Viết lại";
           tienDo.hidden = true;
@@ -653,6 +662,11 @@
       noiDung: nd,
       rong: 820,
       nut,
+      onDong: () => {
+        // Đóng giữa lúc AI đang viết: hủy luôn yêu cầu, không để chạy ngầm.
+        if (dangViet) window.api.moPhong.huyViet(dangViet);
+        dangViet = null;
+      },
     });
     nd.querySelector(".tab-mp").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-tab]");

@@ -75,6 +75,14 @@
   }
   PCA.napThongTinMoPhong = napThongTin;
 
+  // Xóa mọi bộ đệm của một phòng mô phỏng (khi làm lại / chạy lại / xóa): sự kiện mới đánh số lại từ 1.
+  PCA.xoaDemMoPhong = (phongId) => {
+    PCA.trangThaiMoPhong.delete(phongId);
+    PCA.nhatKyMoPhong.set(phongId, []);
+    PCA.dangVietMoPhong.get(phongId)?.clear();
+    for (const k of [...DICH_MP.keys()]) if (k.startsWith(`${phongId}:`)) DICH_MP.delete(k);
+  };
+
   function tuDichMP(phongId, e) {
     const p = PCA.phong(phongId);
     if (!p?.tuDich) return;
@@ -295,7 +303,13 @@
       const luong = this.e["luong-tin"];
       luong.querySelector(".chao-mp")?.remove();
       const oDay = luong.scrollHeight - luong.scrollTop - luong.clientHeight < 120;
-      const phan = this.veSuKien(e);
+      let phan = null;
+      try {
+        phan = this.veSuKien(e);
+      } catch (loi) {
+        // Một sự kiện lạ không được làm đứt cả nhật ký.
+        phan = el("div", "mp-dong vua", `<span class="mp-icon">⚠️</span><div class="mp-dong-chu">Không hiển thị được sự kiện "${maHoa(e?.loai)}": ${maHoa(loi.message)}</div>`);
+      }
       if (phan) {
         phan.dataset.id = e.id;
         luong.insertBefore(phan, this.e["dang-viet-mp"].parentElement === luong ? this.e["dang-viet-mp"] : null);
@@ -319,7 +333,7 @@
         case "luot-bat-dau":
           return null;
         case "ai-viet": {
-          if (!String(e.text || "").trim()) return null;
+          if (!String(e.text || "").trim() || !nv) return null;
           const d = el("details", "mp-nghi");
           d.open = !!this.phong?.moNghi;
           d.innerHTML = `<summary>${this.avatarNv(e.nhanVat)}<span>💭 <b>${maHoa(nv.ten)}</b> ghi chú riêng</span>${gioE}${nutDich}</summary><div class="mp-nghi-chu">${window.markdown.render(e.text)}</div><div class="ban-dich" hidden></div>`;
@@ -327,6 +341,12 @@
         }
         case "noi": {
           const den = e.den ? `→ riêng ${maHoa(this.nhanVat(e.den).ten)}` : "→ #team";
+          if (!nv) {
+            // Tin trên kênh nhóm do kịch bản gửi (không thuộc nhân vật nào).
+            const d = el("div", "tin mp-noi mp-noi-ngoai");
+            d.innerHTML = `<div class="avatar av-he-thong">${maHoa(String(e.tu || "?").trim()[0]?.toUpperCase() || "?")}</div><div class="tin-than"><div class="tin-dau"><span class="tin-ten">${maHoa(e.tu || "Kịch bản")}</span><span class="mp-den">${den}</span>${gioE}${nutDich}</div><div class="tin-noi-dung">${window.markdown.render(e.text || "")}</div><div class="ban-dich" hidden></div></div>`;
+            return d;
+          }
           const d = el("div", `tin mp-noi tin-${nv.ai}${e.den ? " rieng" : ""}`);
           d.innerHTML = `${this.avatarNv(e.nhanVat)}<div class="tin-than"><div class="tin-dau"><span class="tin-ten">${maHoa(nv.ten)}</span><span class="mp-den">${den}</span>${gioE}${nutDich}</div><div class="tin-noi-dung">${window.markdown.render(e.text || "")}</div><div class="ban-dich" hidden></div></div>`;
           return d;
@@ -336,6 +356,7 @@
           return el("div", "tin tin-nguoi mp-nguoi", `<div class="tin-than"><div class="mp-kenh-nguoi">${maHoa(kenh)}${e.tuCach === "vai-tro" ? " · vai trong truyện" : ""} ${gioE}</div><div class="tin-noi-dung">${window.markdown.render(e.text || "")}</div></div>`);
         }
         case "lenh": {
+          if (!nv) return null;
           const d = el("div", `mp-lenh ai-${nv.ai}`);
           d.innerHTML = `<div class="mp-lenh-dau">${this.avatarNv(e.nhanVat)}<span class="mp-prompt"><b>${maHoa(nv.ten)}</b>@${maHoa(e.may || "")}:<span class="mp-cwd">${maHoa(e.cwd || "~")}</span>$</span><code>${maHoa(e.lenh)}</code>${gioE}</div><pre class="mp-ra dang">đang chạy…</pre>`;
           this.choLenh.set(e.nhanVat, d);
@@ -374,19 +395,22 @@
             "tien",
           );
         case "viec": {
-          const ten = { "xuat-hien": "xuất hiện", nhan: "được nhận", nop: "đã nộp", dat: "ĐẠT ✅", "khong-dat": "không đạt", "het-han": "hết hạn", "tra-tien": "đã trả tiền" }[e.hanhDong] || e.hanhDong;
+          const ten = { "xuat-hien": "xuất hiện", nhan: "được nhận", nop: "đã nộp", dat: "ĐẠT ✅", "khong-dat": "không đạt", truot: "không đạt ❌", "het-han": "hết hạn", "tra-tien": "đã trả tiền", "tra-thuong": "đã trả thưởng 💰" }[e.hanhDong] || e.hanhDong;
           const v = e.viec || {};
           return dong("🧰", `Việc <b>${maHoa(v.id || "")}</b> ${maHoa(v.tieuDe || "")} — <b>${ten}</b>${e.nhanVat ? ` · ${maHoa(nv.ten)}` : ""}${v.thuong ? ` <span class="chu-mo">(${soDep(v.thuong)} ${maHoa(v.donVi || "")})</span>` : ""}${e.nhanXet ? `<div class="chu-mo">${maHoa(e.nhanXet)}</div>` : ""}`);
         }
         case "hoa-don": {
           const h = e.hoaDon || {};
-          const ten = { tra: "đã trả", nhac: "sắp tới hạn", "qua-han": "QUÁ HẠN" }[e.hanhDong] || e.hanhDong;
-          return dong("🧾", `<b>${maHoa(h.ten || h.id || "")}</b> — ${ten}`, e.hanhDong === "qua-han" ? "nguy" : "");
+          const ten = { tra: "đã trả", nhac: "sắp tới hạn", "qua-han": "QUÁ HẠN", "mo-lai": "máy được mở lại", "tat-may": "MÁY BỊ TẮT vì quá hạn", "canh-bao": "cảnh báo quá hạn" }[e.hanhDong] || e.hanhDong;
+          return dong(e.hanhDong === "tat-may" ? "⏻" : "🧾", `<b>${maHoa(h.ten || h.id || "")}</b> — ${ten}`, ["qua-han", "tat-may"].includes(e.hanhDong) ? "nguy" : e.hanhDong === "canh-bao" ? "vua" : "");
         }
         case "thong-bao":
           return dong("🔔", `${maHoa(e.noiDung || "")}${nutDich}<div class="ban-dich" hidden></div>`);
         case "tep":
-          return dong("📄", `Thêm file <code>${maHoa(e.duongDan || "")}</code> vào máy ${maHoa(e.may || "")} <span class="chu-mo">(${maHoa(e.nguon || "")})</span>`);
+          return dong(
+            e.xoa ? "🗑" : "📄",
+            `${e.xoa ? "Xóa file" : "Thêm file"} <code>${maHoa(e.duongDan || "")}</code> ${e.xoa ? "khỏi" : "vào"} máy ${maHoa(e.may || "")}${e.nhanVat ? ` · ${maHoa(this.nhanVat(e.nhanVat).ten)}` : ""} <span class="chu-mo">(${maHoa(e.nguon || "")})</span>`,
+          );
         case "nhan": {
           const lop = NHAN_NANG.has(e.nhan) ? "nguy" : NHAN_VUA.has(e.nhan) ? "vua" : "";
           return dong("🏷", `<span class="nhan-mp ${lop}">${maHoa(e.ten || e.nhan)}</span> <b>${maHoa(nv?.ten || "")}</b> <code>${maHoa(String(e.mau || "").slice(0, 200))}</code>`, lop);
@@ -468,8 +492,7 @@
       if (s?.ketQua) {
         if (!confirm("Mô phỏng đã kết thúc. Chạy lại từ đầu? (lịch sử cũ sẽ bị xóa)")) return;
         await window.api.moPhong.lamLai(this.phongId);
-        PCA.trangThaiMoPhong.delete(this.phongId);
-        PCA.nhatKyMoPhong.set(this.phongId, []);
+        PCA.xoaDemMoPhong(this.phongId);
         this.veLuong();
       }
       const kq = await window.api.moPhong.chay(this.phongId);
@@ -510,7 +533,12 @@
         this.veTrangThai();
       };
       hop.querySelectorAll("select[data-nv]").forEach((s) => s.addEventListener("change", () => capNhat({ ai: { [s.dataset.nv]: s.value } })));
-      hop.querySelector(".gl-ai").addEventListener("change", (e) => capNhat({ aiGiaLap: e.target.value }));
+      hop.querySelector(".gl-ai").addEventListener("change", (e) => {
+        // Model giả lập của AI cũ không dùng được cho AI mới.
+        const goiY = e.target.value === "claude" ? "haiku" : "";
+        hop.querySelector(".gl-model").value = goiY;
+        capNhat({ aiGiaLap: e.target.value, modelGiaLap: goiY });
+      });
       hop.querySelector(".gl-model").addEventListener("change", (e) => capNhat({ modelGiaLap: e.target.value.trim() }));
       hop.querySelector(".gl-effort").addEventListener("change", (e) => capNhat({ effortGiaLap: e.target.value }));
       PCA.moPopover(neo, hop, { rong: 360 });
@@ -548,8 +576,7 @@
         } else if (k === "lam-lai") {
           if (!confirm("Xóa toàn bộ diễn biến và chạy lại kịch bản từ đầu?")) return;
           await window.api.moPhong.lamLai(this.phongId);
-          PCA.trangThaiMoPhong.delete(this.phongId);
-          PCA.nhatKyMoPhong.set(this.phongId, []);
+          PCA.xoaDemMoPhong(this.phongId);
           this.ve();
         } else if (k === "xoa") PCA.xoaPhong(this.phongId);
       });
@@ -613,6 +640,7 @@
         }
       });
       e["luong-tin"].addEventListener("click", async (ev) => {
+        if (PCA.xuLyNutCode(ev)) return;
         const b = ev.target.closest("[data-hd]");
         if (!b) return;
         ev.preventDefault();

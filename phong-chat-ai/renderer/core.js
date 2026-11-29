@@ -135,7 +135,10 @@
   PCA.xoaPhong = async (id) => {
     const p = PCA.phong(id);
     if (!p) return;
-    if (!confirm(`Xóa "${p.ten}"?`)) return;
+    const dangChay = PCA.chay.get(id)?.dangBan;
+    if (!confirm(`Xóa "${p.ten}"?${dangChay ? " AI đang làm việc trong phòng này sẽ bị dừng." : ""}`)) return;
+    if (dangChay) PCA.dungPhong?.(id);
+    if (p.loai === "mo-phong") PCA.xoaDemMoPhong?.(id);
     if (p.loai === "mo-phong") await window.api.moPhong.xoa(id);
     PCA.duLieu.phong = PCA.duLieu.phong.filter((x) => x.id !== id);
     for (const k of PCA.bocCuc.khung) if (k.phongId === id) k.phongId = null;
@@ -243,6 +246,7 @@
       v.goc.classList.toggle("dang-chon", k.id === bc.chon);
       v.goc.classList.toggle("nhieu-khung", bc.khung.length > 1);
       vung.appendChild(v.goc);
+      v.veDau?.(); // nút ✕ / ⧉ phụ thuộc số khung
     });
     vung.dataset.soKhung = String(bc.khung.length);
   };
@@ -446,6 +450,28 @@
     document.removeEventListener("pointerdown", dongNeuRaNgoai, true);
     popHienTai?.remove();
     popHienTai = null;
+  };
+
+  // Nút trên khối code (Chép / Giải thích) — dùng chung cho khung chat, khung mô phỏng, hộp thoại.
+  // luuGiaiThich(khoi, text, nguon) tùy chọn để lưu đệm kết quả.
+  PCA.xuLyNutCode = (ev, { luuGiaiThich } = {}) => {
+    const chep = ev.target.closest(".nut-chep");
+    if (chep) {
+      navigator.clipboard.writeText(chep.closest(".khoi-code").querySelector("code").textContent);
+      chep.textContent = "Đã chép";
+      setTimeout(() => (chep.textContent = "Chép"), 1200);
+      return true;
+    }
+    const gt = ev.target.closest(".nut-giai-thich");
+    if (!gt) return false;
+    const khoi = gt.closest(".khoi-code");
+    let hop = khoi.nextElementSibling;
+    if (!hop?.classList.contains("ban-dich")) {
+      hop = el("div", "ban-dich");
+      khoi.after(hop);
+    }
+    PCA.dichVao({ hop, loai: "giai-thich-code", text: khoi.querySelector("code").textContent, ngonNguCode: khoi.dataset.ngonNgu || "", luuKetQua: luuGiaiThich ? (t, n) => luuGiaiThich(khoi, t, n) : undefined });
+    return true;
   };
 
   // Thông báo nhỏ góc dưới.

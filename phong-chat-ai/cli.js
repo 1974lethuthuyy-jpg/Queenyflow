@@ -644,10 +644,12 @@ const dangChay = new Map();
 // Engine có cờ xepHang (agy) chạy lần lượt từng yêu cầu; yêu cầu đang chờ vẫn hủy được bằng dung().
 const hangCho = new Map();
 const huyTruoc = new Set();
+const choTrongHang = new Map(); // maYeuCau -> { huy, traLoi } của yêu cầu đang nằm trong hàng chờ
 
 function hoi(thamSo) {
   const eng = engineCua(thamSo.cauHinh);
   if (!eng.xepHang) return hoiNgay(thamSo);
+  const ma = String(thamSo.maYeuCau || "").replace(/[^\w-]/g, "");
   const truoc = hangCho.get(eng) || Promise.resolve();
   if (hangCho.has(eng)) {
     try {
@@ -656,13 +658,21 @@ function hoi(thamSo) {
       // bỏ qua
     }
   }
-  const p = truoc.then(() => hoiNgay(thamSo));
-  const sau = p.catch(() => {});
+  let traLoi;
+  const ketQua = new Promise((r) => (traLoi = r));
+  const muc = { huy: false, traLoi };
+  if (ma) choTrongHang.set(ma, muc);
+  const viec = truoc.then(async () => {
+    if (ma && choTrongHang.get(ma) === muc) choTrongHang.delete(ma);
+    if (muc.huy) return; // đã bị Dừng khi còn trong hàng chờ
+    traLoi(await hoiNgay(thamSo));
+  });
+  const sau = viec.catch(() => traLoi({ ok: false, text: "Lỗi hàng chờ." }));
   hangCho.set(eng, sau);
   sau.then(() => {
     if (hangCho.get(eng) === sau) hangCho.delete(eng);
   });
-  return p;
+  return ketQua;
 }
 
 // Chạy một việc bất kỳ trong hàng chờ của engine (vd. đọc hạn mức agy) để không chạy chồng lên lượt AI.
@@ -826,6 +836,14 @@ function hoiNgay({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp, maY
 
 function dung(maYeuCau) {
   const ma = String(maYeuCau || "").replace(/[^\w-]/g, "");
+  const cho = choTrongHang.get(ma);
+  if (cho) {
+    // Đang chờ lượt: trả "Đã dừng" ngay, khi tới lượt thì bỏ qua.
+    choTrongHang.delete(ma);
+    cho.huy = true;
+    cho.traLoi({ ok: false, text: "Đã dừng.", daDung: true });
+    return;
+  }
   const viec = dangChay.get(ma);
   if (!viec) {
     // Có thể đang nằm trong hàng chờ: đánh dấu để khi tới lượt thì bỏ qua.

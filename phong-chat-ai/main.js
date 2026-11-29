@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, nativeTheme, dialog } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, nativeTheme, dialog, Menu } = require("electron");
 const { exec } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -39,9 +39,20 @@ function chuanHoaAi(id, cu) {
   return ra;
 }
 
+// Lỗi đọc dữ liệu (file hỏng): cất bản hỏng sang tên khác rồi báo cho giao diện, KHÔNG để lần lưu sau ghi đè mất.
+let canhBaoDuLieu = null;
+
 function docDuLieu() {
+  let tho;
   try {
-    const d = JSON.parse(fs.readFileSync(fileDuLieu(), "utf8"));
+    tho = fs.readFileSync(fileDuLieu(), "utf8");
+  } catch (e) {
+    if (e.code === "ENOENT") return structuredClone(DU_LIEU_MAC_DINH);
+    tho = null;
+  }
+  try {
+    if (tho === null) throw new Error("không đọc được file");
+    const d = JSON.parse(tho);
     const caiDat = {
       ...DU_LIEU_MAC_DINH.caiDat,
       ...d.caiDat,
@@ -51,16 +62,43 @@ function docDuLieu() {
     };
     for (const id of Object.keys(cli.AI_MAC_DINH)) caiDat.ai[id] = chuanHoaAi(id, d.caiDat?.ai?.[id]);
     return { phong: Array.isArray(d.phong) ? d.phong : [], caiDat, bocCuc: d.bocCuc || null };
-  } catch {
+  } catch (e) {
+    const banHong = `${fileDuLieu()}.hong-${new Date().toISOString().replace(/[:.]/g, "-")}`;
+    try {
+      fs.renameSync(fileDuLieu(), banHong);
+    } catch {
+      // không đổi tên được: vẫn dùng mặc định nhưng có cảnh báo
+    }
+    let goi = null;
+    try {
+      goi = JSON.parse(fs.readFileSync(`${fileDuLieu()}.bak`, "utf8"));
+    } catch {
+      goi = null;
+    }
+    canhBaoDuLieu = `File dữ liệu bị hỏng (${e.message}). Đã cất bản hỏng: ${banHong}.${goi ? " Đã khôi phục từ bản sao lưu gần nhất." : ""}`;
+    if (goi) {
+      fs.writeFileSync(fileDuLieu(), JSON.stringify(goi, null, 2));
+      return docDuLieu();
+    }
     return structuredClone(DU_LIEU_MAC_DINH);
   }
 }
 
 function luuDuLieu(d) {
   fs.mkdirSync(thuMucApp(), { recursive: true });
-  const tam = `${fileDuLieu()}.tmp`;
+  const f = fileDuLieu();
+  // Giữ một bản sao lưu của lần lưu tốt trước đó.
+  try {
+    if (fs.existsSync(f)) {
+      JSON.parse(fs.readFileSync(f, "utf8"));
+      fs.copyFileSync(f, `${f}.bak`);
+    }
+  } catch {
+    // file hiện tại hỏng: không chép đè lên bản sao lưu tốt
+  }
+  const tam = `${f}.tmp`;
   fs.writeFileSync(tam, JSON.stringify(d, null, 2));
-  fs.renameSync(tam, fileDuLieu());
+  fs.renameSync(tam, f);
 }
 
 // Mở cửa sổ dòng lệnh để người dùng tự cài đặt / đăng nhập (cần tương tác: trình duyệt, mã xác nhận…).
@@ -113,7 +151,14 @@ const guiLen = (kenh, duLieu) => {
 };
 
 // ---------------------------------------------------------------- dữ liệu
-ipcMain.handle("du-lieu:doc", () => docDuLieu());
+ipcMain.handle("du-lieu:doc", () => {
+  const d = docDuLieu();
+  if (canhBaoDuLieu) {
+    d.canhBaoDuLieu = canhBaoDuLieu;
+    canhBaoDuLieu = null;
+  }
+  return d;
+});
 ipcMain.handle("du-lieu:luu", (_e, d) => {
   luuDuLieu(d);
   return true;
@@ -299,25 +344,32 @@ ipcMain.handle("dich:huy", (_e, ma) => {
 moPhong.dangKy({ ipcMain, dialog, shell, app, cli, docDuLieu, thuMucApp, guiLen, layCuaSo: () => cuaSoChinh });
 
 // File .bat chạy nhanh: "Phong chat AI.exe" --mo-phong "<kịch bản>" [--chay] … — chỉ một bản app chạy.
-let thamSoCho = moPhong.thamSoKhoiDong(process.argv);
+let thamSoCho = moPhong.thamSoKhoiDong(process.argv, process.cwd());
+let giaoDienSanSang = false;
 ipcMain.handle("khoi-dong:tham-so", () => {
+  giaoDienSanSang = true;
   const t = thamSoCho;
   thamSoCho = null;
   return t;
 });
 const coKhoa = app.requestSingleInstanceLock();
 if (!coKhoa) app.quit();
-app.on("second-instance", (_e, argv) => {
+app.on("second-instance", (_e, argv, thuMucChay) => {
   if (cuaSoChinh) {
     if (cuaSoChinh.isMinimized()) cuaSoChinh.restore();
     cuaSoChinh.focus();
   }
-  const t = moPhong.thamSoKhoiDong(argv);
-  if (t) guiLen("khoi-dong:tham-so-moi", t);
+  // Đường dẫn tương đối tính theo thư mục của lần chạy thứ hai (thư mục chứa file .bat).
+  const t = moPhong.thamSoKhoiDong(argv, thuMucChay);
+  if (!t) return;
+  if (giaoDienSanSang && cuaSoChinh) guiLen("khoi-dong:tham-so-moi", t);
+  else thamSoCho = t;
 });
 
 app.whenReady().then(() => {
   if (!coKhoa) return;
+  // Bỏ menu mặc định của Electron: Ctrl+W không đóng app, Ctrl+R không tải lại giữa lúc AI đang chạy.
+  Menu.setApplicationMenu(null);
   taoCuaSo();
   // Hạn mức: đọc lúc mở app rồi mỗi 10 phút (không tốn lượt model).
   setTimeout(() => lamMoiTatCa().catch(() => {}), 4000);

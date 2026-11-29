@@ -28,6 +28,8 @@
   d.bocCuc = PCA.bocCuc;
 
   PCA.apDungGiaoDien();
+  if (d.canhBaoDuLieu) setTimeout(() => PCA.bao(d.canhBaoDuLieu, "loi"), 800);
+  delete d.canhBaoDuLieu;
   PCA.ganSuKien();
   PCA.ganSuKienMoPhong();
   PCA.ganHanMuc();
@@ -74,9 +76,9 @@
     } else if (e.key === "\\") {
       e.preventDefault();
       $("#nut-chia").click();
-    } else if (k === "w" && PCA.bocCuc.khung.length > 1) {
+    } else if (k === "w") {
       e.preventDefault();
-      PCA.dongKhung(PCA.khungDangChon().id);
+      if (PCA.bocCuc.khung.length > 1) PCA.dongKhung(PCA.khungDangChon().id);
     }
   });
 
@@ -90,9 +92,11 @@
     const files = [...e.dataTransfer.files];
     const duong = files.map((f) => window.api.duongDanCuaFile(f)).filter(Boolean);
     if (!duong.length) return;
-    const kichBan = duong.find((p) => /\.(kichban\.json|zip|bat|cmd)$/i.test(p)) || (duong.length === 1 && /\.json$/i.test(duong[0]) ? duong[0] : null);
     const khungChat = e.target.closest?.('.khung-phong[data-loai="chat"]');
-    if (khungChat && !kichBan) {
+    // Trong khung chat: luôn chèn đường dẫn (kể cả package.json, .zip, .bat) để hỏi AI về file đó.
+    // Ngoài khung chat: chỉ file kịch bản rõ ràng mới mở hộp "Mô phỏng mới".
+    const kichBan = khungChat ? null : duong.find((p) => /\.kichban\.(json|zip)$/i.test(p) || /\.(zip|bat|cmd)$/i.test(p)) || (duong.length === 1 && /\.json$/i.test(duong[0]) ? duong[0] : null);
+    if (khungChat) {
       // Kéo file vào khung chat: chèn đường dẫn để AI đọc (khi phòng có quyền đọc).
       const o = khungChat.querySelector(".o-nhap");
       o.value = `${o.value}${o.value && !/\s$/.test(o.value) ? " " : ""}${duong.map((p) => `"${p}"`).join(" ")} `;
