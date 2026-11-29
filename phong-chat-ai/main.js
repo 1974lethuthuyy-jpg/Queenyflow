@@ -23,7 +23,7 @@ const DU_LIEU_MAC_DINH = {
     aiMacDinh: "claude",
     soLuotTuDongToiDa: 4,
     tenNguoiDung: "Bạn",
-    dich: { nguon: "ollama", diaChi: "http://127.0.0.1:11434", model: "qwen3:8b", ai: "claude", dichTrongCode: false, tuDong: false },
+    dich: { nguon: "ollama", diaChi: "http://127.0.0.1:11434", model: "qwen3:8b", ai: "claude", modelAi: "", dichTrongCode: false, tuDong: false },
     giaoDien: { chuDe: "he-thong", mauNhan: "tim", coChu: 15, matDo: "thoang", kieuTin: "bong-bong", thanhBen: true },
   },
 };
@@ -317,9 +317,11 @@ ipcMain.handle("dich:chay", (_e, { ma, loai, text, ngonNguCode }) => {
       const aiId = id || d.dich.ai || "claude";
       const goc = d.ai[aiId];
       if (!goc) return { ok: false, text: `Không biết AI "${aiId}".` };
+      // Model riêng cho việc dịch (rẻ, nhanh) nếu người dùng chọn; để trống = model đang dùng để chat.
+      const modelDich = String(d.dich.modelAi || "").trim();
       const kq = await cli.hoi({
         id: aiId,
-        cauHinh: { ...goc, effort: "low", thamSoThem: [] },
+        cauHinh: { ...goc, model: modelDich || goc.model, effort: "low", thamSoThem: [] },
         phong: { id: "dich", quyen: "chat" },
         motLan: true,
         prompt,

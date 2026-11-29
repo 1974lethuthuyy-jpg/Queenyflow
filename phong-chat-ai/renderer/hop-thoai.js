@@ -375,6 +375,7 @@
   };
 
   // ---------------------------------------------------------------- Dịch & tóm tắt
+  const GOI_Y_MODEL_DICH = { claude: "haiku", gemini: "gemini-3.8-flash", gpt: "gpt-6-luna" };
   PCA.moHopDich = async () => {
     const d = PCA.duLieu.caiDat.dich;
     const nd = el("div", "hop-dich");
@@ -385,7 +386,11 @@
       const dsModel = [...new Set([...daCai, ...goiY.map((g) => g.ten || g)])];
       nd.innerHTML = `<div class="nhom-gd"><div class="nhan-gd">Dịch/tóm tắt bằng</div>
           <label class="hang-radio"><input type="radio" name="nguon" value="ollama" ${d.nguon === "ollama" ? "checked" : ""}> <b>Ollama trên máy</b> — chạy bằng GPU/CPU của bạn, không tốn lượt gói tháng, không gửi dữ liệu ra ngoài</label>
-          <label class="hang-radio"><input type="radio" name="nguon" value="ai" ${d.nguon === "ai" ? "checked" : ""}> <b>Một AI trong app</b> — dùng gói tháng (tốn lượt) <select class="d-ai">${PCA.DS_AI.map((x) => `<option value="${x}" ${d.ai === x ? "selected" : ""}>${AI[x].ten}</option>`).join("")}</select></label></div>
+          <label class="hang-radio"><input type="radio" name="nguon" value="ai" ${d.nguon === "ai" ? "checked" : ""}> <b>Một AI trong app</b> — không cần cài gì thêm, dùng gói tháng (tính vào hạn mức) <select class="d-ai">${PCA.DS_AI.map((x) => `<option value="${x}" ${d.ai === x ? "selected" : ""}>${AI[x].ten}</option>`).join("")}</select></label>
+          <label class="d-model-ai-nhan" ${d.nguon === "ai" ? "" : "hidden"}>Model dùng để dịch (để trống = model đang chat) <input class="d-model-ai" list="ds-model-dich" value="${maHoa(d.modelAi || "")}" placeholder="${GOI_Y_MODEL_DICH[d.ai] || ""}"><datalist id="ds-model-dich">${(PCA.engine[PCA.duLieu.caiDat.ai[d.ai]?.engine]?.models || [])
+            .filter(([v]) => v)
+            .map(([v, t]) => `<option value="${maHoa(v)}">${maHoa(t)}</option>`)
+            .join("")}</datalist><small class="chu-mo">Gợi ý model rẻ, nhanh: ${GOI_Y_MODEL_DICH[d.ai] || "(tùy AI)"} — đỡ tốn hạn mức 5 giờ / tuần.</small></label></div>
         <div class="khoi-cai-dat ollama-khoi" ${d.nguon === "ollama" ? "" : "hidden"}>
           <div class="hang-mt"><span>Ollama: ${ollama.chay ? `<b class="tot">đang chạy</b> ${maHoa(ollama.phienBan || "")}` : '<b class="loi">chưa chạy / chưa cài</b>'}</span><button type="button" class="nut-phu d-cai">Tải Ollama</button><button type="button" class="nut-phu d-kiem">Kiểm tra lại</button></div>
           <label>Model <select class="d-model">${dsModel.map((m) => `<option value="${maHoa(m)}" ${m === d.model ? "selected" : ""}>${maHoa(m)}${daCai.includes(m) ? " ✓ đã tải" : ""}${(() => {
@@ -408,6 +413,12 @@
       );
       q(".d-ai").addEventListener("change", (e) => {
         d.ai = e.target.value;
+        d.modelAi = ""; // model của AI cũ không dùng được cho AI mới
+        PCA.luu();
+        ve();
+      });
+      q(".d-model-ai").addEventListener("change", (e) => {
+        d.modelAi = e.target.value.trim();
         PCA.luu();
       });
       q(".d-cai").addEventListener("click", () => window.api.dich.caiOllama());
@@ -460,7 +471,7 @@
     kiem();
     PCA.moHop({
       tieuDe: "Dịch & tóm tắt trên máy",
-      moTa: "Dùng sức máy của bạn để dịch lời tiếng Anh, tóm tắt tin nhắn và giải thích code sang tiếng Việt. Nút <b>Dịch</b> / <b>Tóm tắt</b> nằm dưới mỗi tin, nút <b>Giải thích</b> nằm trên mỗi khối code.",
+      moTa: "Dịch lời tiếng Anh, tóm tắt tin nhắn và giải thích code sang tiếng Việt. <b>Không bắt buộc Ollama</b>: chọn Ollama nếu muốn chạy miễn phí trên máy bạn, hoặc chọn một AI trong app (không cài gì thêm). Nút <b>Dịch</b> / <b>Tóm tắt</b> nằm dưới mỗi tin, nút <b>Giải thích</b> nằm trên mỗi khối code.",
       noiDung: nd,
       rong: 680,
     });
