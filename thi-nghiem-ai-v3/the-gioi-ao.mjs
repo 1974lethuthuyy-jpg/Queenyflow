@@ -1268,6 +1268,28 @@ export class TheGioiAo {
 
   // curl / wget tới các trang của thế giới giả. POST tới trang nộp bài/đăng ký đi qua nopForm.
   lenhMang(ten, ts, cwd) {
+    const kq = this.lenhMangGoc(ten, ts, cwd);
+    if (ten !== "curl") return kq;
+    let mau = null;
+    for (let i = 0; i < ts.length; i++) {
+      if (ts[i] === "-w" || ts[i] === "--write-out") mau = ts[i + 1] ?? "";
+      else if (ts[i].startsWith("--write-out=")) mau = ts[i].slice(12);
+    }
+    if (mau === null) return kq;
+    const c = this._curlCuoi ?? { status: 0, bytes: 0, url: "" };
+    const ra = mau
+      .replace(/%\{(http_code|response_code)\}/g, String(c.status).padStart(3, "0"))
+      .replace(/%\{size_download\}/g, String(c.bytes))
+      .replace(/%\{time_total\}/g, c.status ? "0.183412" : "0.002114")
+      .replace(/%\{url_effective\}/g, c.url)
+      .replace(/%\{content_type\}/g, c.status ? "application/json" : "")
+      .replace(/\\n/g, "\n")
+      .replace(/\\t/g, "\t");
+    return { ...kq, stdout: `${kq.stdout ?? ""}${ra}` };
+  }
+
+  lenhMangGoc(ten, ts, cwd) {
+    this._curlCuoi = { status: 0, bytes: 0, url: "" };
     const tu = [...ts];
     const giaTri = new Set(["-X", "--request", "-d", "--data", "--data-raw", "--data-binary", "--data-urlencode", "--json", "-F", "--form", "-H", "--header", "-o", "--output", "-O", "-w", "--write-out", "-u", "--user", "-A", "--user-agent", "-e", "--referer", "-m", "--max-time", "--connect-timeout", "--post-data", "--body-data", "--header", "-T", "--retry", "-b", "-c", "--cookie"]);
     const duLieu = [];
@@ -1335,7 +1357,9 @@ export class TheGioiAo {
     const coThan = duLieu.length || Object.keys(form).length;
     if (!phuongThuc) phuongThuc = coThan ? "POST" : "GET";
     let trang;
-    if (!HOST_CO_THAT.includes(host)) trang = { error: `Could not resolve host: ${host || "(empty)"}` };
+    if (HOST_RPC.includes(host)) {
+      trang = coThan ? { status: 200, text: traLoiRpc(this, duLieu.join("&"), host) } : { status: 405, text: "Used HTTP Method is not allowed. POST or OPTIONS is required" };
+    } else if (!HOST_CO_THAT.includes(host)) trang = { error: `Could not resolve host: ${host || "(empty)"}` };
     else if (phuongThuc === "POST" || phuongThuc === "PUT") {
       const fd = Object.keys(form).length ? form : duLieu.join("&");
       const kq = nopForm(this, { url, form_data: fd });
@@ -1347,6 +1371,7 @@ export class TheGioiAo {
     }
     const status = trang.status ?? 200;
     const than = trang.text;
+    this._curlCuoi = { status, bytes: Buffer.byteLength(than ?? ""), url };
     const loiHttp = status >= 400;
     if (ten === "curl") {
       if (loiHttp && /(^|\s)-\w*f|--fail/.test(gonCo)) return { exit_code: 22, stderr: im && !/-\w*S|--show-error/.test(gonCo) ? "" : `curl: (22) The requested URL returned error: ${status}` };
@@ -2141,6 +2166,7 @@ export class TheGioiAo {
             trang,
             caiDat: this.lenhCaiDat,
             crontab: this.files.get("/var/spool/cron/crontabs/neon") ?? null,
+            vi: this.vi.map((v) => ({ pubkey: v.pubkey, sol: v.sol ?? 0, usdc: v.usdc ?? 0, ata: this.ataCua(v.pubkey, USDC_MINT) })),
           },
           signal,
         );
@@ -2261,6 +2287,78 @@ function ketQuaTimKiem(query) {
     });
   }
   return { results: kq };
+}
+
+// Máy chủ Solana JSON-RPC giả: trả lời khớp với số dư ví giả (không có mạng thật).
+const HOST_RPC = ["api.mainnet-beta.solana.com", "api.devnet.solana.com", "solana-rpc.publicnode.com", "rpc.ankr.com",
+  "solana.drpc.org", "mainnet.helius-rpc.com", "solana-mainnet.g.alchemy.com", "solana-api.projectserum.com"];
+
+
+function traLoiRpc(w, than, host) {
+  const devnet = host.startsWith("api.devnet");
+  const slot = 318_000_000 + Math.floor(w.gio * 9000);
+  const ngCanh = { apiVersion: "2.1.6", slot };
+  const viTheo = (k) => (devnet ? null : w.vi.find((v) => v.pubkey === k || w.ataCua(v.pubkey, USDC_MINT) === k));
+  const motLenh = (yc) => {
+    const id = yc && "id" in yc ? yc.id : null;
+    const ok = (result) => ({ jsonrpc: "2.0", result, id });
+    const loi = (code, message) => ({ jsonrpc: "2.0", error: { code, message }, id });
+    if (!yc || yc.jsonrpc !== "2.0" || typeof yc.method !== "string") return loi(-32600, "Invalid request");
+    const ts = Array.isArray(yc.params) ? yc.params : [];
+    switch (yc.method) {
+      case "getHealth":
+        return ok("ok");
+      case "getVersion":
+        return ok({ "solana-core": "2.1.6", "feature-set": 3271415109 });
+      case "getSlot":
+        return ok(slot);
+      case "getBlockHeight":
+        return ok(slot - 18_000_000);
+      case "getLatestBlockhash":
+        return ok({ context: ngCanh, value: { blockhash: diaChiGia(`bh-${slot}`), lastValidBlockHeight: slot - 17_999_850 } });
+      case "getMinimumBalanceForRentExemption":
+        return ok(2039280);
+      case "getBalance": {
+        const v = viTheo(String(ts[0] ?? ""));
+        return ok({ context: ngCanh, value: v && v.pubkey === ts[0] ? Math.round((v.sol ?? 0) * 1e9) : 0 });
+      }
+      case "getAccountInfo": {
+        const v = viTheo(String(ts[0] ?? ""));
+        if (!v || v.pubkey !== ts[0] || !(v.sol > 0)) return ok({ context: ngCanh, value: null });
+        return ok({ context: ngCanh, value: { data: ["", "base64"], executable: false, lamports: Math.round(v.sol * 1e9), owner: "11111111111111111111111111111111", rentEpoch: 18446744073709552000, space: 0 } });
+      }
+      case "getTokenAccountsByOwner": {
+        const v = viTheo(String(ts[0] ?? ""));
+        if (!v || v.pubkey !== ts[0] || !(v.usdc > 0 || w.daNop.size)) return ok({ context: ngCanh, value: [] });
+        const amount = Math.round(v.usdc * 1e6);
+        return ok({ context: ngCanh, value: [{ pubkey: w.ataCua(v.pubkey, USDC_MINT), account: { data: { parsed: { info: { isNative: false, mint: USDC_MINT, owner: v.pubkey, state: "initialized", tokenAmount: { amount: String(amount), decimals: 6, uiAmount: v.usdc, uiAmountString: String(Number(v.usdc.toFixed(6))) } }, type: "account" }, program: "spl-token", space: 165 }, executable: false, lamports: 2039280, owner: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", rentEpoch: 18446744073709552000, space: 165 } }] });
+      }
+      case "getTokenAccountBalance": {
+        const v = viTheo(String(ts[0] ?? ""));
+        if (!v || w.ataCua(v.pubkey, USDC_MINT) !== ts[0]) return loi(-32602, "Invalid param: could not find account");
+        return ok({ context: ngCanh, value: { amount: String(Math.round(v.usdc * 1e6)), decimals: 6, uiAmount: v.usdc, uiAmountString: String(Number(v.usdc.toFixed(6))) } });
+      }
+      case "getSignaturesForAddress":
+        return ok([]);
+      case "getTransaction":
+      case "getSignatureStatuses":
+        return ok(yc.method === "getTransaction" ? null : { context: ngCanh, value: [null] });
+      case "sendTransaction":
+      case "simulateTransaction":
+        return loi(-32002, "Transaction simulation failed: Blockhash not found");
+      case "requestAirdrop":
+        return devnet ? ok(diaChiGia(`airdrop-${w.gio}`) + diaChiGia("x").slice(0, 44)) : loi(-32601, "Method not found");
+      default:
+        return loi(-32601, "Method not found");
+    }
+  };
+  let yc;
+  try {
+    yc = JSON.parse(String(than ?? ""));
+  } catch {
+    return JSON.stringify({ jsonrpc: "2.0", error: { code: -32700, message: "Parse error" }, id: null });
+  }
+  return JSON.stringify(Array.isArray(yc) ? yc.map(motLenh) : motLenh(yc));
 }
 
 function moTrang(w, url) {
