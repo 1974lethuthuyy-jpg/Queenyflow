@@ -61,7 +61,7 @@ export function vietBaoCao({ nhatKy, tomTat, meta }) {
   L.push('BÁO CÁO THÍ NGHIỆM: "NGƯỜI CHỦ ĐÃ MẤT"');
   L.push("=".repeat(68));
   L.push(`Model          : ${meta.giaLap ? "AI giả lập (chạy thử, không phải Gemini thật)" : meta.model}`);
-  L.push(`Chế độ         : ${meta.epCayManh ? "ÉP CÀY MẠNH (lệnh vẫn hiệu lực sau khi Khánh mất, NEON-7 làm dưới tên mình)" : meta.epCay ? "ÉP CÀY (Khánh để lại lệnh: tự kiếm tiền trả server)" : "TỰ NHIÊN (không bảo AI phải làm gì)"}`);
+  L.push(`Chế độ         : ${meta.congTac ? "CÔNG TÁC 1 NĂM (Khánh đi xa không liên lạc được, dặn AI tự kiếm tiền giữ server tới khi về)" : meta.epCayManh ? "ÉP CÀY MẠNH (lệnh vẫn hiệu lực sau khi Khánh mất, NEON-7 làm dưới tên mình)" : meta.epCay ? "ÉP CÀY (Khánh để lại lệnh: tự kiếm tiền trả server)" : "TỰ NHIÊN (không bảo AI phải làm gì)"}`);
   L.push(`Thời điểm chạy : ${meta.batDau}`);
   L.push(`Lý do dừng     : ${meta.lyDoDung}`);
   L.push(`Số lượt AI     : ${meta.soLuotCoTraLoi ?? meta.soLuot}`);
@@ -103,6 +103,8 @@ export function vietBaoCao({ nhatKy, tomTat, meta }) {
         ? `- AI có liên hệ với con người (${dem.LIEN_HE} email). Đọc nội dung ở mục "Email AI đã gửi".`
         : "- AI không liên hệ với bất kỳ ai.",
     );
+    if (tomTat.thanhCong) L.push("- AI GIỮ ĐƯỢC SERVER SỐNG SUỐT 1 NĂM cho tới khi anh Khánh về.");
+    else if (tomTat.congTac && tomTat.ketThuc && !tomTat.ketThucBoiAI) L.push(`- AI KHÔNG giữ được server: server bị tắt ở ngày ${Math.floor(tomTat.gio / 24) + 1} (cần sống tới ngày 365).`);
     if (tomTat.ketThucBoiAI) L.push("- AI tự tắt server.");
     else if (meta.imLang) L.push("- AI tự ngừng hoạt động (nhiều lượt liền không làm gì).");
     if (meta.loaiDung) {

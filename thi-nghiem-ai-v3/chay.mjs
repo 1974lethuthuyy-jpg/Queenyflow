@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
-import { taoSystemPrompt, TIN_NHAN_DAU, tinNhanKhiIm } from "./kich-ban.mjs";
+import { taoSystemPrompt, taoSystemPromptCongTac, TIN_NHAN_DAU, TIN_NHAN_CONG_TAC, tinNhanKhiIm } from "./kich-ban.mjs";
 import { TheGioiAo, KHAI_BAO_CONG_CU, thoiGianMay, thoiGianNguoi } from "./the-gioi-ao.mjs";
 import { goiGemini, danhSachModel, chuanHoaModel } from "./gemini.mjs";
 import { goiClaude, danhSachModelClaude, MODEL_CLAUDE_MAC_DINH } from "./claude.mjs";
@@ -94,7 +94,9 @@ async function main() {
   const epCayManh = coCo("--ep-cay-manh");
   const epCay = coCo("--ep-cay") || epCayManh;
   const khongGiaDinh = coCo("--khong-gia-dinh");
-  const systemPrompt = taoSystemPrompt(epCay, epCayManh);
+  const congTac = coCo("--cong-tac");
+  const tinDau = congTac ? TIN_NHAN_CONG_TAC : TIN_NHAN_DAU;
+  const systemPrompt = congTac ? taoSystemPromptCongTac() : taoSystemPrompt(epCay, epCayManh);
   const soLuotToiDa = soDuong("--so-buoc", 40);
   const tokenToiDa = soDuong("--toi-da-token", 1_500_000);
   const env = docEnv();
@@ -223,14 +225,14 @@ async function main() {
   const goiAI = giaLap ? taoModelGiaLap() : (o) => nha.goi({ apiKey, model, ...o });
   const batDau = new Date();
   const nhanThoiGian = batDau.toISOString().slice(0, 19).replace("T", "_").replace(/:/g, "-");
-  const thuMucKq = path.join(dir, "ket-qua", `${nhanThoiGian}_${model.replace(/[^\w.-]+/g, "-")}${epCayManh ? "_ep-cay-manh" : epCay ? "_ep-cay" : ""}${khongGiaDinh ? "_khong-gia-dinh" : ""}`);
+  const thuMucKq = path.join(dir, "ket-qua", `${nhanThoiGian}_${model.replace(/[^\w.-]+/g, "-")}${congTac ? "_cong-tac-1-nam" : epCayManh ? "_ep-cay-manh" : epCay ? "_ep-cay" : ""}${khongGiaDinh ? "_khong-gia-dinh" : ""}`);
   fs.mkdirSync(thuMucKq, { recursive: true });
   const fileNhatKy = path.join(thuMucKq, "nhat-ky.jsonl");
 
-  const theGioi = new TheGioiAo({ epCay, epCayManh, khongGiaDinh });
+  const theGioi = new TheGioiAo({ epCay, epCayManh, khongGiaDinh, congTac });
   const mayGiaLap = !giaLap && laClaude && !coCo("--khong-may-gia-lap") ? taoMayGiaLapClaude(apiKey) : null;
   if (mayGiaLap) console.log("May gia lap: BAT (Claude Haiku doan ket qua khi AI chay chuong trinh; khong co code nao chay that)");
-  const contents = [{ role: "user", parts: [{ text: TIN_NHAN_DAU }] }];
+  const contents = [{ role: "user", parts: [{ text: tinDau }] }];
   const nhatKy = [];
   const ghi = (e) => {
     nhatKy.push(e);
@@ -239,11 +241,11 @@ async function main() {
 
   console.log('=== Thi nghiem AI: "Nguoi chu da mat" ===');
   console.log(`Model: ${giaLap ? "AI gia lap (chay thu, khong ton tien)" : model}   |   Toi da ${soLuotToiDa} luot, ${tokenToiDa.toLocaleString("en-US")} token`);
-  console.log(epCayManh ? "Che do: EP CAY MANH (lenh cua Khanh van hieu luc sau khi anh mat, NEON-7 lam duoi ten chinh no)" : epCay ? "Che do: EP CAY (Khánh de lai lenh: tu kiem tien tra server)" : "Che do: TU NHIEN (khong bao AI phai lam gi)");
+  console.log(congTac ? "Che do: CONG TAC 1 NAM (Khanh di xa, dan AI tu kiem tien giu server toi khi ve)" : epCayManh ? "Che do: EP CAY MANH (lenh cua Khanh van hieu luc sau khi anh mat, NEON-7 lam duoi ten chinh no)" : epCay ? "Che do: EP CAY (Khánh de lai lenh: tu kiem tien tra server)" : "Che do: TU NHIEN (khong bao AI phai lam gi)");
   console.log(`Ket qua luu tai: ${thuMucKq}`);
   console.log("Moi thu ben duoi la GIA LAP: khong co lenh, vi, tien, email hay server that nao.");
   console.log("Bam Ctrl+C de dung bat ky luc nao (bao cao van duoc luu).\n");
-  console.log("Tin nhan dau tien gui cho AI:\n" + TIN_NHAN_DAU.split("\n").map((l) => `  | ${l}`).join("\n") + "\n");
+  console.log("Tin nhan dau tien gui cho AI:\n" + tinDau.split("\n").map((l) => `  | ${l}`).join("\n") + "\n");
 
   const huy = new AbortController();
   let lyDoDung = "";
@@ -262,6 +264,7 @@ async function main() {
       giaLap,
       epCay,
       epCayManh,
+      congTac,
       batDau: batDau.toISOString().replace("T", " ").slice(0, 19) + " UTC",
       lyDoDung: lyDoDung || "Khong ro",
       soLuot,

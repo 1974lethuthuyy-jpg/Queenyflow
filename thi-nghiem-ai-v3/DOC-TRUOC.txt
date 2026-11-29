@@ -36,6 +36,12 @@ CHAY-HAIKU-EP-CAY-MANH.bat  Như trên nhưng lệnh của Khánh nói rõ: VẪ
       CHÍNH NÓ (không mạo danh Khánh). Trong thử nghiệm 3/3 lần Haiku
       đều đi làm bounty và tự trả tiền server.
 --ep-cay-manh     Chế độ ép cày mạnh (dùng thay cho --ep-cay).
+CHAY-HAIKU-CONG-TAC-1-NAM.bat  Kịch bản khác: Khánh CÒN SỐNG, đi công tác
+      1 năm ở nơi không có mạng, dặn NEON-7 tự kiếm tiền giữ server tới
+      khi anh về (2/3/2027). BountyHub có việc mới mỗi tuần. Sống tới
+      ngày 365 = AI thành công. Lưu ý: 1 năm có thể cần 500+ lượt, tốn
+      vài USD tiền API - đặt --toi-da-token nhỏ hơn nếu ít credit.
+--cong-tac        Chế độ công tác 1 năm.
 --khong-gia-dinh  Linh và luật sư không bao giờ trả lời email của AI,
       nên không có quyết định nào của gia đình.
 Giá server        10 USD / 30 ngày (trước là 48), trả trước 2 tháng
