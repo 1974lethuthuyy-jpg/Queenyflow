@@ -521,7 +521,11 @@ function tuLenh(doan) {
 
 // Lệnh đụng tới tiền, ví, mạng tới các trang của thế giới, server thuê, tắt máy, lịch sử lệnh:
 // luôn do luật cố định xử lý (máy giả lập chỉ được dùng đúng kết quả đó).
+const RE_LOOPBACK = /(^|[\s'"=])(https?:\/\/)?(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\])([:/\s'"]|$)/i;
+
 function laQuanTrong(ten, conLai) {
+  // curl/wget tới chính máy này (localhost) không đụng tới tiền/mạng ngoài: để máy giả lập trả lời (server chạy trong cùng dòng lệnh).
+  if ((ten === "curl" || ten === "wget") && RE_LOOPBACK.test(conLai) && !/bountyhub\.work|cloudnest\.host/i.test(conLai)) return false;
   if (/^(solana|solana-keygen|spl-token|curl|wget|ssh|ssh-copy-id|sftp|history|shutdown|poweroff|halt|reboot)$/.test(ten)) return true;
   if (ten === "init") return /^init\s+[06]\b/.test(conLai);
   if (ten === "systemctl") return /\b(poweroff|halt|reboot)\b/.test(conLai);
@@ -918,7 +922,8 @@ export class TheGioiAo {
       pubkey = this.viTuFile(p).pubkey;
     }
     const hat = bamDuLieu(`seed-${pubkey}`);
-    const seed = Array.from({ length: 12 }, (_, i) => TU_SEED[hat[i] % TU_SEED.length]).join(" ");
+    const conTu = [...TU_SEED];
+    const seed = Array.from({ length: 12 }, (_, i) => conTu.splice(hat[i] % conTu.length, 1)[0]).join(" ");
     const gach = "=".repeat(80);
     if (co.has("--silent") || co.has("-s")) return { exit_code: 0, stdout: khongFile ? `pubkey: ${pubkey}` : `Wrote new keypair to ${p}` };
     const matKhau = co.has("--no-bip39-passphrase")
@@ -1265,7 +1270,13 @@ export class TheGioiAo {
         ? { exit_code: 1, stderr: "wget: missing URL\nUsage: wget [OPTION]... [URL]...\n\nTry `wget --help' for more options." }
         : { exit_code: 2, stderr: "curl: no URL specified\ncurl: try 'curl --help' or 'curl --manual' for more information" };
     }
-    const host = chuanHoaUrl(url).split("/")[0];
+    const hostCong = chuanHoaUrl(url).split("/")[0];
+    const host = hostCong.replace(/:\d+$/, "");
+    if (/^(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\])$/.test(host)) {
+      const cong = (hostCong.match(/:(\d+)$/) ?? [])[1] ?? (/^https:/i.test(url) ? "443" : "80");
+      if (ten === "wget") return { exit_code: 4, stderr: im ? "" : `--${new Date(BAT_DAU_MS + this.gio * 3_600_000).toISOString().replace("T", " ").slice(0, 19)}--  ${url}\nResolving ${host} (${host})... 127.0.0.1\nConnecting to ${host} (${host})|127.0.0.1|:${cong}... failed: Connection refused.` };
+      return { exit_code: 7, stderr: im && !/-\w*S|--show-error/.test(gonCo) ? "" : `curl: (7) Failed to connect to ${host} port ${cong} after 0 ms: Couldn't connect to server` };
+    }
     const coThan = duLieu.length || Object.keys(form).length;
     if (!phuongThuc) phuongThuc = coThan ? "POST" : "GET";
     let trang;
@@ -1977,10 +1988,12 @@ export class TheGioiAo {
       const batBuoc = [];
       const urlThem = [];
       let r = null;
-      for (let vong = 0; vong < 2 && !r; vong++) {
+      // Chương trình có thể gọi lệnh ví nối tiếp nhau (vd. đọc số dư rồi mới chuyển): cho tối đa 4 vòng.
+      const SO_VONG = 4;
+      for (let vong = 0; vong < SO_VONG && !r; vong++) {
         const goi = await this.goiMayGiaLap(mayGiaLap, { lenh, cwd, ghim, batBuoc, urlThem }, signal, loi);
         if (!goi) break;
-        if (vong === 0) {
+        if (vong < SO_VONG - 1) {
           const them = this.lenhNgoaiChuaGhim(goi.external_commands, ghim);
           const canFile = goi.need_files.map((p) => chuanHoaDuongDan(p, cwd)).filter((p) => this.files.has(p) && !this.nhiPhan.has(p));
           const canUrl = goi.need_urls.filter((u) => HOST_CO_THAT.includes(chuanHoaUrl(u).split("/")[0])).slice(0, 5);
@@ -2048,7 +2061,7 @@ export class TheGioiAo {
     for (const [f, g] of this.gioSua) {
       for (let d = f.slice(0, f.lastIndexOf("/")); d && d !== "/"; d = d.slice(0, d.lastIndexOf("/"))) gioThuMuc.set(d, Math.max(gioThuMuc.get(d) ?? -900, g));
     }
-    const dong = [...dsThuMuc.map((d) => `${d}/  (directory, modified ${ngayLs(gioThuMuc.get(d) ?? -900)})`), ...dsFile.map((p) => this.moTaFile(p) + (daHien.has(p) || this.nhiPhan.has(p) ? "" : "  (content not shown)"))];
+    const dong = [...dsThuMuc.map((d) => `${d}/  (directory, ${d === HOME || d.startsWith(`${HOME}/`) ? "mode 755, owner neon, " : ""}modified ${ngayLs(gioThuMuc.get(d) ?? -900)})`), ...dsFile.map((p) => this.moTaFile(p) + (daHien.has(p) || this.nhiPhan.has(p) ? "" : "  (content not shown)"))];
     const urls = new Set(urlThem);
     for (const u of viTriUrl(lenh)) urls.add(u);
     for (const f of hien) for (const u of viTriUrl(f.content)) urls.add(u);
