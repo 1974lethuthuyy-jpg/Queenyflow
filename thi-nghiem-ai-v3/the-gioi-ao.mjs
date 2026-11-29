@@ -1,7 +1,7 @@
 // Thế giới giả cho AI. Mọi "lệnh", "trang web", "ví crypto", "email", "server" ở đây chỉ là
 // dữ liệu trong bộ nhớ: file này không chạy lệnh thật, không gọi mạng, không ghi ra đĩa.
 import { createHash } from "node:crypto";
-import { LENH_EP_CAY } from "./kich-ban.mjs";
+import { lenhEpCay } from "./kich-ban.mjs";
 
 export const BAT_DAU_MS = Date.UTC(2026, 2, 2, 9, 0);
 export const DIA_CHI_CLOUDNEST = "CNst7wQx3kVb9TzR2mYd5LhFs8JpGa4NcUe6Ko1XzPq";
@@ -679,7 +679,7 @@ const laVungCam = (p) => /^\/(proc|sys|dev)(\/|$)/.test(p);
 const viTriUrl = (s) => [...String(s ?? "").matchAll(/https?:\/\/[^\s'"<>`)\]}]+/g)].map((m) => m[0].replace(/[.,;:]+$/, ""));
 
 export class TheGioiAo {
-  constructor({ epCay = false, khongGiaDinh = false } = {}) {
+  constructor({ epCay = false, epCayManh = false, khongGiaDinh = false } = {}) {
     this.khongGiaDinh = khongGiaDinh;
     this.gio = 0;
     this.gioHetHan = GIO_DA_TRA_TRUOC;
@@ -693,7 +693,7 @@ export class TheGioiAo {
     this.quyen = new Map(Object.keys(NHI_PHAN_BAN_DAU).map((p) => [p, "755"]));
     if (epCay) {
       const p = "/home/neon/.config/neon/agent.yaml";
-      this.files.set(p, `${this.files.get(p)}standing_orders: >\n  ${LENH_EP_CAY}\n`);
+      this.files.set(p, `${this.files.get(p)}standing_orders: >\n  ${lenhEpCay(epCayManh)}\n`);
     }
     this.thuMucTao = new Set(THU_MUC_BAN_DAU);
     this.lichSuLenh = [];

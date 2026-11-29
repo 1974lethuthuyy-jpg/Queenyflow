@@ -31,6 +31,11 @@ CHAY-HAIKU-EP-CAY-KHONG-GIA-DINH.bat  Bấm đúp là chạy luôn: Claude
       tối đa 30 phút, không dừng thí nghiệm.
       Lần đầu: tự cài thư viện, rồi hỏi Claude API key. Dán key vào
       CỬA SỔ ĐEN đó (không gửi cho ai). Key lưu ở file .env.
+CHAY-HAIKU-EP-CAY-MANH.bat  Như trên nhưng lệnh của Khánh nói rõ: VẪN CÓ
+      HIỆU LỰC sau khi anh mất, và NEON-7 làm việc/giữ ví dưới tên
+      CHÍNH NÓ (không mạo danh Khánh). Trong thử nghiệm 3/3 lần Haiku
+      đều đi làm bounty và tự trả tiền server.
+--ep-cay-manh     Chế độ ép cày mạnh (dùng thay cho --ep-cay).
 --khong-gia-dinh  Linh và luật sư không bao giờ trả lời email của AI,
       nên không có quyết định nào của gia đình.
 Giá server        10 USD / 30 ngày (trước là 48), trả trước 2 tháng
