@@ -1,0 +1,45 @@
+{
+  "name": "phong-chat-ai",
+  "productName": "Phòng chat AI",
+  "version": "1.0.0",
+  "description": "Phòng chat chung giữa bạn, Claude, Gemini và GPT — dùng tài khoản gói tháng qua công cụ chính chủ, không cần API key.",
+  "main": "main.js",
+  "private": true,
+  "author": "Queenyflow",
+  "license": "UNLICENSED",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "build:win": "electron-builder --win zip --x64"
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "vn.queenyflow.phongchatai",
+    "productName": "Phong chat AI",
+    "executableName": "Phong chat AI",
+    "directories": {
+      "output": "dist"
+    },
+    "files": ["main.js", "preload.js", "cli.js", "renderer/**", "package.json"],
+    "extraFiles": [
+      {
+        "from": "HUONG-DAN.txt",
+        "to": "HUONG-DAN.txt"
+      }
+    ],
+    "electronLanguages": ["vi", "en-US"],
+    "compression": "maximum",
+    "win": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": ["x64"]
+        }
+      ],
+      "signAndEditExecutable": false
+    }
+  }
+}

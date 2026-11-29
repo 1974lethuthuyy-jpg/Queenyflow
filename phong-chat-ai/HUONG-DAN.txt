@@ -1,0 +1,65 @@
+PHÒNG CHAT AI — HƯỚNG DẪN
+==========================
+
+Một phòng chat chung giữa bạn và 3 AI: Claude, Gemini, GPT.
+App dùng công cụ chính chủ của từng hãng (Claude Code, Gemini CLI, Codex CLI),
+đăng nhập bằng TÀI KHOẢN GÓI THÁNG của bạn. Không cần API key.
+Các AI chỉ trò chuyện: không đọc file, không chạy lệnh, không đụng vào máy bạn.
+
+
+1. MỞ APP
+---------
+- Chuột phải file zip -> "Extract All / Giải nén tất cả".
+- Mở thư mục vừa giải nén -> nhấp đúp "Phong chat AI.exe".
+- Nếu Windows hiện "Windows protected your PC": bấm "More info" -> "Run anyway"
+  (app chưa mua chữ ký số nên Windows cảnh báo, không phải virus).
+- Muốn có biểu tượng ngoài màn hình: chuột phải "Phong chat AI.exe" -> Send to -> Desktop.
+
+
+2. KẾT NỐI TỪNG AI (bấm "Kết nối AI" ở góc dưới bên trái)
+---------------------------------------------------------
+Mỗi AI có 3 nút: Cài đặt -> Đăng nhập -> Thử kết nối. Bật công tắc để cho AI vào phòng.
+Sau khi CÀI xong một công cụ, hãy TẮT HẲN app rồi mở lại để app nhìn thấy công cụ mới.
+
+CLAUDE (cần gói Claude Pro / Max)
+  - Cài đặt: mở PowerShell và tự cài Claude Code.
+  - Đăng nhập: chạy "claude auth login", trình duyệt mở ra -> đăng nhập tài khoản Claude.
+  - Nếu máy có biến môi trường ANTHROPIC_API_KEY, app tự bỏ qua nó để dùng gói tháng.
+
+GEMINI (cần Node.js — bạn đã có)
+  - Cài đặt: chạy "npm install -g @google/gemini-cli".
+  - Đăng nhập: cửa sổ "gemini" mở ra -> chọn "Login with Google" -> đăng nhập -> gõ /quit.
+  - LƯU Ý: Google thông báo từ 18/06/2026 gói Google AI Pro cá nhân chuyển sang
+    "Antigravity CLI". Nếu Gemini CLI báo không dùng được gói của bạn, hãy cài Antigravity CLI
+    rồi vào "Nâng cao" của Gemini, sửa ô "Lệnh" và "Tham số" theo lệnh mới.
+
+GPT (cần ChatGPT Plus / Pro, công cụ Codex CLI)
+  - Cài đặt: chạy "npm install -g @openai/codex".
+  - Đăng nhập: cửa sổ "codex" mở ra -> chọn "Sign in with ChatGPT".
+  - LƯU Ý: OpenAI khuyên chạy Codex trên Windows qua WSL2; bản chạy thẳng trên Windows
+    có thể chưa ổn định. Nếu "Thử kết nối" báo lỗi mà bạn đã cài Codex trong WSL,
+    vào "Nâng cao" của GPT và sửa ô "Lệnh" thành:  wsl codex
+
+Nút "Thử kết nối" hỏi AI một câu chào ngắn. Thấy ✅ là xong.
+
+
+3. CÁCH CHAT
+------------
+- @claude, @gemini, @gpt : gọi riêng một AI.      @all : hỏi cả phòng.
+- Không gõ @ : AI mặc định trả lời (đổi trong Kết nối AI -> "Khi không gõ @, ai trả lời").
+- Gõ @ là hiện gợi ý; dùng mũi tên lên/xuống + Enter để chọn.
+- Các AI có thể gọi nhau bằng @. Để tránh chúng nói chuyện mãi, mỗi lần bạn gửi chỉ cho
+  tối đa 4 lượt tự gọi (đổi trong Kết nối AI).
+- Nút "Dừng" cắt ngang AI đang trả lời.
+- Bấm chip tên AI ở góc trên để cho AI đó "nghỉ" trong phòng hiện tại.
+- Enter để gửi, Shift + Enter để xuống dòng. Bấm tên phòng ở trên cùng để đổi tên.
+
+
+4. GHI CHÚ
+----------
+- Lượt dùng tính vào hạn mức gói tháng của từng hãng (như khi chat trên web).
+  Mỗi tin gửi cho AI kèm phần lịch sử gần đây của phòng, nên phòng càng dài càng tốn lượt;
+  mở phòng mới khi đổi chủ đề.
+- Lịch sử chat lưu trên máy bạn: %APPDATA%\Phòng chat AI\du-lieu.json
+- Nếu lỗi "chưa cài": kiểm tra lại bước Cài đặt rồi tắt/mở lại app.
+  Nếu lỗi "chưa đăng nhập": bấm Đăng nhập. Nếu "hết lượt": chờ hạn mức gói reset.

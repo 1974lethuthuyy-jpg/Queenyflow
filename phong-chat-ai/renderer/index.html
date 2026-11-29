@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'" />
+    <title>Phòng chat AI</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="khung">
+      <aside class="thanh-ben">
+        <div class="vung-keo logo">
+          <div class="logo-dau" aria-hidden="true"><span></span><span></span><span></span></div>
+          <div>
+            <div class="logo-ten">Phòng chat AI</div>
+            <div class="logo-phu">Claude · Gemini · GPT</div>
+          </div>
+        </div>
+        <button id="nut-phong-moi" class="nut-chinh" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          Phòng chat mới
+        </button>
+        <div class="tieu-de-nhom">Gần đây</div>
+        <nav id="ds-phong" class="ds-phong"></nav>
+        <button id="nut-ket-noi" class="nut-ket-noi" type="button">
+          <span class="cham-trang-thai" id="cham-tong"></span>
+          <span>Kết nối AI</span>
+          <span class="mui-ten">›</span>
+        </button>
+      </aside>
+
+      <main class="chinh">
+        <header class="dau vung-keo">
+          <div class="dau-trai">
+            <input id="ten-phong" class="ten-phong" spellcheck="false" aria-label="Tên phòng chat" />
+          </div>
+          <div id="thanh-vien" class="thanh-vien"></div>
+        </header>
+
+        <section id="luong-tin" class="luong-tin" aria-live="polite"></section>
+
+        <footer class="vung-soan">
+          <div class="soan">
+            <div id="goi-y" class="goi-y" hidden></div>
+            <div class="nhanh">
+              <span class="nhanh-nhan">Gửi tới</span>
+              <div id="chip-gui" class="chip-gui"></div>
+            </div>
+            <textarea id="o-nhap" rows="1" placeholder="Nhắn cho cả phòng… gõ @ để gọi một AI"></textarea>
+            <div class="hang-nut">
+              <span class="meo">Enter để gửi · Shift + Enter xuống dòng</span>
+              <button id="nut-dung" class="nut-dung" type="button" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" /></svg>
+                Dừng
+              </button>
+              <button id="nut-gui" class="nut-gui" type="button" aria-label="Gửi">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" /></svg>
+              </button>
+            </div>
+          </div>
+        </footer>
+      </main>
+    </div>
+
+    <div id="hop-ket-noi" class="lop-phu" hidden>
+      <div class="hop" role="dialog" aria-modal="true" aria-labelledby="tieu-de-ket-noi">
+        <div class="hop-dau">
+          <h2 id="tieu-de-ket-noi">Kết nối AI</h2>
+          <button class="nut-dong" type="button" data-dong>×</button>
+        </div>
+        <p class="hop-mo-ta">
+          App dùng công cụ chính chủ của từng hãng, đăng nhập bằng <b>tài khoản gói tháng</b> của bạn — không cần API key.
+          Các AI chỉ trò chuyện, không đụng vào file hay chương trình trên máy.
+        </p>
+        <div id="ds-ai" class="ds-ai"></div>
+        <div class="cai-dat-chung">
+          <label>Tên của bạn <input id="cd-ten" maxlength="30" /></label>
+          <label>Khi không gõ @, ai trả lời <select id="cd-mac-dinh"></select></label>
+          <label>Số lượt AI tự gọi nhau tối đa mỗi lần bạn gửi <input id="cd-luot" type="number" min="0" max="12" /></label>
+        </div>
+      </div>
+    </div>
+
+    <template id="mau-ai">
+      <div class="the-ai">
+        <div class="the-ai-dau">
+          <div class="avatar"></div>
+          <div class="the-ai-ten">
+            <div class="ten"></div>
+            <div class="trang-thai">Đang kiểm tra…</div>
+          </div>
+          <label class="cong-tac"><input type="checkbox" class="bat" /><span></span></label>
+        </div>
+        <div class="the-ai-nut">
+          <button type="button" class="nut-phu cai">Cài đặt</button>
+          <button type="button" class="nut-phu dang-nhap">Đăng nhập</button>
+          <button type="button" class="nut-phu thu">Thử kết nối</button>
+        </div>
+        <div class="ket-qua-thu" hidden></div>
+        <details class="nang-cao">
+          <summary>Nâng cao</summary>
+          <label>Model <input class="model" placeholder="để trống = mặc định" /></label>
+          <label>Lệnh <input class="lenh" /></label>
+          <label>Tham số (JSON) <textarea class="tham-so" rows="3"></textarea></label>
+          <button type="button" class="nut-phu khoi-phuc">Khôi phục mặc định</button>
+        </details>
+      </div>
+    </template>
+
+    <script src="markdown.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
