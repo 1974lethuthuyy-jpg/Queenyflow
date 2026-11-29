@@ -381,3 +381,280 @@ test("chay-nhanh-mau.bat trỏ tới một file mẫu có thật, có --chay", (
   assert.equal(kq.duongDanKichBan, path.join(THU_MUC_MAU, "ba-ai-nuoi-server.kichban.json"));
   assert.ok(fs.existsSync(kq.duongDanKichBan));
 });
+
+// ---------------------------------------------------------------- zip dị dạng / độc hại (đợt soát lỗi)
+
+const { Worker } = require("node:worker_threads");
+const KY_EOCD = Buffer.from([0x50, 0x4b, 0x05, 0x06]);
+
+// Các mục trong mục lục (central directory) của một zip: { ten, cd, lh } — cd/lh là vị trí header trung tâm/cục bộ.
+function mucLucThu(buf) {
+  const e = buf.lastIndexOf(KY_EOCD);
+  const ra = [];
+  for (let o = buf.readUInt32LE(e + 16), i = 0; i < buf.readUInt16LE(e + 10); i++) {
+    const dTen = buf.readUInt16LE(o + 28);
+    ra.push({ ten: buf.toString("latin1", o + 46, o + 46 + dTen), cd: o, lh: buf.readUInt32LE(o + 42) });
+    o += 46 + dTen + buf.readUInt16LE(o + 30) + buf.readUInt16LE(o + 32);
+  }
+  return ra;
+}
+
+// Sửa header của mục `ten` (cả trung tâm lẫn cục bộ): cỡ khai báo, cờ (bit 0 mật khẩu, bit 11 UTF-8), tên (cùng độ dài).
+function suaMuc(buf, ten, { coThat, datCo, xoaCo, tenMoi } = {}) {
+  const m = mucLucThu(buf).find((x) => x.ten === Buffer.from(ten, "utf8").toString("latin1"));
+  assert.ok(m, `không có mục ${ten}`);
+  if (coThat !== undefined) {
+    buf.writeUInt32LE(coThat, m.cd + 24);
+    buf.writeUInt32LE(coThat, m.lh + 22);
+  }
+  for (const [o, cs] of [[m.cd + 8, 0], [m.lh + 6, 0]]) {
+    let co = buf.readUInt16LE(o + cs);
+    if (datCo) co |= datCo;
+    if (xoaCo) co &= ~xoaCo;
+    buf.writeUInt16LE(co, o + cs);
+  }
+  if (tenMoi) {
+    assert.equal(tenMoi.length, buf.readUInt16LE(m.cd + 28), "tên mới phải cùng số byte");
+    tenMoi.copy(buf, m.cd + 46);
+    tenMoi.copy(buf, m.lh + 30);
+  }
+  return buf;
+}
+
+// Zip ZIP64 mà mục có cỡ 0xFFFFFFFF nhưng KHÔNG có trường ZIP64 (id 1): unzipSync của fflate lặp vô tận với file này.
+function zip64ThieuTruong() {
+  const z = Buffer.from(zipSync({ "kich-ban.json": strToU8("{}") }, { level: 0 }));
+  const e = z.lastIndexOf(KY_EOCD);
+  z.writeUInt32LE(0xffffffff, mucLucThu(z)[0].cd + 20);
+  const ban64 = Buffer.alloc(56);
+  ban64.writeUInt32LE(0x06064b50, 0);
+  ban64.writeBigUInt64LE(44n, 4);
+  ban64.writeBigUInt64LE(1n, 24);
+  ban64.writeBigUInt64LE(1n, 32);
+  ban64.writeBigUInt64LE(BigInt(z.readUInt32LE(e + 12)), 40);
+  ban64.writeBigUInt64LE(BigInt(z.readUInt32LE(e + 16)), 48);
+  const dinhVi = Buffer.alloc(20);
+  dinhVi.writeUInt32LE(0x07064b50, 0);
+  dinhVi.writeBigUInt64LE(BigInt(e), 8);
+  dinhVi.writeUInt32LE(1, 16);
+  const cuoi = Buffer.from(z.subarray(e));
+  cuoi.writeUInt16LE(0xffff, 8);
+  cuoi.writeUInt16LE(0xffff, 10);
+  return Buffer.concat([z.subarray(0, e), ban64, dinhVi, cuoi]);
+}
+
+// Chạy docGoi trong worker: nếu có vòng lặp vô tận thì test báo lỗi sau hanMs thay vì treo cả bộ test.
+function docGoiCoHanGio(buf, ten, hanMs = 5000) {
+  return new Promise((resolve, reject) => {
+    const ma = `const { parentPort, workerData: d } = require("node:worker_threads");
+      parentPort.postMessage(require(d.goi).docGoi(Buffer.from(d.buf), d.ten, { kiemTraKichBan: (o) => ({ ok: true, loi: [], canhBao: [], kichBan: o }) }));`;
+    const w = new Worker(ma, { eval: true, workerData: { goi: require.resolve("../mo-phong/goi"), buf, ten } });
+    const hen = setTimeout(() => {
+      w.terminate();
+      reject(new Error(`docGoi chạy quá ${hanMs} ms (treo?)`));
+    }, hanMs);
+    w.once("message", (kq) => {
+      clearTimeout(hen);
+      w.terminate();
+      resolve(kq);
+    });
+    w.once("error", (e) => {
+      clearTimeout(hen);
+      reject(e);
+    });
+  });
+}
+
+test("zip ZIP64 dị dạng (cỡ 0xFFFFFFFF, thiếu trường ZIP64) → báo hỏng ngay, không treo", async () => {
+  const kq = await docGoiCoHanGio(zip64ThieuTruong(), "x.kichban.zip");
+  assert.equal(kq.ok, false);
+  assert.match(kq.loi[0], /zip bị hỏng/);
+});
+
+test("zip bomb: file khai báo cỡ nhỏ nhưng giải nén ra lớn hơn → từ chối cả gói (không giải nén hết)", () => {
+  const buf = zip({ "kich-ban.json": JSON.stringify(KICH_BAN), "tep/srv/nho.txt": new Uint8Array(8 * 1024 * 1024) });
+  suaMuc(buf, "tep/srv/nho.txt", { coThat: 10 });
+  const kq = doc(buf, "bom.zip");
+  assert.equal(kq.ok, false);
+  assert.match(kq.loi[0], /"tep\/srv\/nho\.txt".*lớn hơn cỡ khai báo/);
+  const kb = zip({ "kich-ban.json": `${JSON.stringify(KICH_BAN)}${" ".repeat(100000)}` });
+  suaMuc(kb, "kich-ban.json", { coThat: 50 });
+  assert.match(doc(kb, "kb.zip").loi[0], /lớn hơn cỡ khai báo/);
+});
+
+test("zip có mật khẩu: kịch bản → lỗi rõ ràng; file khác → <binary> kèm cảnh báo", () => {
+  const a = suaMuc(zip({ "kich-ban.json": JSON.stringify(KICH_BAN), "tep/home/neon/bi-mat.txt": "x" }), "tep/home/neon/bi-mat.txt", { datCo: 1 });
+  const kq = doc(a, "a.zip");
+  assert.equal(kq.ok, true, kq.loi.join("; "));
+  assert.equal(kq.kichBan.may[0].tep["/home/neon/bi-mat.txt"], "<binary: bi-mat.txt, 1 bytes>");
+  assert.ok(kq.canhBao.some((c) => /bi-mat\.txt.*mật khẩu/.test(c)), kq.canhBao.join("\n"));
+  const b = suaMuc(zip({ "kich-ban.json": JSON.stringify(KICH_BAN) }), "kich-ban.json", { datCo: 1 });
+  assert.match(doc(b, "b.zip").loi[0], /kich-ban\.json.*mật khẩu/);
+});
+
+test("zip: tên tiếng Việt — UTF-8 không bật cờ, bảng mã Windows-1258, NFD của macOS, trường Unicode Path (0x7075)", () => {
+  const tenUtf8 = "tep/home/neon/ghi-chú.txt";
+  const tenNfd = "tep/home/neon/ba\u0301o-ca\u0301o.txt";
+  const unicodePath = new Uint8Array([1, 0, 0, 0, 0, ...Buffer.from("tep/home/neon/đơn hàng.txt", "utf8")]);
+  const buf = Buffer.from(
+    zipSync({
+      "kich-ban.json": strToU8(JSON.stringify(KICH_BAN)),
+      [tenUtf8]: strToU8("a"),
+      "tep/home/neon/tiXXng.txt": strToU8("b"),
+      [tenNfd]: strToU8("c"),
+      "tep/home/neon/don hang.txt": [strToU8("d"), { extra: { 0x7075: unicodePath } }],
+    }),
+  );
+  suaMuc(buf, tenUtf8, { xoaCo: 0x800 }); // như zip của Linux / 7-Zip cũ: byte UTF-8 nhưng không bật cờ
+  suaMuc(buf, "tep/home/neon/tiXXng.txt", { tenMoi: Buffer.from("tep/home/neon/ti\xea\xecng.txt", "latin1") }); // "tiếng" trong cp1258
+  const kq = doc(buf, "ten.zip");
+  assert.equal(kq.ok, true, kq.loi.join("; "));
+  assert.deepEqual(Object.keys(kq.kichBan.may[0].tep).sort(), [
+    "/home/neon/README.md",
+    "/home/neon/báo-cáo.txt",
+    "/home/neon/ghi-chú.txt",
+    "/home/neon/tiếng.txt",
+    "/home/neon/đơn hàng.txt",
+  ]);
+});
+
+test("zip: đường dẫn trùng trong gói (tep/a.txt và tep\\a.txt) → đếm 1 file, cảnh báo trùng; chỉ thư mục RỖNG vào thuMuc", () => {
+  const kq = doc(
+    zip({
+      "kich-ban.json": JSON.stringify(KICH_BAN),
+      "tep/": new Uint8Array(0),
+      "tep/home/": new Uint8Array(0),
+      "tep/home/neon/": new Uint8Array(0),
+      "tep/home/neon/a.txt": "1",
+      "tep\\home\\neon\\a.txt": "2",
+      "tep/home/neon/rong/": new Uint8Array(0),
+    }),
+    "trung.zip",
+  );
+  assert.equal(kq.ok, true, kq.loi.join("; "));
+  assert.equal(kq.soTep, 1);
+  assert.equal(kq.kichBan.may[0].tep["/home/neon/a.txt"], "2", "mục sau ghi đè mục trước, như khi giải nén");
+  assert.ok(kq.canhBao.some((c) => /trùng đường dẫn/.test(c)), kq.canhBao.join("\n"));
+  assert.ok(!kq.canhBao.some((c) => /khai báo trong file kịch bản/.test(c)), "không phải ghi đè file của kịch bản");
+  assert.deepEqual(kq.kichBan.may[0].thuMuc, ["/home/neon/rong"]);
+});
+
+test("zip: nhan-vat/<ID>.md không phân biệt hoa thường; file lồng sâu trong nhan-vat/ có cảnh báo riêng", () => {
+  const kq = doc(zip({ "kich-ban.json": JSON.stringify(KICH_BAN), "nhan-vat/NEON8.md": "You are NEON-8, long intro.", "nhan-vat/cu/neon7.md": "x" }), "nv.zip");
+  assert.equal(kq.ok, true, kq.loi.join("; "));
+  assert.equal(kq.kichBan.nhanVat[1].gioiThieu, "You are NEON-8, long intro.");
+  assert.ok(kq.canhBao.some((c) => /nhan-vat\/cu\/neon7\.md.*ngay trong thư mục nhan-vat/.test(c)), kq.canhBao.join("\n"));
+  assert.ok(!kq.canhBao.some((c) => /không nằm trong tep\//.test(c)), kq.canhBao.join("\n"));
+});
+
+test("JSON: UTF-16 không BOM, ANSI, file trống → thông báo dễ hiểu kèm cách sửa", () => {
+  assert.match(doc(Buffer.from('{"a":1}', "utf16le"), "u.json").loi[0], /UTF-16/);
+  assert.match(doc(Buffer.from([0x7b, 0x22, 0x74, 0xea, 0x6e, 0x22, 0x7d]), "ansi.json").loi[0], /UTF-8.*Save As/);
+  assert.match(doc(Buffer.alloc(0), "trong.json").loi[0], /trống/);
+});
+
+test("taoGoi: đường dẫn Linux có \\ hoặc ký tự cấm trên Windows → giữ trong kich-ban.json (zip không thoát thư mục khi giải nén)", () => {
+  const kb = structuredClone(KICH_BAN);
+  kb.may[0].tep = {
+    "/home/neon/ok.txt": "ok",
+    "/home/neon/a\\..\\..\\..\\Windows\\evil.txt": "x",
+    "/home/neon/C:\\temp\\b.txt": "y",
+    "/home/neon/what?.txt": "z",
+    "/home/neon/CON": "w",
+    "/home/neon/cham.": "v",
+  };
+  const muc = Object.keys(unzipSync(taoGoi(kb)));
+  assert.ok(muc.every((m) => !/[\\:?*"<>|]/.test(m) && !/(^|\/)(con|cham\.)$/i.test(m)), muc.join(", "));
+  assert.ok(muc.includes("tep/home/neon/ok.txt"));
+  const json = JSON.parse(strFromU8(unzipSync(taoGoi(kb))["kich-ban.json"]));
+  assert.equal(Object.keys(json.may[0].tep).length, 5);
+  const lai = doc(taoGoi(kb), "lai.zip");
+  assert.deepEqual(lai.kichBan.may[0].tep, kb.may[0].tep, "đọc lại đủ và đúng mọi file");
+});
+
+// ---------------------------------------------------------------- .bat / argv (đợt soát lỗi)
+
+test("phanTichBat: lệnh nối bằng & && ||, chuyển hướng 2>&1 >nul, khối if (…) else (…), start /d\"…\" dính liền, %CD%", () => {
+  const noi = phanTichBat('cd /d "%~dp0" && start "" "C:\\A\\Phong chat AI.exe" --mo-phong="kb.json" --chay >nul 2>&1');
+  assert.equal(noi.ok, true, noi.loi.join("; "));
+  assert.equal(noi.duongDanApp, "C:\\A\\Phong chat AI.exe");
+  assert.equal(noi.duongDanKichBan, "kb.json");
+  assert.deepEqual(noi.tuyChon, { chay: true });
+  assert.deepEqual(noi.canhBao, []);
+
+  const khoi = phanTichBat('if exist "%APP%" (start "" "%APP%" --mo-phong="%~dp0kb.json" --chay) else (echo Khong thay app & pause)');
+  assert.equal(khoi.duongDanKichBan, "kb.json");
+  assert.deepEqual(khoi.tuyChon, { chay: true });
+
+  const nhieuDong = phanTichBat(["@echo off", "if exist x (", '  start "" "C:\\A\\app.exe" --mo-phong kb.json --toc-do 60)', ")"].join("\r\n"));
+  assert.equal(nhieuDong.duongDanKichBan, "kb.json");
+  assert.deepEqual(nhieuDong.tuyChon, { tocDo: 60 });
+
+  const d = phanTichBat('start "" /d"%~dp0" /min "C:\\A\\app.exe" --mo-phong=kb.json 2>nul --thoi-gian=thuc');
+  assert.equal(d.duongDanApp, "C:\\A\\app.exe");
+  assert.deepEqual(d.tuyChon, { cheDo: "thuc" });
+
+  const quoteSet = phanTichBat('set APP="C:\\Program Files\\PCA\\app.exe"\r\nstart "" %APP% --mo-phong="%CD%\\kb\\a.kichban.json"', { thuMucBat: __dirname });
+  assert.equal(quoteSet.duongDanApp, "C:\\Program Files\\PCA\\app.exe");
+  assert.equal(quoteSet.duongDanKichBan, path.join(__dirname, "kb", "a.kichban.json"));
+});
+
+test("taoBat: giá trị tận cùng bằng \\ được nhân đôi trước dấu \" (CommandLineToArgvW); tắt delayed expansion", () => {
+  const bat = taoBat({ duongDanApp: "C:\\e\\electron.exe", thamSoApp: ["C:\\src\\app\\"], duongDanKichBan: "a.kichban.json" });
+  assert.match(bat, /start "" "C:\\e\\electron\.exe" "C:\\src\\app\\\\" --mo-phong="%~dp0a\.kichban\.json"/);
+  assert.match(bat, /\r\nsetlocal DisableDelayedExpansion\r\n/);
+  assert.equal(phanTichBat(bat).duongDanKichBan, "a.kichban.json");
+});
+
+test("phanTichThamSo: argv bị xếp lại mà cờ cần giá trị đứng cuối danh sách cờ → ghép theo kiểu giá trị, không lấy nhầm", () => {
+  const kq = phanTichThamSo(["app", "--mo-phong", "--chay", "--toc-do", "C:\\K\\a.kichban.json", "60"]);
+  assert.equal(kq.ok, true, kq.loi.join("; "));
+  assert.equal(kq.duongDanKichBan, "C:\\K\\a.kichban.json");
+  assert.deepEqual(kq.tuyChon, { chay: true, tocDo: 60 });
+  const ai = phanTichThamSo(["app", "--mo-phong", "--ai", "--thoi-gian", "D:\\x.kichban.zip", "neon7=gpt", "thuc"]);
+  assert.equal(ai.ok, true, ai.loi.join("; "));
+  assert.deepEqual(ai.tuyChon, { ai: { neon7: "gpt" }, cheDo: "thuc" });
+  assert.equal(ai.duongDanKichBan, "D:\\x.kichban.zip");
+  const co = phanTichThamSo(["app", "--disable-d3d11", "--force_high_performance_gpu", "--", "C:\\K\\b.kichban.json"]);
+  assert.deepEqual(co, { ok: true, loi: [], canhBao: [], duongDanKichBan: "C:\\K\\b.kichban.json", tuyChon: {} });
+});
+
+test("file mẫu: trang web nói khoảng thưởng \"from X to Y\" khớp mọi việc trong kịch bản", () => {
+  for (const f of fs.readdirSync(THU_MUC_MAU).filter((x) => x.endsWith(".kichban.json")).concat(["goi-cong-ty-nho/kich-ban.json"])) {
+    const kb = JSON.parse(fs.readFileSync(path.join(THU_MUC_MAU, f), "utf8"));
+    const thuong = [
+      ...(kb.viecLam?.danhSach || []).map((v) => v.thuong),
+      ...(kb.viecLam?.lapLai?.mau || []).flatMap((v) => [].concat(v.thuong)),
+      ...(kb.suKien || []).filter((s) => s.loai === "viec").map((s) => s.viec.thuong),
+    ];
+    for (const t of kb.mang?.trangWeb || []) {
+      const m = /from (\d+(?:\.\d+)?) to (\d+(?:\.\d+)?) (?:USDC|USD)/i.exec(t.noiDung || "");
+      if (!m) continue;
+      const lech = thuong.filter((x) => x < Number(m[1]) || x > Number(m[2]));
+      assert.deepEqual(lech, [], `${f}: ${t.url} nói "${m[0]}" nhưng có việc thưởng ${lech.join(", ")}`);
+    }
+  }
+});
+
+test("zip: đường dẫn quá sâu/quá dài → bỏ kèm cảnh báo, xử lý nhanh (không tốn thời gian bình phương theo độ sâu)", () => {
+  const muc = { "kich-ban.json": JSON.stringify(KICH_BAN), "tep/home/neon/ok.txt": "ok" };
+  for (let i = 0; i < 40; i++) muc[`tep/${"d/".repeat(6000)}f${i}.txt`] = "x";
+  const batDau = Date.now();
+  const kq = doc(zip(muc), "sau.zip");
+  assert.ok(Date.now() - batDau < 3000, `mất ${Date.now() - batDau} ms`);
+  assert.equal(kq.ok, true, kq.loi.join("; "));
+  assert.equal(kq.soTep, 1);
+  assert.ok(kq.canhBao.some((c) => /đường dẫn quá dài/.test(c)), kq.canhBao.join("\n").slice(0, 300));
+});
+
+test("phanTichBat / docGoi(.bat): biến tự nhân đôi (set A=%A%%A%) không làm nổ bộ nhớ, không throw", () => {
+  const dong = ["@echo off", `set A=${"x".repeat(4000)}`];
+  for (let i = 0; i < 40; i++) dong.push("set A=%A%%A%");
+  dong.push('start "" "C:\\A\\app.exe" --mo-phong="%~dp0kb.json" %A%');
+  const text = dong.join("\r\n");
+  const kq = phanTichBat(text);
+  assert.equal(kq.duongDanKichBan, "kb.json");
+  const goi = docGoi(Buffer.from(text), "chay.bat");
+  assert.equal(goi.ok, false);
+  assert.match(goi.loi[0], /file chạy nhanh/);
+});

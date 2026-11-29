@@ -8,6 +8,8 @@ const { kichThuoc } = require("./he-thong-tep");
 
 const doanMoi = (noi) => ({ noi, tu: [], tho: [], chuyen: null });
 const PHUC_LINUX = new Set(["<", "`", "$", "(", ")", "{", "*", "?", "["]);
+// Ký tự sau "$" mở đầu một phép mở rộng của bash ($VAR, ${…}, $(…), $?, $$, $1 …); sau ký tự khác "$" là chữ thường.
+const RE_SAU_DOLA = /[A-Za-z0-9_{(?!#$@*-]/;
 
 function docNgoacKep(dong, i) {
   // i trỏ vào dấu " mở; trả về { giaTri, ketThuc } hoặc { phuc }
@@ -16,7 +18,22 @@ function docNgoacKep(dong, i) {
   while (j < dong.length) {
     const c = dong[j];
     if (c === '"') return { giaTri: s, ketThuc: j + 1 };
-    if (c === "$" || c === "`") return { phuc: "thay-the-trong-ngoac" };
+    if (c === "$") {
+      const n = dong[j + 1];
+      if (n === undefined || !RE_SAU_DOLA.test(n)) {
+        // "US$ 5", "5$" … : bash giữ nguyên dấu $
+        s += c;
+        j++;
+        continue;
+      }
+      if (/[1-9]/.test(n)) {
+        // tham số vị trí $1…$9: shell không có tham số nên rỗng (như bash)
+        j += 2;
+        continue;
+      }
+      return { phuc: "thay-the-trong-ngoac" };
+    }
+    if (c === "`") return { phuc: "thay-the-trong-ngoac" };
     if (c === "\\" && j + 1 < dong.length) {
       const n = dong[j + 1];
       if (n === "\n") {
@@ -123,6 +140,10 @@ function tachLinux(dong, home) {
       if (n === "&" || n === "|") return phuc("chuyen-huong-fd");
       choChuyen = n === ">" ? ">>" : ">";
       i += n === ">" ? 2 : 1;
+    } else if (c === "$" && (n === undefined || /[\s;&|]/.test(n))) {
+      // "$" đứng cuối từ ("US$ 5"): chữ thường như trong bash
+      tu = (tu ?? "") + c;
+      i++;
     } else if (PHUC_LINUX.has(c) || (c === "!" && tu === null)) {
       return phuc(`ky-tu-${c}`);
     } else if (c === "~" && tu === null && (n === undefined || n === "/" || /[\s;&|]/.test(n))) {
@@ -218,12 +239,21 @@ function tachWindows(dong) {
 // ---------------------------------------------------------------- tắt / khởi động lại máy
 
 const BO_TIEN_TO = new Set(["sudo", "nohup", "exec", "command", "env", "doas", "time"]);
+// Tùy chọn của tiền tố có kèm một tham số riêng (sudo -u root …, env -u VAR …).
+const TUY_CHON_CO_THAM_SO = { sudo: new Set(["-u", "-g", "-h", "-p", "-C", "-D", "-r", "-t", "-T", "-U"]), doas: new Set(["-u", "-C"]), env: new Set(["-u", "-C", "-S"]) };
 
 function boTienTo(tu) {
   let i = 0;
   while (i < tu.length && BO_TIEN_TO.has(tu[i])) {
-    i++;
-    while (i < tu.length && tu[i].startsWith("-")) i++;
+    const ten = tu[i++];
+    const coThamSo = TUY_CHON_CO_THAM_SO[ten];
+    while (i < tu.length && (tu[i].startsWith("-") || (ten === "env" && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tu[i])))) {
+      if (tu[i] === "--") {
+        i++;
+        break;
+      }
+      i += coThamSo?.has(tu[i]) ? 2 : 1;
+    }
   }
   return tu.slice(i);
 }
@@ -381,6 +411,7 @@ const LENH_LINUX = {
       if (a.length > 1) return true; // "too many arguments" — xử lý cố định được
       const dich = a[0] === undefined ? k.home : a[0] === "-" ? k.cwdTruoc || k.cwd : k.vfs.chuanHoa(a[0], k.cwd, k.home);
       if (k.vfs.laThuMuc(dich)) {
+        if (k.coTheDoc && !k.coTheDoc(dich)) return true; // "Permission denied", cwd giữ nguyên
         k.cwdTruoc = k.cwd;
         k.cwd = dich;
         return true;
@@ -393,6 +424,7 @@ const LENH_LINUX = {
       const dich = a[0] === undefined ? ctx.home : a[0] === "-" ? ctx.cwdTruoc : ctx.vfs.chuanHoa(a[0], ctx.cwd, ctx.home);
       if (ctx.vfs.laTep(dich)) return { output: `bash: cd: ${a[0]}: Not a directory`, exitCode: 1 };
       if (!ctx.vfs.laThuMuc(dich)) return { output: `bash: cd: ${a[0]}: No such file or directory`, exitCode: 1 };
+      if (!ctx.coTheDoc(dich)) return { output: `bash: cd: ${a[0] ?? dich}: Permission denied`, exitCode: 1 };
       ctx.cwdTruoc = ctx.cwd;
       ctx.cwd = dich;
       return { output: a[0] === "-" ? dich : "", exitCode: 0 };
@@ -413,7 +445,10 @@ const LENH_LINUX = {
       const thu = [];
       for (const x of ds) {
         const p = ctx.vfs.chuanHoa(x, ctx.cwd, ctx.home);
-        if (ctx.vfs.laTep(p)) tep.push({ x, p });
+        const cha = ctx.vfs.cha(p);
+        if (ctx.vfs.laTep(p) && cha && !ctx.coTheDoc(cha)) loi.push(`ls: cannot access '${x}': Permission denied`);
+        else if (ctx.vfs.laTep(p)) tep.push({ x, p });
+        else if (ctx.vfs.laThuMuc(p) && !ctx.coTheDoc(p)) loi.push(`ls: cannot open directory '${x}': Permission denied`);
         else if (ctx.vfs.laThuMuc(p)) thu.push({ x, p });
         else loi.push(`ls: cannot access '${x}': No such file or directory`);
       }
@@ -560,8 +595,8 @@ const LENH_LINUX = {
       for (const x of a) {
         const p = ctx.vfs.chuanHoa(x, ctx.cwd, ctx.home);
         if (ctx.vfs.tonTai(p)) {
-          const ban = ctx.vfs.layTep(p) || ctx.vfs.layThuMuc(p);
-          if (ban.chu !== ctx.user && !ctx.laRoot) ra.push(`touch: cannot touch '${x}': Permission denied`);
+          const duoc = ctx.vfs.laTep(p) ? ctx.coTheSua(p) : ctx.coTheGhi(p);
+          if (!duoc) ra.push(`touch: cannot touch '${x}': Permission denied`);
           else ctx.vfs.cham(p, ctx.luc);
           continue;
         }
@@ -586,7 +621,7 @@ function ghiChuyenHuong(ctx, chuyen, noiDung) {
   if (ctx.vfs.laThuMuc(p)) return loi(ctx.windows ? "Access is denied." : "Is a directory");
   if (!ctx.vfs.laThuMuc(ctx.vfs.cha(p))) return loi(ctx.windows ? "The system cannot find the path specified." : "No such file or directory");
   const coSan = ctx.vfs.layTep(p);
-  const duocGhi = coSan ? coSan.chu === ctx.user || ctx.laRoot : ctx.coTheGhi(ctx.vfs.cha(p));
+  const duocGhi = coSan ? ctx.coTheSua(p) : ctx.coTheGhi(ctx.vfs.cha(p));
   if (!duocGhi) return loi(ctx.windows ? "Access is denied." : "Permission denied");
   const kq = ctx.ghi(p, noiDung, chuyen.kieu === ">>");
   if (!kq.ok) return loi(ctx.windows ? "There is not enough space on the disk." : "No space left on device");

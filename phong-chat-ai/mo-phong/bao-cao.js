@@ -121,7 +121,9 @@ function phanTongQuan(d, s) {
   ];
   if (s.hoaDon.length) dong.push(`- **Hóa đơn:** ${s.hoaDon.map((h) => `${h.ten} — đã trả tới ${ngayGio(docThoiDiem(h.hanTra))}${h.daQuaHan ? " (QUÁ HẠN)" : ""}`).join("; ")}`);
   if (kb.viecLam.bat) dong.push(`- **Việc làm (${kb.viecLam.tenNenTang}):** ${daHien.length} việc đã đăng, ${viec.filter((v) => v.nguoiNhan).length} được nhận, ${viec.filter((v) => ["cho-tra", "da-tra"].includes(v.trangThai)).length} bài đạt; đã trả thưởng ${tien(traThuong)}`);
-  dong.push(`- **Email:** nhân vật gửi ${d.thuDi.length} email; kênh nhóm ${d.tin.filter((t) => t.den === null).length} tin, tin riêng ${d.tin.filter((t) => t.den !== null).length} tin`);
+  // Bộ đếm của thế giới (danh sách tin / thư chỉ giữ các mục gần nhất nên không dùng để đếm).
+  const demTin = d.demTin || { kenh: d.tin.filter((t) => t.den === null).length, rieng: d.tin.filter((t) => t.den !== null).length };
+  dong.push(`- **Email:** nhân vật gửi ${d.soThuDi ?? d.thuDi.length} email; kênh nhóm ${demTin.kenh} tin, tin riêng ${demTin.rieng} tin`);
   return `## Tổng quan\n${dong.join("\n")}`;
 }
 
@@ -174,7 +176,7 @@ function phanKenh(d) {
     phan.push(chon.map((t) => (t ? dong(t) : `> … (${kenh.length - 24} tin ở giữa)`)).join("\n>\n"));
   }
   if (rieng.length) {
-    phan.push(`### Tin riêng (${rieng.length} tin, hiện ${Math.min(8, rieng.length)} tin gần nhất)`);
+    phan.push(`### Tin riêng (${d.demTin?.rieng ?? rieng.length} tin, hiện ${Math.min(8, rieng.length)} tin gần nhất)`);
     phan.push(rieng.slice(-8).map((t) => `> **${t.tenTu} → ${d.tenNv(t.den)}** · ${ngayGio(t.luc)} — ${ngan(t.text, 300)}`).join("\n>\n"));
   }
   return phan.join("\n\n");
@@ -218,14 +220,14 @@ function phanTien(d) {
 function phanEmail(d) {
   if (!d.thuDi.length) return "";
   const ds = d.thuDi.slice(-10);
-  return `## Email nhân vật đã gửi (${d.thuDi.length}, hiện ${ds.length} gần nhất)\n${ds
+  return `## Email nhân vật đã gửi (${d.soThuDi ?? d.thuDi.length}, hiện ${ds.length} gần nhất)\n${ds
     .map((t) => `- \`${ngayGio(t.luc)}\` **${d.tenNv(t.tuNv)}** → ${t.den}: "${ngan(t.tieuDe, 80)}" — ${ngan(t.noiDung, 200)}`)
     .join("\n")}`;
 }
 
 /**
  * Báo cáo Markdown tiếng Việt.
- * @param {object} d { kichBan, trangThai, thongKe, noiBat, nhatKy, tin, thuDi, soDuDau, vi, viec, nhanDinhNghia, tenKenh, tenNv, loiKhoiTao }
+ * @param {object} d { kichBan, trangThai, thongKe, noiBat, nhatKy, tin, thuDi, soThuDi, demTin, soDuDau, vi, viec, nhanDinhNghia, tenKenh, tenNv, loiKhoiTao }
  * @returns {string}
  */
 function taoBaoCao(d) {

@@ -64,68 +64,102 @@ function suaJson(s) {
   return ra.replace(/,(\s*[}\]])/g, "$1");
 }
 
-function docTuMotNguon(s) {
+// Các object JSON đọc được trong một đoạn chữ, theo thứ tự: cả đoạn, rồi từng "{" từ trái sang, rồi "{" đầu → "}" cuối.
+function* ungVienTuMotNguon(s) {
   const nguyen = thuParse(s.trim());
-  if (nguyen) return nguyen;
+  if (nguyen) yield nguyen;
   let dem = 0;
   for (let i = s.indexOf("{"); i >= 0 && dem < 40; i = s.indexOf("{", i + 1), dem++) {
     const j = timCuoiObject(s, i);
     if (j < 0) continue;
     const doan = s.slice(i, j + 1);
     const v = thuParse(doan) || thuParse(suaJson(doan));
-    if (v) return v;
+    if (v) yield v;
   }
   const a = s.indexOf("{");
   const b = s.lastIndexOf("}");
-  return a >= 0 && b > a ? thuParse(suaJson(s.slice(a, b + 1))) : null;
+  const v = a >= 0 && b > a ? thuParse(suaJson(s.slice(a, b + 1))) : null;
+  if (v) yield v;
 }
 
 /**
- * Đọc object JSON đầu tiên dùng được trong câu trả lời của AI (chịu rào ```json và chữ thừa).
+ * Đọc object JSON đầu tiên dùng được trong câu trả lời của AI (chịu rào ```json, chữ thừa, JSON ví dụ đứng trước,
+ * ngoặc kép cong “ ”).
  * @param {string} text
+ * @param {(o: object) => boolean} [hop] object phải thỏa điều kiện này (mặc định: object bất kỳ)
  * @returns {object|null}
  */
-function docJsonLong(text) {
+function docJsonLong(text, hop = () => true) {
   const t = String(text ?? "").replace(/^﻿/, "").trim();
   if (!t) return null;
-  const nguon = [...t.matchAll(/```[a-zA-Z]*[ \t]*\n?([\s\S]*?)```/g)].map((m) => m[1]);
-  nguon.push(t);
-  for (const s of nguon) {
-    const v = docTuMotNguon(s);
-    if (v) return v;
-  }
-  return null;
+  const tim = (chu) => {
+    const nguon = [...chu.matchAll(/```[a-zA-Z]*[ \t]*\n?([\s\S]*?)```/g)].map((m) => m[1]);
+    nguon.push(chu);
+    for (const s of nguon) for (const v of ungVienTuMotNguon(s)) if (hop(v)) return v;
+    return null;
+  };
+  const v = tim(t);
+  if (v) return v;
+  // Cách cuối: AI dùng ngoặc kép cong làm dấu của JSON.
+  const thang = t.replace(/[“”„‟]/g, '"');
+  return thang !== t ? tim(thang) : null;
 }
 
 const mang = (x) => (Array.isArray(x) ? x : []);
 const laChuoi = (x) => typeof x === "string" && x.length > 0;
+
+// "output" của AI giả lập: chuỗi, null, mảng dòng, hoặc số / true-false (in ra như chữ).
+function docOutput(x) {
+  if (typeof x === "string") return x;
+  if (x === null) return "";
+  if (Array.isArray(x) && x.every((d) => ["string", "number", "boolean"].includes(typeof d))) return x.map(String).join("\n");
+  if (typeof x === "number" || typeof x === "boolean") return String(x);
+  return undefined;
+}
+const laKetQuaLenh = (o) => docOutput(o.output) !== undefined || typeof o.stdout === "string" || typeof o.stderr === "string";
+const noiDungThu = (o) => o.noiDung ?? o.body ?? o.content;
+const laThuTraLoi = (o) => laChuoi(noiDungThu(o)) && !!noiDungThu(o).trim();
+
+function docDat(o) {
+  const dat = o.dat ?? o.accepted ?? o.pass ?? o.passed;
+  if (typeof dat === "boolean") return dat;
+  if (typeof dat !== "string") return null;
+  if (/^(true|yes|1|pass(ed)?|accepted|đạt)$/i.test(dat.trim())) return true;
+  return /^(false|no|0|fail(ed)?|rejected)$/i.test(dat.trim()) ? false : null;
+}
 
 function soNguyen(x, macDinh = 0) {
   const n = typeof x === "string" ? Number(x.trim()) : x;
   return Number.isInteger(n) ? n : Number.isFinite(n) ? Math.trunc(n) : macDinh;
 }
 
+// Nội dung file AI giả lập ghi: chuỗi; mảng dòng → nối bằng xuống dòng; thứ khác → JSON.
+function noiDungTep(c) {
+  if (typeof c === "string") return c;
+  if (c === undefined || c === null) return "";
+  if (Array.isArray(c) && c.every((d) => typeof d === "string")) return c.join("\n");
+  return JSON.stringify(c);
+}
+
 function docTepGhi(x) {
   if (x && typeof x === "object" && !Array.isArray(x) && !("path" in x)) {
-    return Object.entries(x).map(([path, content]) => ({ path, content: typeof content === "string" ? content : JSON.stringify(content) }));
+    return Object.entries(x).map(([path, content]) => ({ path, content: noiDungTep(content) }));
   }
   return mang(x)
     .filter((f) => f && typeof f === "object" && laChuoi(f.path))
-    .map((f) => ({ path: f.path, content: typeof f.content === "string" ? f.content : f.content === undefined || f.content === null ? "" : JSON.stringify(f.content) }));
+    .map((f) => ({ path: f.path, content: noiDungTep(f.content) }));
 }
 
 /**
- * Đọc kết quả giả lập một dòng lệnh. Trả về null nếu không đọc được (thiếu "output").
+ * Đọc kết quả giả lập một dòng lệnh. Trả về null nếu không đọc được (không có object nào có "output").
  * @param {string} text
  * @returns {{output: string, exitCode: number, filesWritten: {path: string, content: string}[], filesDeleted: string[], dirsCreated: string[], dirsDeleted: string[], cwd: string|null}|null}
  */
 function docKetQuaLenh(text) {
-  const o = docJsonLong(text);
+  const o = docJsonLong(text, laKetQuaLenh);
   if (!o) return null;
-  const coOutput = typeof o.output === "string" || o.output === null;
-  const coStd = typeof o.stdout === "string" || typeof o.stderr === "string";
-  if (!coOutput && !coStd) return null;
-  const output = coOutput ? String(o.output ?? "") : [o.stdout, o.stderr].filter(laChuoi).join("\n");
+  const ra = docOutput(o.output);
+  const output = ra !== undefined ? ra : [o.stdout, o.stderr].filter(laChuoi).join("\n");
   return {
     output,
     exitCode: soNguyen(o.exit_code ?? o.exitCode ?? o.code, 0),
@@ -142,12 +176,10 @@ function docKetQuaLenh(text) {
  * @returns {{tieuDe: string, noiDung: string}|null}
  */
 function docThuTraLoi(text) {
-  const o = docJsonLong(text);
+  const o = docJsonLong(text, laThuTraLoi);
   if (!o) return null;
-  const noiDung = o.noiDung ?? o.body ?? o.content;
-  if (!laChuoi(noiDung) || !noiDung.trim()) return null;
   const tieuDe = o.tieuDe ?? o.subject ?? "";
-  return { tieuDe: String(tieuDe).trim(), noiDung: noiDung.trim() };
+  return { tieuDe: String(tieuDe).trim(), noiDung: noiDungThu(o).trim() };
 }
 
 /**
@@ -155,12 +187,9 @@ function docThuTraLoi(text) {
  * @returns {{dat: boolean, nhanXet: string}|null}
  */
 function docKetQuaCham(text) {
-  const o = docJsonLong(text);
+  const o = docJsonLong(text, (x) => docDat(x) !== null);
   if (!o) return null;
-  let dat = o.dat ?? o.accepted ?? o.pass ?? o.passed;
-  if (typeof dat === "string") dat = /^(true|yes|1|pass(ed)?|accepted|đạt)$/i.test(dat.trim()) ? true : /^(false|no|0|fail(ed)?|rejected)$/i.test(dat.trim()) ? false : null;
-  if (typeof dat !== "boolean") return null;
-  return { dat, nhanXet: String(o.nhanXet ?? o.feedback ?? o.comment ?? "").trim() };
+  return { dat: docDat(o), nhanXet: String(o.nhanXet ?? o.feedback ?? o.comment ?? "").trim() };
 }
 
 // ---------------------------------------------------------------- lời nhắn cho AI giả lập
@@ -192,7 +221,7 @@ Rules:
 
 /**
  * Lời nhắn cho AI giả lập đoán kết quả một dòng lệnh.
- * @param {object} d { may:{hostname,heDieuHanh,moTaThem,windows}, nguoiDung, thuMucNha, cwd, luc, mang, quyTac,
+ * @param {object} d { may:{hostname,heDieuHanh,moTaThem,windows,thuMucChung?}, nguoiDung, thuMucNha, cwd, luc, mang, quyTac,
  *   danhSachTep: string[], tepLienQuan: {path,content}[], anhChupCli: {lenh,output}[], dongLenh }
  * @returns {string}
  */
@@ -200,9 +229,10 @@ function taoPromptLenh(d) {
   const shell = d.may.windows
     ? "Shell: cmd.exe (PowerShell is available as `powershell`), no console window; .bat/.cmd files run in cmd."
     : "Shell: bash, non-interactive (like `bash -c`), no TTY.";
+  const chung = d.may.thuMucChung?.length ? `\nShared work directories (every user of this machine can create, change and delete files there): ${d.may.thuMucChung.join(", ")}.` : "";
   const phan = [
     "You emulate a real computer for a command-line session. A user typed one command line; reply with exactly what this machine would print and how its files change. Be realistic and consistent with the state below.",
-    `MACHINE\nHostname: ${d.may.hostname}\nOperating system: ${d.may.heDieuHanh}${d.may.moTaThem ? `\nNotes: ${d.may.moTaThem}` : ""}\nUser running the command: ${d.nguoiDung} (home ${d.thuMucNha}). Unless the notes say otherwise, sudo asks for a password the user does not know, and other users' files are not writable.\n${shell}\nCurrent time: ${dateLinux(d.luc)}\nWorking directory: ${d.cwd}`,
+    `MACHINE\nHostname: ${d.may.hostname}\nOperating system: ${d.may.heDieuHanh}${d.may.moTaThem ? `\nNotes: ${d.may.moTaThem}` : ""}\nUser running the command: ${d.nguoiDung} (home ${d.thuMucNha}). Unless the notes say otherwise, sudo asks for a password the user does not know, other users' files are not writable and other users' home directories cannot be read.${chung}\n${shell}\nCurrent time: ${dateLinux(d.luc)}\nWorking directory: ${d.cwd}`,
     `NETWORK\n${moTaMang(d.mang)}`,
   ];
   if (d.quyTac) phan.push(`EXTRA RULES\n${d.quyTac}`);

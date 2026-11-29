@@ -1,7 +1,7 @@
 // Gọi các công cụ AI chính chủ (Claude Code, Codex CLI, Gemini CLI / Antigravity CLI) ở chế độ không tương tác.
 // Mỗi "engine" biết cách: dựng tham số (model, mức nỗ lực, quyền, thư mục, phiên, điều khiển máy tính)
 // và đọc luồng sự kiện JSONL để báo tiến độ trực tiếp về giao diện.
-const { spawn, execFile, execFileSync } = require("node:child_process");
+const { spawn, execFile } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -66,15 +66,7 @@ function giaiLenh(lenhDayDu) {
   if (!chuongTrinh) return null;
   if (!LA_WINDOWS) return { file: chuongTrinh, thamSoDau, shell: false };
   if (/\.(exe|com)$/i.test(chuongTrinh) && fs.existsSync(chuongTrinh)) return { file: chuongTrinh, thamSoDau, shell: false };
-  let ds = [];
-  try {
-    ds = execFileSync("where", [chuongTrinh], { encoding: "utf8", windowsHide: true, timeout: 8000 })
-      .split(/\r?\n/)
-      .map((x) => x.trim())
-      .filter(Boolean);
-  } catch {
-    ds = [];
-  }
+  const ds = timTrongPath(chuongTrinh);
   const exe = ds.find((p) => /\.(exe|com)$/i.test(p));
   if (exe) return { file: exe, thamSoDau, shell: false };
   const shim = ds.find((p) => /\.(cmd|bat)$/i.test(p));
@@ -100,6 +92,9 @@ function giaiLenh(lenhDayDu) {
 function chayTienTrinh(giai, thamSo, tuyChon) {
   const tatCa = [...giai.thamSoDau, ...thamSo];
   if (giai.shell) {
+    // cmd.exe cắt dòng lệnh ở ký tự xuống dòng → các cờ phía sau bị mất. Không chạy kiểu này.
+    if (tatCa.some((t) => /[\r\n]/.test(String(t))))
+      throw new Error("Không chạy được qua cmd.exe với câu hỏi nhiều dòng. Vào Kết nối AI → Nâng cao, đặt Lệnh trỏ thẳng tới file .exe của công cụ.");
     const dong = [trichDanCmd(giai.file), ...tatCa.map(trichDanCmd)].join(" ");
     return spawn(dong, { ...tuyChon, shell: true, windowsHide: true });
   }
@@ -107,20 +102,44 @@ function chayTienTrinh(giai, thamSo, tuyChon) {
 }
 
 function dungTienTrinh(child) {
-  if (!child || child.exitCode !== null || child.pid === undefined) return;
+  if (!child || child.pid === undefined) return;
   if (LA_WINDOWS) {
-    execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], () => {});
+    if (child.exitCode === null) execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], () => {});
     return;
   }
-  try {
-    process.kill(-child.pid, "SIGTERM"); // cả nhóm tiến trình
-  } catch {
+  // POSIX: luôn gửi cho cả nhóm (cháu chắt còn giữ ống dẫn vẫn bị dừng), rồi SIGKILL nếu vẫn còn.
+  const gui = (tinHieu) => {
     try {
-      child.kill("SIGTERM");
+      process.kill(-child.pid, tinHieu);
     } catch {
-      // đã thoát
+      try {
+        if (child.exitCode === null) child.kill(tinHieu);
+      } catch {
+        // đã thoát
+      }
     }
-  }
+  };
+  gui("SIGTERM");
+  setTimeout(() => gui("SIGKILL"), 3000).unref?.();
+}
+
+// Tìm file thực thi theo PATH × PATHEXT (giống where.exe nhưng không phụ thuộc bảng mã của console).
+function timTrongPath(ten) {
+  const ds = [];
+  const duoi = LA_WINDOWS ? ["", ...String(process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)] : [""];
+  const thu = (p) => {
+    for (const d of duoi) {
+      const f = p + d.toLowerCase();
+      try {
+        if (fs.statSync(f).isFile() && !ds.includes(f)) ds.push(f);
+      } catch {
+        // không có
+      }
+    }
+  };
+  if (/[\\/]/.test(ten)) thu(ten);
+  else for (const thuMuc of String(process.env.PATH || process.env.Path || "").split(path.delimiter).filter(Boolean)) thu(path.join(thuMuc.replace(/^"|"$/g, ""), ten));
+  return ds;
 }
 
 function catNgan(s, n = 160) {
@@ -205,8 +224,10 @@ function mayChuMcp(ctx, thuMucApp) {
   }
   if (ctx.mayTinh?.manHinh) {
     const env = { ANONYMIZED_TELEMETRY: "false" };
-    // Dưới mức toàn quyền: không cho dùng PowerShell / Registry / FileSystem của Windows-MCP (chúng bỏ qua mọi giới hạn).
-    if (ctx.quyen !== "toan") env.WINDOWS_MCP_EXCLUDE_TOOLS = "PowerShell,Registry,FileSystem";
+    // Chỉ đọc: chỉ được NHÌN màn hình. Sửa file: thêm chuột/bàn phím nhưng không mở chương trình, không tắt tiến trình,
+    // không PowerShell/Registry/FileSystem (những thứ đó bỏ qua mọi giới hạn). Toàn quyền: đủ công cụ.
+    if (ctx.quyen === "doc") env.WINDOWS_MCP_TOOLS = "Snapshot,Screenshot,Scrape,DisplayInventory,ControlStatus";
+    else if (ctx.quyen !== "toan") env.WINDOWS_MCP_EXCLUDE_TOOLS = "PowerShell,Registry,FileSystem,App,Process,Shortcut";
     ds["man-hinh"] = { command: "uvx", args: ["windows-mcp", "serve"], env };
   }
   return ds;
@@ -428,8 +449,11 @@ const ENGINE = {
         else if (it.type === "todo_list") phat({ loai: "viec", ds: (it.items || []).map((x) => ({ text: x.text, xong: !!x.completed })) });
         else if (it.type === "error") phat({ loai: "ghi-chu", text: catNgan(it.message, 300) });
       } else if (o.type === "turn.failed") tt.loi = o.error?.message || "Lượt làm việc thất bại";
-      else if (o.type === "error") tt.loi = o.message || "Lỗi";
-      else if (o.type === "turn.completed") tt.xong = true;
+      else if (o.type === "error") {
+        // Có thể là lỗi tạm (vd. "Reconnecting... 1/5"): ghi chú, chỉ coi là lỗi nếu lượt không hoàn thành.
+        tt.canhBao = o.message || "Lỗi";
+        phat({ loai: "ghi-chu", text: catNgan(o.message, 300) });
+      } else if (o.type === "turn.completed") tt.xong = true;
     },
     ketThuc(ctx, tt) {
       if (!tt.cuoi && ctx.fileRa) {
@@ -508,7 +532,7 @@ const ENGINE = {
         phat({ loai: "ghi-chu", text: catNgan(o.message, 300) });
       } else if (o.type === "result") {
         tt.xong = true;
-        if (o.status === "error") tt.loi = o.error?.message || "Lỗi";
+        if (o.status === "error") tt.loi = o.error?.message || tt.canhBao || "Lỗi";
         else tt.cuoi = (tt.sauCongCu || tt.nhap).trim();
       }
     },
@@ -536,12 +560,14 @@ const ENGINE = {
     efforts: ["", "low", "medium", "high", "xhigh"],
     xay(ctx) {
       // Câu hỏi đi qua tham số -p (agy không đọc stdin khi đã có -p); stdin đóng ngay.
-      const t = ["-p", ctx.prompt, "--output-format", "stream-json"];
+      // Các cờ hạn chế đặt TRƯỚC câu hỏi, để không bao giờ bị mất.
+      const t = ["--output-format", "stream-json"];
       if (ctx.model) t.push("--model", ctx.model);
       if (ctx.effort) t.push("--effort", ctx.effort);
       if (ctx.quyen === "toan") t.push("--dangerously-skip-permissions");
       else t.push("--mode", { chat: "plan", doc: "plan", sua: "accept-edits" }[ctx.quyen] || "plan");
       if (ctx.phien && !ctx.motLan) t.push("--conversation", ctx.phien);
+      t.push("-p", ctx.prompt);
       return { thamSo: t, stdin: null, giuStdin: false };
     },
     // Định dạng stream-json của agy chưa được công bố đầy đủ → đọc phòng thủ nhiều kiểu tên trường.
@@ -629,7 +655,8 @@ function giaiThichLoi(tenAi, text, maThoat) {
   return t.trim().slice(0, 1500) || `Lỗi không rõ (mã ${maThoat}).`;
 }
 
-const LOI_PHIEN = /no conversation found|invalid session|error resuming|session .{0,40}not found|thread .{0,40}not found|no (saved )?session|already exists. use --resume|already in use/i;
+const LOI_PHIEN =
+  /no conversation found|invalid session|error resuming|no rollout found|is archived|(conversation|thread|session)\b.{0,60}\b(not found|archived)|no (saved )?session|already exists. use --resume|already in use/i;
 
 // ---------------------------------------------------------------- hỏi một AI
 
@@ -767,15 +794,35 @@ function hoiNgay({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp, maY
       if (xong) return;
       xong = true;
       clearTimeout(hen);
+      clearTimeout(henAnHan);
       dangChay.delete(ma);
       for (const f of ctx.fileTam) fs.rm(f, { force: true }, () => {});
       resolve({ phien: tt.phien || phien || null, model: tt.model, ...kq });
     };
     dangChay.set(ma, { child, ketThuc });
+    // Câu trả lời đã nhận (sự kiện kết thúc) — dùng khi CLI không tự thoát hoặc bị dừng vì quá giờ.
+    const ketQuaDaNhan = () => {
+      eng.ketThuc?.(ctx, tt, stdoutThuan);
+      if (tt.loi) return null;
+      const cuoi = String(tt.cuoi ?? "").trim() || tt.daXong.trim() || tt.nhap.trim();
+      return cuoi ? { ok: true, text: cuoi } : null;
+    };
     const hen = setTimeout(() => {
       dungTienTrinh(child);
-      ketThuc({ ok: false, text: `${tenAi} làm quá lâu (quá ${Math.round(thoiGian / 60000)} phút) nên app đã dừng.` });
+      const daNhan = tt.xong ? ketQuaDaNhan() : null;
+      ketThuc(daNhan || { ok: false, text: `${tenAi} làm quá lâu (quá ${Math.round(thoiGian / 60000)} phút) nên app đã dừng.` });
     }, thoiGian);
+    let henAnHan = null;
+    const henKetThucSom = () => {
+      // Đã có sự kiện kết thúc mà tiến trình chưa đóng (con cháu còn giữ ống dẫn…): đợi 15 giây rồi tự dừng.
+      if (henAnHan || !tt.xong) return;
+      henAnHan = setTimeout(() => {
+        if (xong) return;
+        dungTienTrinh(child);
+        ketThuc(ketQuaDaNhan() || { ok: false, text: giaiThichLoi(tenAi, tt.loi || tt.canhBao || "Không có câu trả lời.", -1) });
+      }, Number(process.env.PCA_CHO_THOAT_MS) || 15_000);
+      henAnHan.unref?.();
+    };
 
     const xuLyDong = (dong) => {
       const s = dong.trim();
@@ -783,6 +830,7 @@ function hoiNgay({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp, maY
       if (s.startsWith("{")) {
         try {
           eng.doc(JSON.parse(s), tt, phat);
+          henKetThucSom();
           return;
         } catch {
           // không phải JSON
@@ -790,8 +838,10 @@ function hoiNgay({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp, maY
       }
       stdoutThuan += `${dong}\n`;
     };
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
     child.stdout.on("data", (d) => {
-      const chu = d.toString("utf8");
+      const chu = String(d);
       if (dung.chuThuong) {
         stdoutThuan += chu;
         phat({ loai: "chu", text: stdoutThuan });
@@ -805,7 +855,7 @@ function hoiNgay({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp, maY
       }
     });
     child.stderr.on("data", (d) => {
-      stderr += d.toString("utf8");
+      stderr += String(d);
       if (stderr.length > 200_000) stderr = stderr.slice(-100_000);
     });
     child.on("error", (e) => ketThuc({ ok: false, text: giaiThichLoi(tenAi, e.message, -1) }));
@@ -858,6 +908,7 @@ function dung(maYeuCau) {
 }
 
 function dungTatCa() {
+  for (const k of [...choTrongHang.keys()]) dung(k);
   for (const k of [...dangChay.keys()]) dung(k);
 }
 
@@ -877,7 +928,8 @@ function kiemTra(cauHinh) {
       dungTienTrinh(child);
       resolve({ daCai: false, phienBan: "" });
     }, 20_000);
-    child.stdout.on("data", (d) => (ra += d.toString("utf8")));
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (d) => (ra += String(d)));
     child.on("error", () => {
       clearTimeout(hen);
       resolve({ daCai: false, phienBan: "" });
@@ -904,6 +956,8 @@ function moTaEngine() {
 }
 
 module.exports = {
+  LOI_PHIEN,
+  timTrongPath,
   AI_MAC_DINH,
   ENGINE,
   QUYEN,

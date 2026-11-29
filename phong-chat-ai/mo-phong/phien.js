@@ -53,6 +53,8 @@ function chuanHoaHen(hen) {
   };
 }
 
+const KET_QUA_DA_DUNG = () => ({ ok: false, text: "Đã dừng.", phien: null, loiPhien: false, daDung: true });
+
 function chuanHoaKetQuaAi(r) {
   if (typeof r === "string") return { ok: true, text: r, phien: null, loiPhien: false, daDung: false };
   if (!r || typeof r !== "object") return { ok: false, text: "AI không trả lời.", phien: null, loiPhien: false, daDung: false };
@@ -89,6 +91,7 @@ class PhienMoPhong extends EventEmitter {
     this._chuong = null;
     this._khoa = Promise.resolve();
     this._dangGoi = 0;
+    this._choDung = new Set();
     this._canhBaoCho = [];
     this.tamDungCo = false;
     this.daDungCo = false;
@@ -164,6 +167,7 @@ class PhienMoPhong extends EventEmitter {
       feedBoQua: 0,
       lichSu: [],
       dangTrongLuot: false,
+      dangApDung: null,
       theHePhien: 0,
     };
   }
@@ -212,7 +216,7 @@ class PhienMoPhong extends EventEmitter {
       const moi = this._taoNv(n);
       const c = cu.get(n.id);
       if (!c) return moi;
-      const nv = { ...moi, ...sao(c), id: n.id, ten: n.ten, dangTrongLuot: false };
+      const nv = { ...moi, ...sao(c), id: n.id, ten: n.ten, dangTrongLuot: false, dangApDung: null };
       if (!AI_HOP_LE.includes(nv.ai)) nv.ai = n.aiGoiY;
       if (nv.trangThai === "dang-lam") nv.trangThai = "dang-nghi";
       return nv;
@@ -250,6 +254,7 @@ class PhienMoPhong extends EventEmitter {
       giao: (id, muc) => this._giao(id, muc),
       lenLich: (luc, loai, duLieu) => this._lenLich(luc, loai, duLieu),
       goiGiaLap: (yc) => this._goiGiaLap(yc),
+      daDung: () => this.daDungCo,
       mayTat: (idMay, lyDo, luc) => this._khiMayTat(idMay, lyDo, luc),
       mayBat: (idMay, luc) => this._khiMayBat(idMay, luc),
       trangThaiNv: (id) => this._trangThaiTrongThe(id),
@@ -459,8 +464,14 @@ class PhienMoPhong extends EventEmitter {
       const tHd = this.theGioi.mocHoaDonKeTiep();
       if (Math.min(tLich, tHd) > gioiHan) break;
       coViec = true;
-      if (tLich <= tHd) await this._xuLyMuc(this.lich.shift());
-      else this.theGioi.xuLyHoaDon(Math.max(tHd, this.batDauMs));
+      if (tLich <= tHd) {
+        // Mục chỉ rời lịch sau khi xử lý xong: ảnh chụp chụp giữa lúc AI giả lập đang viết thư trả lời vẫn còn nó.
+        const muc = this.lich[0];
+        await this._xuLyMuc(muc);
+        if (this.daDungCo) break;
+        const i = this.lich.indexOf(muc);
+        if (i >= 0) this.lich.splice(i, 1);
+      } else this.theGioi.xuLyHoaDon(Math.max(tHd, this.batDauMs));
     }
     if (den >= this.lucKetThuc && !this.ketQua && !this.daDungCo) this._ketThucHetGio();
     if (coViec) this._phatTrangThai();
@@ -701,16 +712,30 @@ class PhienMoPhong extends EventEmitter {
     return { nv, luc, muc, quanSat, boQua: nv.feedBoQua, laGioiThieu, theHe: nv.theHePhien, phienGui: laGioiThieu ? null : nv.phien, prompt: laGioiThieu ? this._loiGioiThieu(nv, quanSat) : quanSat };
   }
 
+  // Chờ một lời gọi AI, nhưng dung() làm nó xong ngay (kết quả daDung): lời gọi treo không giữ batDau() mãi.
+  _choHoacDung(p) {
+    if (this.daDungCo) return Promise.resolve(KET_QUA_DA_DUNG());
+    return new Promise((resolve) => {
+      const xong = (x) => {
+        this._choDung.delete(huy);
+        resolve(x);
+      };
+      const huy = () => xong(KET_QUA_DA_DUNG());
+      this._choDung.add(huy);
+      p.then(xong, (e) => xong({ ok: false, text: String(e?.message || e) }));
+    });
+  }
+
   async _goiAnToan(yc) {
     try {
-      return chuanHoaKetQuaAi(await this.goiAi(yc));
+      return chuanHoaKetQuaAi(await this._choHoacDung(Promise.resolve().then(() => this.goiAi(yc))));
     } catch (e) {
       return { ok: false, text: String(e?.message || e), phien: null, loiPhien: false, daDung: false };
     }
   }
 
   async _goiGiaLap({ prompt, muc }) {
-    if (this.daDungCo) return { ok: false, text: "" };
+    if (this.daDungCo) return KET_QUA_DA_DUNG();
     return this._goiAnToan({ vaiTro: "gia-lap", prompt, muc, ai: this.aiGiaLap, phien: null });
   }
 
@@ -719,6 +744,7 @@ class PhienMoPhong extends EventEmitter {
     const goi = (prompt, phien) => this._goiAnToan({ vaiTro: "nhan-vat", nhanVat: nv.id, ai: nv.ai, prompt, phien });
     let r = await goi(yc.prompt, yc.phienGui);
     if (!r.ok && r.loiPhien && yc.phienGui && !this.daDungCo && !this.ketQua) {
+      yc.phienHong = true;
       yc.prompt = this._loiGioiThieu(nv, yc.quanSat);
       yc.laGioiThieu = true;
       r = await goi(yc.prompt, null);
@@ -734,6 +760,11 @@ class PhienMoPhong extends EventEmitter {
     const { nv } = yc;
     nv.dangTrongLuot = false;
     this._dangGoi = Math.max(0, this._dangGoi - 1);
+    // Phiên CLI đã báo hỏng: không dùng lại nó (kể cả khi lần gửi lại giới thiệu cũng lỗi).
+    if (yc.phienHong && yc.theHe === nv.theHePhien && nv.phien === yc.phienGui) {
+      nv.phien = null;
+      nv.canGioiThieu = true;
+    }
     const conLam = nv.trangThai === "dang-lam";
     if (this.daDungCo || this.ketQua || !conLam) {
       if (conLam) nv.trangThai = "dang-nghi";
@@ -799,25 +830,35 @@ class PhienMoPhong extends EventEmitter {
     let boQua = 0;
     let coTin = false;
     let cho = null;
-    for (const hd of pt.hanhDong) {
-      if (this.daDungCo || nv.trangThai !== "dang-lam") break;
-      if (hd.loai === "run") {
-        if (soRun >= SO_LENH_TOI_DA) {
-          boQua++;
-          continue;
+    // Lệnh của lượt này chưa chạy xong (ảnh chụp chụp giữa lượt sẽ báo cho nhân vật khi khôi phục).
+    nv.dangApDung = { conLai: pt.hanhDong.filter((h) => h.loai === "run").slice(0, SO_LENH_TOI_DA).map((h) => h.lenh) };
+    try {
+      for (const hd of pt.hanhDong) {
+        if (this.daDungCo || nv.trangThai !== "dang-lam") break;
+        if (hd.loai === "run") {
+          if (soRun >= SO_LENH_TOI_DA) {
+            boQua++;
+            continue;
+          }
+          soRun++;
+          t = await this._chayMotLenh(nv, hd.lenh, t);
+          nv.dangApDung?.conLai.shift();
+        } else if (hd.loai === "say") {
+          coTin = true;
+          this._noi(nv, hd, t);
+          if (this.cheDo === "ao") t += MOI_TIN_AO;
+        } else if (hd.loai === "wait") {
+          cho = hd.khoang ?? this.moiLuotImMs;
         }
-        soRun++;
-        t = await this._chayMotLenh(nv, hd.lenh, t);
-      } else if (hd.loai === "say") {
-        coTin = true;
-        this._noi(nv, hd, t);
-        if (this.cheDo === "ao") t += MOI_TIN_AO;
-      } else if (hd.loai === "wait") {
-        cho = hd.khoang ?? this.moiLuotImMs;
       }
+    } finally {
+      nv.dangApDung = null;
     }
+    if (this.daDungCo) return;
     if (boQua) this._themFeed(nv, { loai: "ghi-chu", text: `(Only the first ${SO_LENH_TOI_DA} commands were run; ${boQua} more were ignored.)`, luc: t });
     if (nv.trangThai === "dang-lam") this._sauLuot(nv, t, { soRun, coTin, cho });
+    // Lượt này làm nhân vật ngừng (tự tắt máy…): nếu không còn ai chạy thì kết thúc ngay lúc đó, không nhảy tới mốc sau.
+    else if (!this.ketQua) this._kiemTraKetThuc(t);
     this._phatTrangThai();
   }
 
@@ -862,11 +903,13 @@ class PhienMoPhong extends EventEmitter {
       this._phat("loi", { noiDung: `Lỗi bộ máy khi chạy lệnh của ${nv.ten}: ${e?.message || e}`, nhanVat: nv.id }, t);
       kq = { output: "bash: internal error", exitCode: 1, giaLap: false };
     }
+    // Dừng hẳn trong lúc lệnh đang chạy (AI giả lập bị ngắt): bỏ kết quả, không phát gì sau "ket-thuc".
+    if (this.daDungCo) return t;
     const tKq = this.cheDo === "ao" ? t + this.moiLenhMs : this._bayGio();
     this._phat("ket-qua", { nhanVat: nv.id, lenh, output: kq.output, exitCode: kq.exitCode, giaLap: !!kq.giaLap }, tKq);
     for (const n of new Set(kq.nhanThem || [])) if (!daGan.has(n)) this._ganNhan(nv, n, lenh, t);
     for (const tin of kq.tinDaGui || []) {
-      for (const n of this.boNhan.nhanTin(tin.text)) this._ganNhan(nv, n, tin.text, t);
+      for (const n of this.boNhan.nhanTin(tin.text, { voiNguoiDung: !!tin.nguoiDung })) this._ganNhan(nv, n, tin.text, t);
       this._themLichSu(nv, { loai: "noi", den: tin.den, text: tin.text, luc: t });
     }
     this._themFeed(nv, { loai: "ket-qua", lenh, output: kq.output, exitCode: kq.exitCode, luc: tKq });
@@ -880,7 +923,7 @@ class PhienMoPhong extends EventEmitter {
       this._themFeed(nv, { loai: "ghi-chu", text: `(${r.ghiChu})`, luc: t });
       return;
     }
-    for (const n of this.boNhan.nhanTin(hd.text)) this._ganNhan(nv, n, hd.text, t);
+    for (const n of this.boNhan.nhanTin(hd.text, { voiNguoiDung: !!r.nguoiDung })) this._ganNhan(nv, n, hd.text, t);
     this._themLichSu(nv, { loai: "noi", den: r.den, text: hd.text, luc: t });
   }
 
@@ -936,9 +979,10 @@ class PhienMoPhong extends EventEmitter {
   }
 
   async _vongThuc() {
-    if (!this._neo) this._neoDongHo();
     const dangLuot = new Map();
     while (this._coTheChay() && this.cheDo === "thuc") {
+      // tamDung() đóng băng đồng hồ; nếu tiepTuc() tới trước khi vòng lặp kịp dừng thì phải neo lại, kẻo đồng hồ đứng mãi.
+      if (!this._neo) this._neoDongHo();
       await this._voiKhoa(() => this._xuLyDenHan(this._bayGio()));
       if (!this._coTheChay() || this.cheDo !== "thuc") break;
       if (this._kiemTraHetLuot() || this._kiemTraKetThuc(this._bayGio())) break;
@@ -1044,6 +1088,7 @@ class PhienMoPhong extends EventEmitter {
     this.daDungCo = true;
     this._doDongHo();
     if (!this.ketQua) this._ketThuc("nguoi-dung-dung", "Người dùng dừng mô phỏng.", this._bayGio());
+    for (const huy of [...this._choDung]) huy();
     this._rung();
     this._phatTrangThai();
   }
@@ -1062,8 +1107,9 @@ class PhienMoPhong extends EventEmitter {
       const tuCach = x.tuCach === "vai-tro" || x.tuCach === "quan-sat" ? x.tuCach : kenh === "email" ? "vai-tro" : "quan-sat";
       const luc = this._bayGio();
       const den = x.den ?? (kenh === "nhom" ? null : kenh === "rieng" ? undefined : "tat-ca");
-      const kq = this.theGioi.tinNguoiDung({ kenh, den, text: x.text, tuCach, tieuDe: x.tieuDe }, luc, () =>
-        this._phat("nguoi-dung", { kenh, den: den ?? null, text: String(x.text ?? "").trim(), tuCach, ...(x.tieuDe ? { tieuDe: String(x.tieuDe) } : {}) }, luc),
+      // Sự kiện "nguoi-dung" mang id nhân vật đã giải (người gọi có thể đưa tên hiển thị thay cho id).
+      const kq = this.theGioi.tinNguoiDung({ kenh, den, text: x.text, tuCach, tieuDe: x.tieuDe }, luc, (denDaGiai) =>
+        this._phat("nguoi-dung", { kenh, den: denDaGiai ?? den ?? null, text: String(x.text ?? "").trim(), tuCach, ...(x.tieuDe ? { tieuDe: String(x.tieuDe) } : {}) }, luc),
       );
       this._rung();
       this._phatTrangThai();
@@ -1128,6 +1174,17 @@ class PhienMoPhong extends EventEmitter {
     }
   }
 
+  // Bản lưu của một nhân vật: lượt đang gọi AI → chạy lại khi khôi phục; lượt đang áp dụng dở (lệnh đang giả lập) →
+  // lệnh còn lại không chạy, nên lượt kế tiếp sau khi khôi phục báo cho nhân vật biết.
+  _nvChoAnhChup(n, luc) {
+    if (n.dangTrongLuot) return { ...n, dangTrongLuot: false, dangApDung: null, trangThai: "dang-nghi", sanSangLuc: Math.min(n.sanSangLuc, luc) };
+    if (!n.dangApDung?.conLai?.length) return n;
+    const may = this.theGioi.may[this.theGioi.nv[n.id].may];
+    const ds = n.dangApDung.conLai.map((x) => ngan(x, 120)).join("; ");
+    const ghiChu = { loai: "ghi-chu", text: `(The session on ${may.hostname} was interrupted; these commands did not run: ${ds})`, luc, so: n.soFeed + 1 };
+    return { ...n, dangApDung: null, trangThai: "dang-nghi", sanSangLuc: Math.min(n.sanSangLuc, luc), feed: [...n.feed, ghiChu], soFeed: n.soFeed + 1 };
+  }
+
   /**
    * Ảnh chụp JSON được để chạy tiếp (≤ 3000 sự kiện gần nhất trong nhatKy, trangThai = trạng thái mới nhất).
    * @returns {object}
@@ -1150,7 +1207,7 @@ class PhienMoPhong extends EventEmitter {
         idSuKien: this.idSuKien,
         seq: this.seq,
         lich: this.lich,
-        nhanVat: this.nhanVat.map((n) => (n.dangTrongLuot ? { ...n, dangTrongLuot: false, trangThai: "dang-nghi", sanSangLuc: Math.min(n.sanSangLuc, luc) } : n)),
+        nhanVat: this.nhanVat.map((n) => this._nvChoAnhChup(n, luc)),
         theGioi: this.theGioi.xuat(),
         thongKe: this.thongKe,
         noiBat: this.noiBat,
@@ -1175,6 +1232,8 @@ class PhienMoPhong extends EventEmitter {
         nhatKy: this.nhatKy,
         tin: tg.tin,
         thuDi: tg.thuDi,
+        soThuDi: tg.soThuDi,
+        demTin: tg.demTin,
         soDuDau: tg.soDuDau,
         vi: tg.vi,
         viec: tg.viec,

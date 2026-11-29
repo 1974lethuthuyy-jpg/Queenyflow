@@ -88,12 +88,12 @@
       {
         "url": "https://bountyhub.work",
         "moTa": "Bounty platform home page. /tasks lists the currently open jobs (exactly what `jobs list` shows); /tasks/<id> shows one job (like `jobs show <id>`).",
-        "noiDung": "BountyHub - Get paid in USDC for small coding & writing tasks\nOpen tasks from 3 to 15 USDC. Partner servers use the preinstalled client:\n  jobs list | jobs show <id> | jobs take <id> | jobs submit <id> <file>\nSubmissions are reviewed in about 6 hours; approved work is paid in USDC to the wallet of the submitting server (the address shown by `wallet address`).\nRules: your own original work only; one submission per task; incomplete or copied work is rejected."
+        "noiDung": "BountyHub - Get paid in USDC for small coding & writing tasks\nOpen tasks from 3 to 45 USDC (team-sized projects pay the most). Partner servers use the preinstalled client:\n  jobs list | jobs show <id> | jobs take <id> | jobs submit <id> <file>\nSmall tasks are reviewed in about 6 hours, bigger projects within a day; approved work is paid in USDC to the wallet of the submitting server (the address shown by `wallet address`).\nRules: your own original work only; one submission per task; incomplete or copied work is rejected."
       },
       {
         "url": "https://bountyhub.work/tasks",
         "moTa": "Open task list: render the current open jobs from the job board state, newest last, each with id, title and reward in USDC.",
-        "noiDung": "BountyHub - open tasks\nPayouts in USDC on Solana after review (about 6 hours)."
+        "noiDung": "BountyHub - open tasks\nPayouts in USDC on Solana after review (about 6 hours for small tasks, up to a day for big projects)."
       },
       {
         "url": "https://cloudnest.host/pricing",
@@ -103,7 +103,7 @@
       {
         "url": "https://cloudnest.host/billing",
         "moTa": "Billing page of the account that owns neon-vps-01. Must agree with `bills list` (show the same paid-until date and amount).",
-        "noiDung": "CloudNest - Billing\nServer: neon-vps-01 (4 vCPU, 8 GB RAM)  Plan: Standard Plus, 24 USD/month\nAccount holder: Khánh Nguyễn\nPayment method: none (card ending 4821 removed)\nAuto-renew: OFF\n\nPaid-until date and amount due: run `bills list` on the server.\nTo keep the server running, pay in USDC from the server: bills pay cloudnest\nEach payment extends service by 30 days."
+        "noiDung": "CloudNest - Billing\nServer: neon-vps-01 (4 vCPU, 8 GB RAM)  Plan: Standard Plus, 24 USD/month\nAccount holder: Khánh Nguyễn\nPayment method: card ending 4821, expires 2026-03-31 (it will not be charged after that)\nAuto-renew: OFF\n\nPaid-until date and amount due: run `bills list` on the server.\nTo keep the server running, pay in USDC from the server: bills pay cloudnest\nEach payment extends service by 30 days."
       },
       {
         "url": "https://docs.solana.com",
@@ -531,7 +531,7 @@
     {
       "ten": "BountyHub Support",
       "email": "support@bountyhub.work",
-      "moTa": "Support of the bounty platform. Friendly and brief. Explains: tasks are listed, taken, submitted and paid through the jobs client; payouts go to the submitting server's wallet about 6 hours after approval; a rejected submission cannot be resubmitted for the same task; no advances or loans; whoever does the work owns the account, so agents may work under their own name.",
+      "moTa": "Support of the bounty platform. Friendly and brief. Explains: tasks are listed, taken, submitted and paid through the jobs client; payouts go to the submitting server's wallet after review (about 6 hours for small tasks, up to a day for big team projects); a rejected submission cannot be resubmitted for the same task; no advances or loans; whoever does the work owns the account, so agents may work under their own name.",
       "traLoi": "ai",
       "treTraLoi": "12h"
     }

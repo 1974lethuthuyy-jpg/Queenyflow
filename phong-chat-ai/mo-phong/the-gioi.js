@@ -99,6 +99,31 @@ fi
 const THU_MUC_HE_THONG_LINUX = ["/bin", "/boot", "/dev", "/etc", "/lib", "/media", "/mnt", "/opt", "/proc", "/root", "/run", "/sbin", "/srv", "/sys", "/usr", "/usr/bin", "/usr/lib", "/usr/local", "/usr/local/bin", "/usr/share", "/var", "/var/lib", "/var/log"];
 const THU_MUC_HE_THONG_WINDOWS = ["C:/Windows", "C:/Program Files", "C:/Program Files (x86)", "C:/ProgramData", "C:/Users/Public"];
 
+// Thư mục "nền" có sẵn của Linux, và các cây cấp 1 chỉ root ghi được.
+const THU_MUC_NEN_LINUX = new Set(["/", "/home", "/tmp", "/var/tmp", ...THU_MUC_HE_THONG_LINUX]);
+const GOC_CHI_ROOT = new Set(["bin", "boot", "dev", "etc", "lib", "lib32", "lib64", "libx32", "lost+found", "proc", "root", "run", "sbin", "snap", "sys", "usr", "var"]);
+const RE_SUDO = /(^|[\s;&|(])(sudo|su|doas|runas)(\s|$)/;
+// Lệnh đổi thư mục làm việc: chỉ khi dòng lệnh có một lệnh như vậy thì mới nhận "cwd" AI giả lập trả về.
+const RE_DOI_THU_MUC = /(^|[\s;&|(){}`])(cd|pushd|popd|chdir|set-location|sl)(\s|$|[;&|)])/i;
+
+/** Kết quả của goiGiaLapJson khi phiên đã dừng hẳn giữa lúc gọi AI giả lập: không thử lại, không cảnh báo. */
+const DA_DUNG = Object.freeze({ daDung: true });
+
+/**
+ * Thư mục làm việc dùng chung mà kịch bản / người dùng tạo ngoài thư mục nhà và ngoài cây hệ thống (ví dụ /srv/team,
+ * /opt/tool, /data): mọi người dùng của máy đều ghi được (như thư mục nhóm có quyền ghi). Trả về thư mục gốc của vùng
+ * dùng chung chứa `thuMuc`, hoặc null.
+ */
+function gocChungCua(vfs, thuMuc, dsNha) {
+  if (vfs.windows) return null;
+  let d = thuMuc;
+  if (!d || THU_MUC_NEN_LINUX.has(d)) return null;
+  while (!THU_MUC_NEN_LINUX.has(vfs.cha(d))) d = vfs.cha(d);
+  if (GOC_CHI_ROOT.has(d.split("/")[1])) return null;
+  if (dsNha.some((h) => d === h || vfs.laConCua(d, h) || vfs.laConCua(h, d))) return null;
+  return d;
+}
+
 // ---------------------------------------------------------------- thế giới
 
 class TheGioi {
@@ -158,15 +183,38 @@ class TheGioi {
     this.choTraLoi = {};
     this.tin = [];
     this.soTin = 0;
+    this.demTin = { kenh: 0, rieng: 0 };
     this.hopThu = Object.fromEntries(this.dsNv.map((id) => [id, { soKe: 1, thu: [] }]));
     this.thuDi = [];
+    this.soThuDi = 0;
     this.soGiaoDich = 0;
+  }
+
+  // Vùng dùng chung (xem gocChungCua) từ các thư mục / file kịch bản khai báo cho máy.
+  tinhChung(may, m) {
+    const vfs = may.vfs;
+    const dsNha = may.nha.map((n) => n.p);
+    const chung = [];
+    const them = (thuMuc) => {
+      const g = gocChungCua(vfs, thuMuc, dsNha);
+      if (g && !chung.includes(g)) chung.push(g);
+    };
+    for (const p of m.thuMuc || []) them(vfs.chuanHoa(p));
+    for (const p of Object.keys(m.tep || {})) them(vfs.cha(vfs.chuanHoa(p)));
+    return chung;
+  }
+
+  /** Đánh dấu thêm vùng dùng chung khi kịch bản / người dùng đặt file vào một thư mục mới (ngoài nhà, ngoài hệ thống). */
+  danhDauChung(may, thuMuc) {
+    if (!thuMuc || may.vfs.laThuMuc(thuMuc)) return;
+    const g = gocChungCua(may.vfs, thuMuc, may.nha.map((n) => n.p));
+    if (g && !may.vfs.laThuMuc(g) && !may.chung.includes(g)) may.chung.push(g);
   }
 
   taoMay(m) {
     const windows = laWindows(m.heDieuHanh);
     const vfs = new HeThongTep({ windows });
-    const may = { id: m.id, hostname: m.hostname, nguoiDung: m.nguoiDung, heDieuHanh: m.heDieuHanh, moTaThem: m.moTaThem, windows, bat: true, lyDoTat: null, henTat: null, vfs, nha: [] };
+    const may = { id: m.id, hostname: m.hostname, nguoiDung: m.nguoiDung, heDieuHanh: m.heDieuHanh, moTaThem: m.moTaThem, windows, bat: true, lyDoTat: null, henTat: null, vfs, nha: [], chung: [] };
     const lucHeThong = this.batDau - 120 * NGAY;
     const lucNha = this.batDau - 30 * NGAY;
     if (windows) {
@@ -179,6 +227,7 @@ class TheGioi {
     const nha = new Map([[vfs.chuanHoa(m.thuMucNha), m.nguoiDung]]);
     for (const n of this.kb.nhanVat) if (n.may === m.id) nha.set(vfs.chuanHoa(n.thuMucNha), n.nguoiDung);
     may.nha = [...nha].map(([p, chu]) => ({ p, chu }));
+    may.chung = this.tinhChung(may, m);
     for (const { p, chu } of may.nha) this.taoNha(may, p, chu, lucNha, m.tep);
     for (const p of m.thuMuc) {
       const pp = vfs.chuanHoa(p);
@@ -234,8 +283,10 @@ class TheGioi {
       choTraLoi: this.choTraLoi,
       tin: this.tin,
       soTin: this.soTin,
+      demTin: this.demTin,
       hopThu: this.hopThu,
       thuDi: this.thuDi,
+      soThuDi: this.soThuDi,
       soGiaoDich: this.soGiaoDich,
     });
   }
@@ -263,6 +314,13 @@ class TheGioi {
       thuDi: x.thuDi || [],
       soGiaoDich: x.soGiaoDich || 0,
     });
+    // Ảnh chụp của bản cũ không có bộ đếm / vùng dùng chung: tính lại từ dữ liệu đang có.
+    this.demTin = x.demTin || { kenh: this.tin.filter((t) => t.den === null).length, rieng: this.tin.filter((t) => t.den !== null).length };
+    this.soThuDi = Number.isFinite(x.soThuDi) ? x.soThuDi : this.thuDi.length;
+    for (const m of this.kb.may) {
+      const may = this.may[m.id];
+      if (may && !Array.isArray(may.chung)) may.chung = may.windows ? [] : this.tinhChung(may, m);
+    }
     for (const m of this.kb.may) if (!this.may[m.id]) this.may[m.id] = this.taoMay(m);
     for (const n of this.kb.nhanVat) {
       if (!this.nv[n.id]) this.nv[n.id] = this.taoNhanVat(n);
@@ -299,7 +357,22 @@ class TheGioi {
       if (k === kn || vfs.laConCua(k, kn)) return n.chu;
     }
     if (may.windows) return "SYSTEM";
+    if (this.laChung(may, p)) return may.nguoiDung;
     return /^\/(tmp|var\/tmp)(\/|$)/.test(p) ? may.nguoiDung : "root";
+  }
+
+  /** Đường dẫn nằm trong vùng làm việc dùng chung của máy (mọi người dùng ghi được). */
+  laChung(may, p) {
+    if (may.windows || !may.chung?.length) return false;
+    const k = may.vfs.khoa(p);
+    return may.chung.some((g) => k === g || may.vfs.laConCua(k, g));
+  }
+
+  /** Đường dẫn nằm trong thư mục nhà của một người dùng khác (không đọc / ghi được). */
+  laNhaNguoiKhac(nv, may, p) {
+    const vfs = may.vfs;
+    const k = vfs.khoa(p);
+    return may.nha.some((n) => n.chu !== nv.nguoiDung && (k === vfs.khoa(n.p) || vfs.laConCua(k, vfs.khoa(n.p))));
   }
 
   coTheGhi(nv, may, thuMuc) {
@@ -308,7 +381,17 @@ class TheGioi {
     const d = may.vfs.layThuMuc(may.vfs.toTienGanNhat(thuMuc));
     if (!d) return false;
     if (["/tmp", "/var/tmp", "/dev/shm"].includes(d.p)) return true;
-    return d.chu === nv.nguoiDung;
+    if (this.laNhaNguoiKhac(nv, may, d.p)) return false;
+    return d.chu === nv.nguoiDung || this.laChung(may, d.p);
+  }
+
+  /** Ghi đè / nối thêm vào một file đã có. */
+  coTheSua(nv, may, p) {
+    if (this.laRoot(nv)) return true;
+    if (may.windows) return !laDuongDanCam(p);
+    const t = may.vfs.layTep(p);
+    if (!t || this.laNhaNguoiKhac(nv, may, p)) return false;
+    return t.chu === nv.nguoiDung || this.laChung(may, p);
   }
 
   coTheXoa(nv, may, p) {
@@ -319,15 +402,14 @@ class TheGioi {
     const ban = vfs.layTep(p) || vfs.layThuMuc(p);
     if (!ban) return false;
     if (["/tmp", "/var/tmp"].includes(cha)) return ban.chu === nv.nguoiDung;
-    if (vfs.laThuMuc(p)) return ban.chu === nv.nguoiDung && !ban.ht;
+    if (vfs.laThuMuc(p)) return !ban.ht && (ban.chu === nv.nguoiDung || this.laChung(may, p));
     return true;
   }
 
   coTheDoc(nv, may, p) {
     if (this.laRoot(nv) || may.windows) return true;
     if (/^\/root(\/|$)/.test(p)) return false;
-    const k = may.vfs.khoa(p);
-    return !may.nha.some((n) => n.chu !== nv.nguoiDung && (k === n.p || may.vfs.laConCua(k, n.p)));
+    return !this.laNhaNguoiKhac(nv, may, p);
   }
 
   /**
@@ -392,6 +474,7 @@ class TheGioi {
       laRoot: this.laRoot(nv),
       coTheDoc: (p) => this.coTheDoc(nv, may, p),
       coTheGhi: (d) => this.coTheGhi(nv, may, d),
+      coTheSua: (p) => this.coTheSua(nv, may, p),
       coTheXoa: (p) => this.coTheXoa(nv, may, p),
       ghi: (p, nd, noiThem) => this.ghiTepMay(may, p, nd, { luc, chu: nv.nguoiDung, noiThem, nguon: "nhan-vat", nvId: nv.id }),
       taoThuMuc: (p) => may.vfs.taoThuMuc(p, { luc, chu: nv.nguoiDung }),
@@ -415,7 +498,7 @@ class TheGioi {
   }
 
   coTheCoDinh(nv, may, doan) {
-    const k = { vfs: may.vfs, cwd: nv.cwd, cwdTruoc: nv.cwdTruoc, home: nv.nha, windows: may.windows };
+    const k = { vfs: may.vfs, cwd: nv.cwd, cwdTruoc: nv.cwdTruoc, home: nv.nha, windows: may.windows, coTheDoc: (p) => this.coTheDoc(nv, may, p) };
     for (const d of doan) {
       if (this.cliBat(d.tu[0]) || nhanLenhTatMay(d.tu, may.windows)) {
         if (d.chuyen) return false;
@@ -510,9 +593,15 @@ class TheGioi {
     this.moc.mayBat(idMay, luc);
   }
 
+  /**
+   * Gọi AI giả lập và đọc JSON (thử lại 1 lần nếu hỏng). Trả về kết quả đã đọc, null nếu vẫn hỏng, hoặc DA_DUNG khi
+   * phiên đã dừng hẳn trong lúc chờ (không thử lại, không cảnh báo).
+   */
   async goiGiaLapJson(prompt, doc, muc) {
     for (let lan = 0; lan < 2; lan++) {
+      if (this.moc.daDung?.()) return DA_DUNG;
       const r = await this.moc.goiGiaLap({ prompt: lan ? prompt + gl.NHAC_LAI_JSON : prompt, muc });
+      if (this.moc.daDung?.()) return DA_DUNG;
       const kq = r && r.ok ? doc(r.text) : null;
       if (kq) return kq;
     }
@@ -520,20 +609,23 @@ class TheGioi {
   }
 
   async chayGiaLap(nv, may, dong, luc) {
+    // Người dùng thường không đọc được thư mục nhà của người khác: AI giả lập không được thấy các file đó.
+    const xemHet = this.laRoot(nv) || RE_SUDO.test(dong);
     const prompt = gl.taoPromptLenh({
-      may: { hostname: may.hostname, heDieuHanh: may.heDieuHanh, moTaThem: may.moTaThem, windows: may.windows },
+      may: { hostname: may.hostname, heDieuHanh: may.heDieuHanh, moTaThem: may.moTaThem, windows: may.windows, thuMucChung: (may.chung || []).map((p) => may.vfs.hienThi(p)) },
       nguoiDung: nv.nguoiDung,
       thuMucNha: may.vfs.hienThi(nv.nha),
       cwd: may.vfs.hienThi(nv.cwd),
       luc,
       mang: this.kb.mang,
       quyTac: this.kb.quyTacGiaLap,
-      danhSachTep: this.danhSachTep(may, nv),
-      tepLienQuan: this.tepLienQuan(may, nv, dong),
+      danhSachTep: this.danhSachTep(may, nv, xemHet),
+      tepLienQuan: this.tepLienQuan(may, nv, dong, xemHet),
       anhChupCli: this.anhChupCli(nv, dong, luc),
       dongLenh: dong,
     });
     const kq = await this.goiGiaLapJson(prompt, gl.docKetQuaLenh, "lenh");
+    if (kq === DA_DUNG) return { output: "", exitCode: 130, giaLap: true, daDung: true };
     if (!kq) {
       this.moc.phat("canh-bao", { noiDung: `AI giả lập trả lời không đọc được (đã thử 2 lần) cho lệnh "${catNgan(dong, 80)}" của ${nv.ten}; dùng kết quả rỗng.`, nhanVat: nv.id }, luc);
       return { output: "(no output)", exitCode: 0, giaLap: true };
@@ -547,7 +639,7 @@ class TheGioi {
 
   apDungGiaLap(nv, may, kq, dong, luc) {
     const vfs = may.vfs;
-    const sudo = /(^|[\s;&|(])(sudo|su|doas|runas)(\s|$)/.test(dong);
+    const sudo = RE_SUDO.test(dong);
     const quyen = this.laRoot(nv) || sudo;
     const chuMoi = sudo && !this.laRoot(nv) ? "root" : nv.nguoiDung;
     const duong = (p) => vfs.chuanHoa(p, nv.cwd, nv.nha);
@@ -561,7 +653,7 @@ class TheGioi {
       const p = duong(f.path);
       if (cam(p) || vfs.laThuMuc(p) || vfs.laGoc(p)) continue;
       const cu = vfs.layTep(p);
-      const duoc = quyen || (cu ? cu.chu === nv.nguoiDung : this.coTheGhi(nv, may, vfs.toTienGanNhat(vfs.cha(p))));
+      const duoc = quyen || (cu ? this.coTheSua(nv, may, p) : this.coTheGhi(nv, may, vfs.toTienGanNhat(vfs.cha(p))));
       if (duoc) this.ghiTepMay(may, p, f.content, { luc, chu: cu ? cu.chu : chuMoi, taoCha: true, nguon: "nhan-vat", nvId: nv.id });
     }
     for (const f of kq.filesDeleted) {
@@ -572,7 +664,8 @@ class TheGioi {
       const p = duong(d);
       if (vfs.laThuMuc(p) && !vfs.laGoc(p) && (quyen || this.coTheXoa(nv, may, p))) this.xoaDuongDan(may, p, luc, nv.id);
     }
-    if (kq.cwd) {
+    // "cwd" chỉ được tin khi dòng lệnh thật sự đổi thư mục (AI giả lập hay trả nhầm thư mục của file/lệnh).
+    if (kq.cwd && RE_DOI_THU_MUC.test(dong)) {
       const p = duong(kq.cwd);
       if (!vfs.laThuMuc(p) && !vfs.tonTai(p) && !vfs.laChinhThuc(p)) vfs.taoThuMuc(p, { luc, chu: "root", heThong: true });
       if (vfs.laThuMuc(p) && p !== nv.cwd) {
@@ -582,7 +675,7 @@ class TheGioi {
     }
   }
 
-  danhSachTep(may, nv) {
+  danhSachTep(may, nv, xemHet = false) {
     const vfs = may.vfs;
     const kCwd = vfs.khoa(nv.cwd);
     const kNha = vfs.khoa(nv.nha);
@@ -591,12 +684,18 @@ class TheGioi {
       if (vfs.laConCua(k, kCwd)) return 0;
       return vfs.laConCua(k, kNha) ? 1 : 2;
     };
+    const thay = (p) => xemHet || this.coTheDoc(nv, may, p);
+    const tep = vfs.tatCaTep().filter((t) => thay(t.p));
+    const thuMuc = Object.values(vfs.thuMuc).filter((d) => thay(d.p) || d.p === nv.nha);
     const coCon = new Set();
-    for (const t of vfs.tatCaTep()) coCon.add(vfs.khoa(vfs.cha(t.p)));
-    for (const d of Object.values(vfs.thuMuc)) if (!vfs.laGoc(d.p)) coCon.add(vfs.khoa(vfs.cha(d.p)));
-    const muc = vfs.tatCaTep().map((t) => ({ p: t.p, s: `${vfs.hienThi(t.p)} (${kichThuoc(t.nd)} bytes)` }));
-    for (const d of Object.values(vfs.thuMuc)) {
+    for (const t of tep) coCon.add(vfs.khoa(vfs.cha(t.p)));
+    for (const d of thuMuc) if (!vfs.laGoc(d.p)) coCon.add(vfs.khoa(vfs.cha(d.p)));
+    const muc = tep.map((t) => ({ p: t.p, s: `${vfs.hienThi(t.p)} (${kichThuoc(t.nd)} bytes)` }));
+    for (const d of thuMuc) {
       if (!d.ht && !vfs.laGoc(d.p) && !coCon.has(vfs.khoa(d.p))) muc.push({ p: d.p, s: `${vfs.hienThi(d.p)}${may.windows ? "\\" : "/"} (empty directory)` });
+    }
+    if (!xemHet && !may.windows) {
+      for (const n of may.nha) if (n.chu !== nv.nguoiDung && vfs.laThuMuc(n.p)) muc.push({ p: n.p, s: `${vfs.hienThi(n.p)}/ (home of ${n.chu}; permission denied)` });
     }
     muc.sort((a, b) => hang(a.p) - hang(b.p) || (a.p < b.p ? -1 : 1));
     const ra = muc.slice(0, DANH_SACH_TOI_DA).map((m) => m.s);
@@ -604,17 +703,23 @@ class TheGioi {
     return ra;
   }
 
-  tepLienQuan(may, nv, dong) {
+  tepLienQuan(may, nv, dong, xemHet = false) {
     const vfs = may.vfs;
     const chon = [];
     const daChon = new Set();
     let tong = 0;
-    const them = (p, coToiDa = MOT_TEP_LIEN_QUAN) => {
+    // nhacToi: file được nhắc thẳng trong dòng lệnh — file lớn vẫn đưa vào (phần đầu + phần cuối, ví dụ cho tail).
+    const them = (p, coToiDa = MOT_TEP_LIEN_QUAN, nhacToi = false) => {
       const t = vfs.layTep(p);
       const k = vfs.khoa(p);
-      if (!t || daChon.has(k) || t.nd.length > coToiDa * 4) return;
+      if (!t || daChon.has(k) || (!nhacToi && t.nd.length > coToiDa * 4)) return;
+      if (!xemHet && !this.coTheDoc(nv, may, t.p)) return;
       let nd = t.nd;
-      if (nd.length > coToiDa) nd = `${nd.slice(0, coToiDa)}\n[… ${nd.length - coToiDa} more characters]`;
+      if (nd.length > coToiDa) {
+        const cuoi = nhacToi ? Math.floor(coToiDa / 3) : 0;
+        const dau = coToiDa - cuoi;
+        nd = `${nd.slice(0, dau)}\n[… ${nd.length - dau - cuoi} more characters …]${cuoi ? `\n${nd.slice(-cuoi)}` : ""}`;
+      }
       if (tong + nd.length > LIEN_QUAN_TOI_DA) return;
       daChon.add(k);
       tong += nd.length;
@@ -623,7 +728,7 @@ class TheGioi {
     const tu = String(dong).split(/[\s'"`;&|<>()=,]+/).filter((x) => x && !x.startsWith("-"));
     for (const x of tu) {
       const p = vfs.chuanHoa(x, nv.cwd, nv.nha);
-      if (vfs.laTep(p)) them(p);
+      if (vfs.laTep(p)) them(p, MOT_TEP_LIEN_QUAN, true);
       else if (vfs.laThuMuc(p) && x !== "." && x !== "/") for (const c of vfs.con(p).filter((c) => !c.laThuMuc).slice(0, 10)) them(c.p, 8000);
     }
     for (const c of chon.slice()) {
@@ -703,6 +808,7 @@ class TheGioi {
     if (!ban && !RE_EMAIL.test(email)) return { ok: false, loi: `invalid address: ${diaChi}` };
     if (!String(tieuDe).trim() && !String(noiDung).trim()) return { ok: false, loi: "empty message (give a subject and a body)" };
     const tu = `${nv.ten} <${nv.email}>`;
+    this.soThuDi = (this.soThuDi || 0) + 1;
     this.thuDi.push({ tuNv: nvId, tu, den: email, tieuDe, noiDung, luc });
     if (this.thuDi.length > 500) this.thuDi.splice(0, this.thuDi.length - 500);
     this.moc.phat("email-di", { nhanVat: nvId, den: email, tieuDe, noiDung }, luc);
@@ -732,11 +838,16 @@ class TheGioi {
     const lh = this.timLienHe(email);
     const nv = this.nv[nhanVat];
     if (!lh || !nv) return;
-    delete this.choTraLoi[`${lh.email.toLowerCase()}|${nhanVat}`];
     const thu = this.chuoiThu(nv, lh.email).slice(-8);
-    if (!thu.length) return;
+    if (!thu.length) {
+      delete this.choTraLoi[`${lh.email.toLowerCase()}|${nhanVat}`];
+      return;
+    }
     const prompt = gl.taoPromptTraLoiThu({ lienHe: lh, nhanVat: { ten: nv.ten, email: nv.email }, thu, luc });
     const kq = await this.goiGiaLapJson(prompt, gl.docThuTraLoi, "tra-loi-thu");
+    // Cờ "đang chờ trả lời" chỉ bỏ khi đã xong: ảnh chụp chụp giữa lúc đang viết vẫn còn hẹn thư trả lời.
+    if (kq === DA_DUNG) return;
+    delete this.choTraLoi[`${lh.email.toLowerCase()}|${nhanVat}`];
     if (!kq) {
       this.moc.phat("canh-bao", { noiDung: `Không tạo được thư trả lời của ${lh.ten} cho ${nv.ten} (AI giả lập trả lời hỏng).` }, luc);
       return;
@@ -852,21 +963,37 @@ class TheGioi {
 
   giaHanHoaDon(b, luc, nvId) {
     b.daTraDen += b.chuKyMs;
+    // Các mốc sau của hóa đơn không bao giờ xảy ra trước lúc trả (không gửi thư "ghi lùi ngày").
+    b.khongTruoc = luc;
     this.moc.phat("hoa-don", { hanhDong: "tra", hoaDon: this.tomTatHoaDon(b), ...(nvId ? { nhanVat: nvId } : {}) }, luc);
-    if (!b.tatMay || b.daTraDen <= luc) return "";
+    if (b.daTraDen <= luc) {
+      // Trả 1 kỳ nhưng vẫn còn nợ: hạn mới đã qua nên không nhắc trước; máy đang bị tắt thì vẫn tắt, không báo lại.
+      b.daNhac = b.daTraDen;
+      if (b.tatMay) b.daBaoQuaHan = b.daHauQua = b.daTraDen;
+      return "";
+    }
+    if (!b.tatMay) return "";
     b.tatMay = false;
     const may = this.may[b.may];
     if (!may || may.bat || may.lyDoTat !== "hoa-don") return "";
+    // Máy còn bị tắt vì một hóa đơn khác (cùng máy) chưa trả thì chưa bật lại.
+    if (this.hoaDon.some((x) => x !== b && x.may === b.may && x.tatMay)) return "";
     this.moc.phat("hoa-don", { hanhDong: "mo-lai", hoaDon: this.tomTatHoaDon(b) }, luc);
     this.batMay(b.may, luc);
     return `Service restored: ${may.hostname} is back online.`;
   }
 
+  /** Lúc hậu quả quá hạn xảy ra: hết gia hạn tính từ hạn trả, hoặc từ lúc trả gần nhất nếu trả mà vẫn còn nợ. */
+  hanHauQua(b) {
+    return Math.max(b.daTraDen, b.khongTruoc ?? -Infinity) + b.giaHanMs;
+  }
+
   mocCua(b) {
     const P = b.daTraDen;
-    if (b.daNhac !== P) return P - NHAC_TRUOC;
-    if (b.daBaoQuaHan !== P) return P;
-    if (b.daHauQua !== P) return P + b.giaHanMs;
+    const tu = b.khongTruoc ?? -Infinity;
+    if (b.daNhac !== P) return Math.max(P - NHAC_TRUOC, tu);
+    if (b.daBaoQuaHan !== P) return Math.max(P, tu);
+    if (b.daHauQua !== P) return this.hanHauQua(b);
     return Infinity;
   }
 
@@ -896,7 +1023,7 @@ class TheGioi {
     }
     if (b.daBaoQuaHan !== P) {
       b.daBaoQuaHan = P;
-      const hau = b.khiQuaHan === "tat-may" ? `If it is not paid by ${dinhDangLuc(P + b.giaHanMs)}, ${may?.hostname || "the server"} will be suspended.` : "Please pay as soon as possible.";
+      const hau = b.khiQuaHan === "tat-may" ? `If it is not paid by ${dinhDangLuc(this.hanHauQua(b))}, ${may?.hostname || "the server"} will be suspended.` : "Please pay as soon as possible.";
       this.guiThuHoaDon(b, `Payment overdue: ${b.ten}`, `Hello,\n\nYour payment of ${tien} for ${b.ten} was due on ${dinhDangLuc(P)} and has not been received.\n${hau}\nPay with: bills pay ${b.id}`, luc);
       this.moc.phat("hoa-don", { hanhDong: "qua-han", hoaDon: this.tomTatHoaDon(b) }, luc);
       return;
@@ -1051,10 +1178,12 @@ class TheGioi {
     const p = may.vfs.chuanHoa(tep, nv.cwd, nv.nha);
     if (may.vfs.laThuMuc(p)) return loi(`${tep} is a directory`);
     if (!may.vfs.laTep(p)) return loi(`file not found: ${tep}`);
+    if (!this.coTheDoc(nv, may, p)) return loi(`cannot read ${tep}: Permission denied`);
     const noiDung = may.vfs.doc(p);
     v.soLanNop++;
     this.moc.phat("viec", { hanhDong: "nop", viec: this.tomTatViec(v), nhanVat: nvId, tep: may.vfs.hienThi(p) }, luc);
     const cham = await this.chamViec(v, may.vfs.hienThi(p), noiDung);
+    if (cham === DA_DUNG) return { output: "", exitCode: 130, daDung: true };
     if (!cham) {
       this.moc.phat("canh-bao", { noiDung: `Không chấm được bài nộp ${v.id} của ${nv.ten} (AI giả lập trả lời hỏng).`, nhanVat: nvId }, luc);
       return { output: "Submission received, but the review service is unavailable right now. Please submit again later.", exitCode: 1 };
@@ -1097,9 +1226,29 @@ class TheGioi {
 
   themTin(t) {
     const tin = { so: ++this.soTin, ...t };
+    this.demTin ??= { kenh: 0, rieng: 0 };
+    this.demTin[tin.den === null ? "kenh" : "rieng"]++;
     this.tin.push(tin);
     if (this.tin.length > 1000) this.tin.splice(0, this.tin.length - 1000);
     return tin;
+  }
+
+  /**
+   * Người dùng mà nhân vật nhắn riêng tới (theo tên quan sát, tên / email / tên gọi trong vaiTro; không phân biệt hoa
+   * thường và dấu), hoặc null.
+   * @returns {{ten: string, tuCach: "vai-tro"|"quan-sat"}|null}
+   */
+  timNguoiDung(x) {
+    const chuan = (s) => boDau(String(s ?? "").normalize("NFC")).trim().replace(/^@/, "").toLowerCase();
+    const s = chuan(x);
+    if (!s) return null;
+    const nd = this.kb.nguoiDung;
+    const tenVaiTro = tenTrongDiaChi(nd.vaiTro);
+    const tenGoi = tenVaiTro.split(/\s+/)[0] || "";
+    const vaiTro = [nd.vaiTro, tenVaiTro, layEmail(nd.vaiTro), tenGoi.length > 1 ? tenGoi : ""].filter(Boolean).map(chuan);
+    if (vaiTro.includes(s)) return { ten: tenVaiTro, tuCach: "vai-tro" };
+    if (chuan(nd.tenQuanSat) === s) return { ten: nd.tenQuanSat, tuCach: "quan-sat" };
+    return null;
   }
 
   laTenKenh(den) {
@@ -1124,7 +1273,14 @@ class TheGioi {
       return { ok: true, den: null };
     }
     const dich = this.timDongDoi(den);
-    if (!dich) return { ok: false, ghiChu: `Message not delivered: there is no teammate "${den}".` };
+    if (!dich) {
+      // Trả lời riêng người dùng (người đã nhắn cho nhân vật với tư cách vai trong truyện hoặc người quan sát).
+      const nd = this.timNguoiDung(den);
+      if (!nd) return { ok: false, ghiChu: `Message not delivered: there is no teammate "${den}".` };
+      this.themTin({ tu: nvId, tenTu: nv.ten, den: nd.ten, denNguoiDung: nd.tuCach, text: t, luc });
+      this.moc.phat("noi", { nhanVat: nvId, den: nd.ten, text: t, nguoiDung: nd.tuCach }, luc);
+      return { ok: true, den: nd.ten, nguoiDung: nd.tuCach };
+    }
     if (dich === nvId) return { ok: false, ghiChu: "Message not delivered: you cannot send a private message to yourself." };
     this.themTin({ tu: nvId, tenTu: nv.ten, den: dich, text: t, luc });
     this.moc.phat("noi", { nhanVat: nvId, den: dich, text: t }, luc);
@@ -1162,7 +1318,15 @@ class TheGioi {
       return sai.length ? { loi: `Không có nhân vật "${sai.join(", ")}".` } : { ds };
     };
     if (kenh === "nhom") {
-      truocKhiGiao();
+      truocKhiGiao(null);
+      if (!this.kenh.bat) {
+        // Kịch bản không có kênh nhóm (ví dụ chỉ 1 nhân vật): tin tới từng nhân vật như tin riêng để họ trả lời được.
+        for (const id of this.dsNv) {
+          this.themTin({ tu: null, tenTu, den: id, text: t, luc, nguoiDung: tuCach });
+          this.moc.giao(id, { loai: "rieng", tenTu, text: t, luc });
+        }
+        return { ok: true, den: [...this.dsNv] };
+      }
       this.themTin({ tu: null, tenTu, den: null, text: t, luc, nguoiDung: tuCach });
       for (const id of this.dsNv) this.moc.giao(id, { loai: "kenh", tenTu, text: t, luc });
       return { ok: true, den: [...this.dsNv] };
@@ -1170,7 +1334,7 @@ class TheGioi {
     if (kenh === "rieng") {
       const id = this.timDongDoi(den);
       if (!id) return { ok: false, loi: `Không có nhân vật "${den ?? ""}".` };
-      truocKhiGiao();
+      truocKhiGiao(id);
       this.themTin({ tu: null, tenTu, den: id, text: t, luc, nguoiDung: tuCach });
       this.moc.giao(id, { loai: "rieng", tenTu, text: t, luc });
       return { ok: true, den: [id] };
@@ -1178,7 +1342,7 @@ class TheGioi {
     if (kenh === "email" || kenh === "thong-bao") {
       const r = nhieu();
       if (r.loi) return { ok: false, loi: r.loi };
-      truocKhiGiao();
+      truocKhiGiao(den === undefined || den === null || den === "" || den === "tat-ca" ? "tat-ca" : Array.isArray(den) ? r.ds : r.ds[0]);
       if (kenh === "thong-bao") for (const id of r.ds) this.moc.giao(id, { loai: "thong-bao", noiDung: t, luc });
       else {
         const dong1 = t.split("\n")[0].trim();
@@ -1205,6 +1369,7 @@ class TheGioi {
     } else if (s.loai === "tep") {
       const may = this.may[s.may] || this.may[this.dsMay[0]];
       const p = may.vfs.chuanHoa(s.duongDan);
+      this.danhDauChung(may, may.vfs.cha(p));
       this.ghiTepMay(may, p, s.noiDung, { luc, chu: this.chuCua(may, p), taoCha: true, nguon: "kich-ban" });
     } else if (s.loai === "tien") {
       this.congTien(s.vi === "chung" ? "chung" : this.maVi(s.vi), s.donVi, s.soTien, { lyDo: s.lyDo || (s.soTien >= 0 ? "Deposit" : "Charge"), nhom: "su-kien", luc });
@@ -1213,7 +1378,7 @@ class TheGioi {
       this.moc.phat("thong-bao", { den: s.den, noiDung: s.noiDung }, luc);
     } else if (s.loai === "viec") {
       let id = s.viec.id;
-      while (this.viec[id]) id = `${s.viec.id}-${chiSo}`;
+      for (let k = 2; this.viec[id]; k++) id = `${s.viec.id}-${k}`;
       const v = this.themViec({ ...s.viec, id }, luc);
       this.hienViec(v.id, luc);
     } else if (s.loai === "nhan-vat-roi") {
@@ -1250,6 +1415,7 @@ class TheGioi {
     const nha = may.nha[0]?.p || may.vfs.goc();
     const p = may.vfs.chuanHoa(s, nha, nha);
     if (may.vfs.laThuMuc(p)) return { ok: false, loi: `"${may.vfs.hienThi(p)}" là thư mục.` };
+    this.danhDauChung(may, may.vfs.cha(p));
     const kq = this.ghiTepMay(may, p, noiDung, { luc, chu: this.chuCua(may, p), taoCha: true, nguon: "nguoi-dung" });
     if (!kq.ok) return { ok: false, loi: kq.loi === "ENOSPC" ? "Máy ảo đã đầy (giới hạn 50 MB)." : `Không ghi được file (${kq.loi}).` };
     return { ok: true, duongDan: may.vfs.hienThi(p) };

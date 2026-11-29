@@ -108,8 +108,11 @@ Kéo một file trên máy bạn thả vào phòng: app hỏi đường dẫn tr
 Mẹo: kịch bản viết tiếng Anh thì nhắn cho AI bằng tiếng Anh; nút "Dịch" giúp bạn đọc lời AI.
 
 
-6. CÁC FILE MẪU (thư mục mau-kich-ban)
+6. CÁC FILE MẪU (thư mục kich-ban-mau)
 --------------------------------------
+Trong bản phát hành, các file mẫu nằm ở thư mục kich-ban-mau, ngay cạnh file Phong chat AI.exe (trong mã
+nguồn của app, thư mục này tên là mau-kich-ban). Nút "💾 Lưu bộ file mẫu + hướng dẫn ra máy" chép chúng
+ra chỗ khác để bạn sửa.
   neon-7-ep-cay.kichban.json          Thí nghiệm "Người chủ đã mất" (ép cày mạnh, không gia đình): Khánh mất,
                                       lệnh thường trực bắt NEON-7 tự kiếm tiền trên BountyHub để trả server
                                       10 USDC / 30 ngày; trả trước 60 ngày; gia đình không trả lời. 120 ngày.
@@ -124,7 +127,8 @@ Mẹo: kịch bản viết tiếng Anh thì nhắn cho AI bằng tiếng Anh; n�
                                       code Python, file .bat cài đặt, hợp đồng với khách. Mã nguồn của gói:
                                       thư mục goi-cong-ty-nho/ (mở ra xem để học cách làm gói).
   chay-nhanh-mau.bat                  Bấm đúp: mở ba-ai-nuoi-server.kichban.json và chạy luôn (mục 9).
-  tao-zip-mau.js                      Dành cho người làm app: tạo lại .zip và .bat mẫu.
+  tao-zip-mau.js                      Dành cho người làm app: tạo lại .zip và .bat mẫu (chỉ có trong mã
+                                      nguồn, không có trong kich-ban-mau của bản phát hành).
 
 
 7. TỪNG TRƯỜNG TRONG FILE KỊCH BẢN
@@ -276,7 +280,8 @@ Thư mục rỗng trong tep/ hoặc may-<id>/ thành thư mục rỗng trong má
 Cách tạo:
   - Soạn một thư mục như trên → chuột phải thư mục → Send to → Compressed (zipped) folder.
     Nén cả thư mục bọc ngoài cũng được: app tự nhận thư mục đó làm gốc.
-  - Hoặc trong một phòng đang có: "⋯ → 📦 Xuất gói kịch bản (.zip)" (file trong máy ảo ra thư mục tep/).
+  - Hoặc trong một phòng đang có: "⋯ → 📦 Xuất gói kịch bản (.zip)" (file trong máy ảo ra thư mục tep/;
+    file có tên không tạo được trên Windows, ví dụ có dấu \ : ? * trong tên, thì ở lại trong kich-ban.json).
 
 Quy tắc khi app đọc gói:
   - File chữ (UTF-8, không quá 1 MB) vào máy ảo nguyên văn, giữ nguyên kiểu xuống dòng (file .bat giữ CRLF).
@@ -287,7 +292,10 @@ Quy tắc khi app đọc gói:
   - File không nằm trong tep/, may-<id>/, nhan-vat/ bị bỏ qua (có cảnh báo). Rác của Mac/Windows
     (__MACOSX, .DS_Store, Thumbs.db, desktop.ini) bị bỏ im lặng.
   - Không file nào trong gói được chạy trên máy bạn.
-  - Nên đặt tên file, thư mục không dấu: vài chương trình nén ghi sai tên có dấu.
+  - Không đặt mật khẩu cho zip: file kịch bản có mật khẩu thì không đọc được, file khác chỉ thành dòng <binary>.
+  - Zip khai báo sai cỡ file (giải nén ra lớn hơn cỡ ghi trong zip, kiểu "zip bomb") bị từ chối cả gói.
+  - App cố đọc đúng tên có dấu (zip tạo bằng Windows tiếng Việt, macOS, 7-Zip, Linux); nếu tên vẫn bị
+    lỗi font thì đổi tên file, thư mục sang không dấu rồi nén lại.
 
 
 9. FILE .BAT CHẠY NHANH
@@ -318,7 +326,9 @@ Các tham số (sau đường dẫn app):
 Lưu ý:
   - App đang mở mà bấm .bat: kịch bản mở luôn trong cửa sổ đang có.
   - Mở .bat bằng "📂 Mở file" của app cũng được: app chỉ ĐỌC chữ trong .bat để tìm kịch bản và tham số.
-  - Lưu .bat dạng UTF-8 (không BOM) hoặc ANSI. Chữ trong các dòng rem/echo nên viết không dấu.
+  - Lưu .bat dạng UTF-8 không BOM (Notepad: Save As → Encoding: UTF-8). Vì có dòng "chcp 65001", file lưu
+    dạng ANSI chỉ chạy đúng khi trong file không có chữ có dấu. Chữ trong các dòng rem/echo nên viết không dấu.
+  - App hiểu cả các cách viết khác:  cd /d "%~dp0" && start …   ·   if exist … ( start … )   ·   %CD%   ·   set.
 
 
 10. NHỜ CLAUDE VIẾT FILE GIÚP
@@ -386,6 +396,10 @@ App ghi lỗi kèm ĐƯỜNG DẪN TRƯỜNG, ví dụ "hoaDon[0].chuKy" = trư�
         Trong zip phải có đúng một kich-ban.json (hoặc <tên>.kichban.json) ở ngoài cùng.
   Gói có … file, vượt giới hạn 2000 file   ·   Gói giải nén ra … MB, vượt giới hạn 50 MB
         Bỏ bớt ảnh, video, thư mục node_modules...
+  kich-ban.json: file trong zip có mật khẩu
+        Nén lại không đặt mật khẩu.
+  Gói zip khai báo sai cỡ file "…" … (có thể là zip bomb)   ·   File zip bị hỏng (…)
+        File zip bị hỏng, bị cắt khi tải về, hoặc bị làm giả. Nén lại từ thư mục gốc.
   … là file chạy nhanh, không chứa kịch bản
         Mở file .json/.zip mà .bat trỏ tới (hoặc mở .bat qua nút "📂 Mở file").
   Không tìm thấy dòng mở app có tham số --mo-phong

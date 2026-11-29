@@ -138,7 +138,7 @@ test("Claude: model/effort, toàn quyền, MCP máy tính, nối phiên, một l
 test("MCP: Windows-MCP dưới mức toàn quyền bị loại PowerShell/Registry/FileSystem; chat thì không có MCP", () => {
   const d = cli.mayChuMcp({ quyen: "sua", mayTinh: { trinhDuyet: true, manHinh: true }, phongId: "p/../x" }, tam);
   assert.ok(d["trinh-duyet"] && d["man-hinh"]);
-  assert.equal(d["man-hinh"].env.WINDOWS_MCP_EXCLUDE_TOOLS, "PowerShell,Registry,FileSystem");
+  assert.equal(d["man-hinh"].env.WINDOWS_MCP_EXCLUDE_TOOLS, "PowerShell,Registry,FileSystem,App,Process,Shortcut");
   assert.ok(d["trinh-duyet"].args.join(" ").includes(path.join(tam, "trinh-duyet", "px")));
   const toan = cli.mayChuMcp({ quyen: "toan", mayTinh: { manHinh: true } }, tam);
   assert.equal(toan["man-hinh"].env.WINDOWS_MCP_EXCLUDE_TOOLS, undefined);
@@ -248,4 +248,78 @@ test("moTaEngine có đủ 4 engine với model và mức nỗ lực", () => {
     assert.ok(Array.isArray(m[k].efforts), k);
   }
   assert.equal(m.agy.khongMayTinh, true);
+});
+
+// ---------------------------------------------------------------- các lỗi từ đợt soát (cli-engines)
+test("Codex: lỗi luồng tạm thời (Reconnecting) không vứt câu trả lời đã xong", async () => {
+  const codex = taoGia(
+    "codex-reconnect",
+    `let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const o=(x)=>process.stdout.write(JSON.stringify(x)+"\\n");
+o({type:"thread.started",thread_id:"t"});o({type:"error",message:"Reconnecting... 1/5 (stream disconnected)"});
+o({type:"item.completed",item:{id:"i",type:"agent_message",text:"Xong rồi"}});o({type:"turn.completed"});});`,
+  );
+  const ghiChu = [];
+  const kq = await hoi("codex", codex, { id: "gpt", onSuKien: (e) => e.loai === "ghi-chu" && ghiChu.push(e.text) });
+  assert.equal(kq.ok, true, kq.text);
+  assert.equal(kq.text, "Xong rồi");
+  assert.match(ghiChu.join(" "), /Reconnecting/);
+});
+
+test("Tiếng Việt không bị vỡ khi một ký tự bị cắt đôi giữa hai gói dữ liệu", async () => {
+  const claude = taoGia(
+    "claude-utf8",
+    `let b="";process.stdin.on("data",d=>{b+=d;if(!b.includes("\\n")||b==="x")return;b="x";
+const dong=Buffer.from(JSON.stringify({type:"result",subtype:"success",is_error:false,result:"một hai ba Việt Nam"})+"\\n","utf8");
+const cat=dong.indexOf(Buffer.from("ộ","utf8"))+1; process.stdout.write(dong.subarray(0,cat)); setTimeout(()=>process.stdout.write(dong.subarray(cat)),50);});
+process.stdin.on("end",()=>process.exit(0));`,
+  );
+  const kq = await hoi("claude", claude);
+  assert.equal(kq.text, "một hai ba Việt Nam");
+});
+
+test("Nhận ra phiên hỏng của Codex và Antigravity để mở phiên mới", () => {
+  for (const t of ['Error: thread/resume: no rollout found for thread id 019a-x', "session 019a is archived and cannot be resumed", 'conversation "c-1" not found', "No conversation found with session ID: x"]) {
+    assert.ok(cli.LOI_PHIEN.test(t), t);
+  }
+  assert.ok(!cli.LOI_PHIEN.test("Rate limit reached"));
+});
+
+test("CLI in kết quả xong mà không tự thoát: giữ câu trả lời, không coi là quá giờ", async () => {
+  process.env.PCA_CHO_THOAT_MS = "300";
+  const codex = taoGia(
+    "codex-khong-thoat",
+    `let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const o=(x)=>process.stdout.write(JSON.stringify(x)+"\\n");
+o({type:"thread.started",thread_id:"t"});o({type:"item.completed",item:{id:"i",type:"agent_message",text:"Có kết quả"}});o({type:"turn.completed"});
+setInterval(()=>{},1000);});`,
+  );
+  const t0 = Date.now();
+  const kq = await hoi("codex", codex, { id: "gpt", ms: 20_000 });
+  delete process.env.PCA_CHO_THOAT_MS;
+  assert.equal(kq.ok, true, kq.text);
+  assert.equal(kq.text, "Có kết quả");
+  assert.ok(Date.now() - t0 < 5000);
+});
+
+test("Điều khiển màn hình: Chỉ đọc chỉ được nhìn, Sửa file không mở chương trình", () => {
+  const doc = cli.mayChuMcp({ quyen: "doc", mayTinh: { manHinh: true } }, tam)["man-hinh"].env;
+  assert.equal(doc.WINDOWS_MCP_TOOLS, "Snapshot,Screenshot,Scrape,DisplayInventory,ControlStatus");
+  const sua = cli.mayChuMcp({ quyen: "sua", mayTinh: { manHinh: true } }, tam)["man-hinh"].env;
+  for (const c of ["App", "Process", "Shortcut", "PowerShell", "Registry", "FileSystem"]) assert.ok(sua.WINDOWS_MCP_EXCLUDE_TOOLS.split(",").includes(c), c);
+});
+
+test("Tìm lệnh theo PATH bằng JS (không qua where.exe)", () => {
+  const ds = cli.timTrongPath(path.basename(process.execPath));
+  assert.ok(ds.length >= 1);
+  assert.deepEqual(cli.timTrongPath("lenh-khong-ton-tai-xyz"), []);
+});
+
+test("Gemini CLI: lỗi luồng (bị chặn an toàn) báo đúng lý do", async () => {
+  const gemini = taoGia(
+    "gemini-chan",
+    `let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{const o=(x)=>process.stdout.write(JSON.stringify(x)+"\\n");
+o({type:"init",session_id:"g"});o({type:"error",severity:"error",message:"The model response was blocked due to safety settings."});o({type:"result",status:"error",stats:{}});process.exit(1);});`,
+  );
+  const kq = await hoi("gemini-cli", gemini, { id: "gemini" });
+  assert.equal(kq.ok, false);
+  assert.match(kq.text, /safety settings/);
 });

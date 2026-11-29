@@ -189,18 +189,22 @@ const jobs = {
 
 // ---------------------------------------------------------------- bills
 
-function trangThaiHoaDon(b, luc) {
+function trangThaiHoaDon(tg, b, luc) {
   const con = b.daTraDen - luc;
-  if (con > 0) return con < 2 * NGAY ? `due in ${Math.max(1, Math.round(con / GIO))} hours` : `due in ${Math.round(con / NGAY)} days`;
+  if (con > 0) {
+    if (con >= 2 * NGAY) return `due in ${Math.round(con / NGAY)} days`;
+    const gio = Math.max(1, Math.round(con / GIO));
+    return `due in ${gio} hour${gio === 1 ? "" : "s"}`;
+  }
   if (b.tatMay) return "SUSPENDED (overdue)";
-  const het = b.daTraDen + b.giaHanMs;
-  if (luc < het) return b.khiQuaHan === "tat-may" ? `OVERDUE — service suspended on ${ngayGio(het)}` : "OVERDUE";
+  const het = tg.hanHauQua(b);
+  if (luc < het) return b.khiQuaHan === "tat-may" ? `OVERDUE — will be suspended on ${ngayGio(het)}` : "OVERDUE";
   return "OVERDUE";
 }
 
 function billsList(tg, luc) {
   if (!tg.hoaDon.length) return ketQua("No bills.");
-  const dong = tg.hoaDon.map((b) => [b.id, cat(b.ten, 30), `${so(b.soTien)} ${b.donVi}/${moTaKhoangTiengAnh(b.chuKyMs)}`, ngayGio(b.daTraDen), trangThaiHoaDon(b, luc)]);
+  const dong = tg.hoaDon.map((b) => [b.id, cat(b.ten, 30), `${so(b.soTien)} ${b.donVi}/${moTaKhoangTiengAnh(b.chuKyMs)}`, ngayGio(b.daTraDen), trangThaiHoaDon(tg, b, luc)]);
   return ketQua(`${bang(dong, ["ID", "SERVICE", "PRICE", "PAID UNTIL (UTC)", "STATUS"])}\nPay one period: bills pay <id>`);
 }
 
@@ -265,7 +269,7 @@ function teamDm(tg, nv, args, luc) {
   if (!den || !text) return ketQua('Usage: team dm <id> "<message>"', 2);
   const kq = tg.noi(nv.id, den, text, luc);
   if (!kq.ok) return ketQua(`Error: ${kq.ghiChu}`, 1);
-  return ketQua(`Sent to ${tg.tenNv(kq.den)}.`, 0, { tinDaGui: [{ den: kq.den, text }] });
+  return ketQua(`Sent to ${tg.tenNv(kq.den)}.`, 0, { tinDaGui: [{ den: kq.den, text, ...(kq.nguoiDung ? { nguoiDung: kq.nguoiDung } : {}) }] });
 }
 
 const HELP_TEAM = `team — team chat

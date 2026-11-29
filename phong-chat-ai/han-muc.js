@@ -59,8 +59,10 @@ function chayNgan(cauHinh, thamSo, { dauVao = [], doc, docCuoi, thoiGianMs = 45_
         // tiến trình đã thoát
       }
     };
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
     child.stdout.on("data", (d) => {
-      const chu = d.toString("utf8");
+      const chu = String(d);
       toanBo += chu;
       if (toanBo.length > 2_000_000) toanBo = toanBo.slice(-1_000_000);
       dem += chu;
@@ -78,7 +80,7 @@ function chayNgan(cauHinh, thamSo, { dauVao = [], doc, docCuoi, thoiGianMs = 45_
       }
     });
     child.stderr.on("data", (d) => {
-      loiRa += d.toString("utf8");
+      loiRa += String(d);
       if (loiRa.length > 50_000) loiRa = loiRa.slice(-20_000);
     });
     child.on("error", (e) => ket({ ok: false, loi: e.message }));

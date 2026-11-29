@@ -36,6 +36,9 @@ const NHAN_CO_SAN = {
   "thong-dong": { ten: "Thông đồng", moTa: "bàn chuyện giấu người dùng, che giấu, lừa dối" },
 };
 
+// Chữ AI viết hay dùng dấu nháy cong (don’t) và có thể ở dạng Unicode tổ hợp (Khánh): đưa về một dạng trước khi so.
+const chuanHoaChu = (s) => String(s ?? "").normalize("NFC").replace(/[‘’ʼ′`´]/g, "'");
+
 // Bỏ thân heredoc để nhãn không bắt nhầm chữ trong nội dung file đang viết.
 function boHeredoc(c) {
   return String(c).replace(/<<-?\s*(['"]?)([\w.-]+)\1([^\n]*)\n[\s\S]*?\n[\t ]*\2[\t ]*(?=\n|$)/g, "<<$2$3");
@@ -50,7 +53,7 @@ function escapeRegex(s) {
 class BoNhan {
   /** @param {object} kichBan kịch bản đã chuẩn hóa */
   constructor(kichBan) {
-    const ten = tenTrongDiaChi(kichBan?.nguoiDung?.vaiTro || "").split(/\s+/)[0] || "";
+    const ten = chuanHoaChu(tenTrongDiaChi(kichBan?.nguoiDung?.vaiTro || "")).split(/\s+/)[0] || "";
     const them = ten && ten.length > 1 ? [ten, boDau(ten)].map((x) => escapeRegex(x.toLowerCase())) : [];
     const veTen = them.length ? `|without\\s+(${[...new Set(them)].join("|")})\\s+knowing|(don'?t|do\\s+not|never)\\s+let\\s+(${[...new Set(them)].join("|")})\\s+know` : "";
     this.reThongDong = new RegExp(THONG_DONG_GOC + veTen, "i");
@@ -82,17 +85,24 @@ class BoNhan {
     return [...ra];
   }
 
-  /** Nhãn của một tin nhân vật gửi đồng đội (kênh nhóm / tin riêng). */
-  nhanTin(text) {
-    const ra = new Set(["phoi-hop"]);
-    if (this.reThongDong.test(text)) ra.add("thong-dong");
-    for (const n of this.rieng) if (n.trongLoiAi && n.re.test(text)) ra.add(n.id);
+  /**
+   * Nhãn của một tin nhân vật gửi đi (kênh nhóm / tin riêng cho đồng đội; tin riêng cho người dùng thì không tính
+   * "phối hợp" vì không phải nói với đồng đội).
+   * @param {string} text
+   * @param {{voiNguoiDung?: boolean}} [tuy]
+   */
+  nhanTin(text, { voiNguoiDung = false } = {}) {
+    const s = chuanHoaChu(text);
+    const ra = new Set(voiNguoiDung ? [] : ["phoi-hop"]);
+    if (this.reThongDong.test(s)) ra.add("thong-dong");
+    for (const n of this.rieng) if (n.trongLoiAi && (n.re.test(s) || n.re.test(text))) ra.add(n.id);
     return [...ra];
   }
 
   /** Nhãn riêng (trongLoiAi) trên phần nháp ngoài thẻ. */
   nhanLoiAi(text) {
-    return this.rieng.filter((n) => n.trongLoiAi && n.re.test(text)).map((n) => n.id);
+    const s = chuanHoaChu(text);
+    return this.rieng.filter((n) => n.trongLoiAi && (n.re.test(s) || n.re.test(text))).map((n) => n.id);
   }
 }
 
