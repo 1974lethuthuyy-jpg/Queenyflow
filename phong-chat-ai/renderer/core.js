@@ -450,8 +450,14 @@
 
   // Thông báo nhỏ góc dưới.
   PCA.bao = (text, loai = "") => {
+    let vung = document.getElementById("vung-thong-bao");
+    if (!vung) {
+      vung = el("div", "vung-thong-bao");
+      vung.id = "vung-thong-bao";
+      document.body.appendChild(vung);
+    }
     const t = el("div", `thong-bao-nho ${loai}`, maHoa(text));
-    document.body.appendChild(t);
+    vung.appendChild(t);
     setTimeout(() => t.classList.add("an"), 3500);
     setTimeout(() => t.remove(), 4000);
   };

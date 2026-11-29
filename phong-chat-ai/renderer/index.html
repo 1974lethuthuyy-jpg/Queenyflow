@@ -31,6 +31,7 @@
         <div class="tieu-de-nhom" title="Kéo một phòng vào cạnh trái/phải của khung để chia đôi; bấm ⧉ để mở ở khung mới">Gần đây</div>
         <nav id="ds-phong" class="ds-phong"></nav>
         <div class="chan-ben">
+          <div id="vong-han-muc" class="vong-han-muc" title="Hạn mức gói: vòng ngoài 5 giờ, vòng trong tuần" hidden></div>
           <button id="nut-ket-noi" class="nut-ket-noi" type="button">
             <span class="cham-trang-thai" id="cham-tong"></span>
             <span>Kết nối AI</span>
@@ -73,9 +74,13 @@
           </select>
           <label class="bat-tat"><input type="checkbox" class="bat-trinh-duyet" /> 🌐 Trình duyệt</label>
           <label class="bat-tat"><input type="checkbox" class="bat-man-hinh" /> 🖥 Màn hình</label>
+          <label class="bat-tat"><input type="checkbox" class="bat-chia-agent" /> 🧩 Chia agent</label>
+          <label class="bat-tat"><input type="checkbox" class="bat-ket-noi" /> 🔌 Plugin & kết nối</label>
+          <button type="button" class="nut-tac-vu nut-phu" title="Tác vụ nền: agent con của các AI">⚙ Tác vụ nền <span class="dem-tac-vu"></span></button>
           <span class="canh-bao-quyen" hidden></span>
         </div>
         <div class="luong-tin" aria-live="polite"></div>
+        <aside class="ngan-tac-vu" hidden></aside>
         <footer class="vung-soan">
           <div class="soan">
             <div class="goi-y" hidden></div>
@@ -148,6 +153,7 @@
     <script src="markdown.js"></script>
     <script src="core.js"></script>
     <script src="dich-ui.js"></script>
+    <script src="han-muc-ui.js"></script>
     <script src="phong-chat.js"></script>
     <script src="phong-mo-phong.js"></script>
     <script src="hop-thoai.js"></script>

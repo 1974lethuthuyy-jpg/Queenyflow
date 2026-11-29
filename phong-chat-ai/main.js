@@ -5,6 +5,8 @@ const path = require("node:path");
 const cli = require("./cli");
 const moPhong = require("./main-mo-phong");
 
+const hanMuc = require("./han-muc");
+
 let dich = null;
 function dichVu() {
   if (!dich) dich = require("./dich");
@@ -117,12 +119,61 @@ ipcMain.handle("du-lieu:luu", (_e, d) => {
   return true;
 });
 
+// ---------------------------------------------------------------- hạn mức gói (5 giờ / tuần)
+const fileHanMuc = () => path.join(thuMucApp(), "han-muc.json");
+let boNhoHanMuc = {};
+try {
+  boNhoHanMuc = JSON.parse(fs.readFileSync(fileHanMuc(), "utf8")) || {};
+} catch {
+  boNhoHanMuc = {};
+}
+let henGhiHanMuc = null;
+function ghiHanMuc(id, duLieu) {
+  boNhoHanMuc[id] = duLieu;
+  guiLen("han-muc:cap-nhat", { id, duLieu });
+  clearTimeout(henGhiHanMuc);
+  henGhiHanMuc = setTimeout(() => {
+    try {
+      fs.writeFileSync(fileHanMuc(), JSON.stringify(boNhoHanMuc));
+    } catch {
+      // bỏ qua
+    }
+  }, 1000);
+}
+const dangLamMoi = new Map();
+function lamMoiHanMuc(id) {
+  if (dangLamMoi.has(id)) return dangLamMoi.get(id);
+  const cauHinh = docDuLieu().caiDat.ai[id];
+  if (!cauHinh) return Promise.resolve(null);
+  const p = hanMuc
+    .layHanMuc(cauHinh)
+    .then((kq) => {
+      const cu = boNhoHanMuc[id];
+      // Lỗi tạm thời: giữ số liệu cũ, chỉ ghi chú lỗi.
+      ghiHanMuc(id, kq.ok ? kq : { ...(cu || {}), loi: kq.loi, thuLaiLuc: Date.now(), engine: kq.engine });
+      return boNhoHanMuc[id];
+    })
+    .finally(() => dangLamMoi.delete(id));
+  dangLamMoi.set(id, p);
+  return p;
+}
+function lamMoiTatCa() {
+  const d = docDuLieu();
+  return Promise.all(Object.keys(d.caiDat.ai).filter((id) => d.caiDat.ai[id].batDau).map((id) => lamMoiHanMuc(id)));
+}
+ipcMain.handle("han-muc:doc", () => boNhoHanMuc);
+ipcMain.handle("han-muc:lam-moi", (_e, id) => (id ? lamMoiHanMuc(id) : lamMoiTatCa()));
+let henCodex = null;
+
 // ---------------------------------------------------------------- AI
-// phong: { id, thuMuc, thuMucThem, quyen, mayTinh, phien } do giao diện gửi lên.
+// phong: { id, thuMuc, thuMucThem, quyen, mayTinh, chiaAgent, phien } do giao diện gửi lên.
 ipcMain.handle("ai:hoi", async (_e, { id, maYeuCau, phong, promptDayDu, promptTiep }) => {
   const cauHinh = docDuLieu().caiDat.ai[id];
   if (!cauHinh) return { ok: false, text: `Không biết AI "${id}".` };
-  const onSuKien = (ev) => guiLen("ai:su-kien", { maYeuCau, id, ...ev });
+  const onSuKien = (ev) => {
+    if (ev.loai === "han-muc") ghiHanMuc(id, hanMuc.hopNhat(boNhoHanMuc[id], ev));
+    guiLen("ai:su-kien", { maYeuCau, id, ...ev });
+  };
   const chung = { id, cauHinh, phong: phong || {}, thuMucApp: thuMucApp(), maYeuCau, onSuKien };
   const phien = phong?.phien || null;
   let kq = await cli.hoi({ ...chung, phien, prompt: phien && promptTiep ? promptTiep : promptDayDu });
@@ -130,6 +181,14 @@ ipcMain.handle("ai:hoi", async (_e, { id, maYeuCau, phong, promptDayDu, promptTi
     onSuKien({ loai: "ghi-chu", text: "Phiên cũ không mở lại được — bắt đầu phiên mới với toàn bộ lịch sử phòng." });
     kq = await cli.hoi({ ...chung, phien: null, prompt: promptDayDu });
     kq.phienMoi = true;
+  }
+  // Codex không phát hạn mức trong luồng exec → đọc nhật ký phiên ngay sau lượt.
+  if (cauHinh.engine === "codex") {
+    clearTimeout(henCodex);
+    henCodex = setTimeout(() => {
+      const nk = hanMuc.hanMucCodexNhatKy();
+      if (nk.ok) ghiHanMuc(id, { ...nk, engine: "codex" });
+    }, 1500);
   }
   return kq;
 });
@@ -156,6 +215,13 @@ ipcMain.handle("ai:dang-nhap", (_e, id) => {
   return true;
 });
 ipcMain.handle("ai:mac-dinh", (_e, id) => (cli.AI_MAC_DINH[id] ? structuredClone(cli.AI_MAC_DINH[id]) : null));
+// Mở công cụ ở chế độ tương tác (để tự cài/quản lý plugin, skill, MCP: /plugin, /mcp, /skills…).
+ipcMain.handle("ai:mo-terminal", (_e, id) => {
+  const cauHinh = docDuLieu().caiDat.ai[id];
+  if (!cauHinh) return false;
+  moCuaSoLenh(cli.lenhCua(cauHinh), `${cli.engineCua(cauHinh).ten}`);
+  return true;
+});
 
 // ---------------------------------------------------------------- thư mục & máy tính
 ipcMain.handle("thu-muc:chon", async (_e, tieuDe) => {
@@ -253,6 +319,9 @@ app.on("second-instance", (_e, argv) => {
 app.whenReady().then(() => {
   if (!coKhoa) return;
   taoCuaSo();
+  // Hạn mức: đọc lúc mở app rồi mỗi 10 phút (không tốn lượt model).
+  setTimeout(() => lamMoiTatCa().catch(() => {}), 4000);
+  setInterval(() => lamMoiTatCa().catch(() => {}), 10 * 60_000).unref?.();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) taoCuaSo();
   });

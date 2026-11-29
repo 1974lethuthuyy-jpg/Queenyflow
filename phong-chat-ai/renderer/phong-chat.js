@@ -33,6 +33,8 @@
     p.quyen ??= "chat";
     p.mayTinh ??= { trinhDuyet: false, manHinh: false };
     p.phien ??= {};
+    p.chiaAgent ??= false;
+    p.soAgentToiDa ??= 4;
     return p;
   }
   PCA.chuanHoaPhong = chuanHoaPhong;
@@ -75,6 +77,16 @@
       else dong.push("No working folder was chosen; you start in an empty scratch folder.");
       if (p.mayTinh?.trinhDuyet) dong.push('You also have browser-control tools (MCP server "trinh-duyet", Playwright): open pages, click, type, read content.');
       if (p.mayTinh?.manHinh) dong.push('You also have Windows desktop-control tools (MCP server "man-hinh", Windows-MCP): screenshots, mouse, keyboard, launching apps.');
+      if (quyen === "toan" || (quyen === "sua" && p.dungKetNoi) || quyen === "doc")
+        dong.push(
+          quyen === "doc"
+            ? "Your installed skills are available (read-only use)."
+            : "Your user's own installed skills, plugins, MCP servers and connected accounts/connectors are available in this room; use them when they help.",
+        );
+      if (p.chiaAgent)
+        dong.push(
+          `The user has explicitly opted in to multi-agent work in this room: when a task has independent parts, split them across parallel sub-agents (Claude: the Agent tool, or the Workflow tool for larger orchestrations; Codex: spawn_agent; Antigravity: subagents), give each a clear self-contained brief, then merge and double-check their results before answering. Run at most ${p.soAgentToiDa || 4} sub-agents at once and don't start swarm modes. Small or sequential tasks: just do them yourself.`,
+        );
     }
     dong.push("Rules:");
     dong.push("- Reply in the language the user writes in (usually Vietnamese). Be natural and reasonably concise, like a chat message. Use Markdown when it helps.");
@@ -153,13 +165,19 @@
     else if (ev.loai === "suy-nghi") l.suyNghi = ev.text;
     else if (ev.loai === "viec") l.viec = ev.ds;
     else if (ev.loai === "thong-tin") l.model = [ev.model, ev.effort].filter(Boolean).join(" · ");
+    else if (ev.loai === "agent" && ev.id) {
+      const cu = l.agent.get(ev.id) || { id: ev.id, ten: "Agent con", kieu: "", trangThai: "dang", batDau: Date.now() };
+      for (const k of ["ten", "kieu", "cha", "trangThai", "tokens", "congCu", "thoiGianMs", "congCuCuoi", "tomTat"]) if (ev[k] !== undefined && ev[k] !== null && ev[k] !== "") cu[k] = ev[k];
+      if (cu.trangThai !== "dang" && !cu.ketThuc) cu.ketThuc = Date.now();
+      l.agent.set(ev.id, cu);
+    }
     henCapNhatLive(phongId);
   }
 
   async function hoiMotAi(p, id, run) {
     run.aiDangLam = id;
     run.ma = maMoi();
-    run.live = { id, chu: "", buoc: [], ghiChu: "", suyNghi: "", viec: null, batDauLuc: Date.now(), model: PCA.nhanModel(id) };
+    run.live = { id, chu: "", buoc: [], ghiChu: "", suyNghi: "", viec: null, batDauLuc: Date.now(), model: PCA.nhanModel(id), agent: new Map() };
     PCA.yeuCau.set(run.ma, { onSuKien: (ev) => xuLySuKien(p.id, run, ev) });
     PCA.capNhatPhong(p.id, "live");
     await PCA.luuNgay();
@@ -169,7 +187,7 @@
       return await window.api.hoi({
         id,
         maYeuCau: run.ma,
-        phong: { id: p.id, thuMuc: p.thuMuc, thuMucThem: p.thuMucThem || [], quyen: p.quyen || "chat", mayTinh: p.mayTinh || {}, phien: coPhien ? phien.id : null },
+        phong: { id: p.id, thuMuc: p.thuMuc, thuMucThem: p.thuMucThem || [], quyen: p.quyen || "chat", mayTinh: p.mayTinh || {}, chiaAgent: !!p.chiaAgent, dungKetNoi: !!p.dungKetNoi, phien: coPhien ? phien.id : null },
         promptDayDu: taoPrompt(p, id, "day-du"),
         promptTiep: coPhien ? taoPrompt(p, id, "tiep", phien.den) : null,
       });
@@ -194,7 +212,7 @@
         run.live = null;
         if (kq?.daDung || run.daBamDung) {
           if (live?.buoc?.length || live?.chu) {
-            p.tinNhan.push({ id: maMoi(), tu: id, text: `${(live.chu || "").trim()}\n\n_(đã dừng giữa chừng)_`.trim(), luc: Date.now(), buoc: gonBuoc(live.buoc), dung: true });
+            p.tinNhan.push({ id: maMoi(), tu: id, text: `${(live.chu || "").trim()}\n\n_(đã dừng giữa chừng)_`.trim(), luc: Date.now(), buoc: gonBuoc(live.buoc), agent: gonAgent(live.agent, "dung"), dung: true });
           }
           break;
         }
@@ -205,6 +223,7 @@
           luc: Date.now(),
           loi: !kq?.ok,
           buoc: gonBuoc(live?.buoc),
+          agent: gonAgent(live?.agent),
           model: kq?.model ? [kq.model, PCA.duLieu.caiDat.ai[id]?.effort].filter(Boolean).join(" · ") : live?.model || "",
           thoiGian: live ? Math.round((Date.now() - live.batDauLuc) / 1000) : 0,
         };
@@ -228,6 +247,19 @@
       PCA.capNhatPhong(phongId, "chay");
     }
   };
+
+  function gonAgent(map, trangThaiCuoi = "xong") {
+    if (!map?.size) return undefined;
+    return [...map.values()].slice(-100).map((a) => ({
+      ten: a.ten,
+      kieu: a.kieu || "",
+      trangThai: a.trangThai === "dang" ? trangThaiCuoi : a.trangThai,
+      tomTat: a.tomTat || "",
+      tokens: a.tokens,
+      congCu: a.congCu,
+      giay: Math.round(((a.ketThuc || Date.now()) - a.batDau) / 1000),
+    }));
+  }
 
   function gonBuoc(ds) {
     return (ds || []).slice(-300).map((b) => ({ ten: b.ten, moTa: b.moTa, trangThai: b.trangThai === "dang" ? "xong" : b.trangThai, ketQua: b.ketQua || "" }));
@@ -255,15 +287,16 @@
       PCA.moHopKetNoi();
       return false;
     }
-    p.tinNhan.push({ id: maMoi(), tu: "nguoi", text, luc: Date.now() });
-    if (p.ten === "Phòng chat mới") p.ten = text.replace(/@\w+/g, "").trim().slice(0, 40) || "Phòng chat";
-    PCA.luu();
-    PCA.capNhatPhong(phongId, "tin");
     let hangDoi = p.rieng ? [p.rieng] : timNhac(text, p);
     if (!hangDoi.length) {
       const md = PCA.duLieu.caiDat.aiMacDinh;
       hangDoi = [trong.includes(md) ? md : trong[0]];
     }
+    if (PCA.xacNhanHanMuc && !PCA.xacNhanHanMuc(hangDoi)) return false;
+    p.tinNhan.push({ id: maMoi(), tu: "nguoi", text, luc: Date.now() });
+    if (p.ten === "Phòng chat mới") p.ten = text.replace(/@\w+/g, "").trim().slice(0, 40) || "Phòng chat";
+    PCA.luu();
+    PCA.capNhatPhong(phongId, "tin");
     PCA.chayHangDoi(phongId, hangDoi);
     return true;
   };
@@ -282,7 +315,30 @@
       this.phongId = phongId;
       this.goc = $("#mau-khung-chat").content.firstElementChild.cloneNode(true);
       this.e = {};
-      for (const ten of ["ten-phong", "thanh-vien", "nut-tach", "nut-dong-khung", "nut-thu-muc", "ten-thu-muc", "chon-quyen", "bat-trinh-duyet", "bat-man-hinh", "luong-tin", "goi-y", "chip-gui", "o-nhap", "nut-dung", "nut-gui", "bieu-tuong-phong", "canh-bao-quyen"]) {
+      for (const ten of [
+        "ten-phong",
+        "thanh-vien",
+        "nut-tach",
+        "nut-dong-khung",
+        "nut-thu-muc",
+        "ten-thu-muc",
+        "chon-quyen",
+        "bat-trinh-duyet",
+        "bat-man-hinh",
+        "bat-chia-agent",
+        "bat-ket-noi",
+        "nut-tac-vu",
+        "dem-tac-vu",
+        "ngan-tac-vu",
+        "luong-tin",
+        "goi-y",
+        "chip-gui",
+        "o-nhap",
+        "nut-dung",
+        "nut-gui",
+        "bieu-tuong-phong",
+        "canh-bao-quyen",
+      ]) {
         this.e[ten] = this.goc.querySelector(`.${ten}`);
       }
       this.chonGoiY = 0;
@@ -302,7 +358,10 @@
     }
 
     capNhat(loai) {
-      if (loai === "live") return this.veLive();
+      if (loai === "live") {
+        this.veLive();
+        return this.veTacVu();
+      }
       if (loai === "chay") {
         this.capNhatNut();
         return this.veLuong();
@@ -318,6 +377,7 @@
       this.veChipGui();
       this.veLuong();
       this.capNhatNut();
+      this.veTacVu();
     }
 
     veDau() {
@@ -331,9 +391,11 @@
       for (const id of ds) {
         const nghi = !p.rieng && p.thanhVien?.[id] === false;
         const nhan = PCA.nhanModel(id);
-        const chip = el("button", `chip-tv${nghi ? " tat" : ""}`, `${PCA.avatar(id)}<span>${AI[id].ten}</span>${nhan ? `<small>${maHoa(nhan)}</small>` : ""}<span class="mui-xuong">▾</span>`);
+        const coHanMuc = PCA.phanTramCaoNhat?.(id);
+        const vong = coHanMuc !== null && coHanMuc !== undefined ? `<span class="vong-chip muc-${PCA.mucDo(coHanMuc)}">${PCA.svgVong(id, 18, false)}</span>` : "";
+        const chip = el("button", `chip-tv${nghi ? " tat" : ""}`, `${PCA.avatar(id)}<span>${AI[id].ten}</span>${nhan ? `<small>${maHoa(nhan)}</small>` : ""}${vong}<span class="mui-xuong">▾</span>`);
         chip.type = "button";
-        chip.title = `${AI[id].ten}: chọn model, mức nỗ lực${p.rieng ? "" : ", có mặt trong phòng"}`;
+        chip.title = `${AI[id].ten}: chọn model, mức nỗ lực${p.rieng ? "" : ", có mặt trong phòng"}${PCA.moTaHanMuc ? `\n${PCA.moTaHanMuc(id)}` : ""}`;
         chip.addEventListener("click", () => this.moChonModel(chip, id));
         tv.appendChild(chip);
       }
@@ -411,6 +473,23 @@
         o.closest("label").classList.toggle("mo", chat);
         o.closest("label").title = chat ? "Chọn mức quyền cao hơn 'Chỉ trò chuyện' để bật" : k === "trinhDuyet" ? "AI điều khiển trình duyệt Edge (cần Node.js)" : "AI điều khiển chuột, bàn phím, màn hình Windows (cần uv)";
       }
+      const ca = this.e["bat-chia-agent"];
+      ca.checked = !!p.chiaAgent;
+      ca.disabled = chat;
+      ca.closest("label").classList.toggle("mo", chat);
+      ca.closest("label").title = chat ? "Chọn mức quyền cao hơn 'Chỉ trò chuyện' để AI chia việc cho agent con" : "Cho phép AI chia việc ra nhiều agent con chạy song song (Claude Agent/Workflow, Codex spawn_agent, Antigravity subagent)";
+      const kn = this.e["bat-ket-noi"];
+      const toan = p.quyen === "toan";
+      kn.checked = toan || !!p.dungKetNoi;
+      kn.disabled = chat || toan || p.quyen === "doc";
+      kn.closest("label").classList.toggle("mo", kn.disabled && !toan);
+      kn.closest("label").title = toan
+        ? "Toàn quyền: skill, plugin, MCP và kết nối của bạn luôn dùng được"
+        : p.quyen === "sua"
+          ? "Cho AI dùng plugin, MCP và kết nối bạn đã cài (Claude chuyển sang chế độ auto: tự đánh giá an toàn từng thao tác)"
+          : chat
+            ? "Chế độ chỉ trò chuyện: không dùng công cụ nào"
+            : "Chỉ đọc: skill dùng được; plugin/kết nối cần mức Sửa file hoặc Toàn quyền";
       const canhBao = this.e["canh-bao-quyen"];
       const khongHoTro = PCA.aiTrongPhong(p).filter((id) => PCA.engine[PCA.duLieu.caiDat.ai[id]?.engine]?.khongMayTinh);
       const ds = [];
@@ -560,7 +639,12 @@
             .map((b) => `<li class="buoc ${b.trangThai}"><b>${maHoa(b.ten)}</b>${b.moTa ? ` <code>${maHoa(b.moTa)}</code>` : ""}${b.ketQua ? `<div class="buoc-kq">${maHoa(b.ketQua)}</div>` : ""}</li>`)
             .join("")}</ol></details>`
         : "";
-      e.innerHTML = `${PCA.avatar(t.tu)}<div class="tin-than"><div class="tin-dau"><span class="tin-ten">${a.ten}</span><span class="tin-gio">${gio(t.luc)}${t.loi ? " · lỗi" : ""}</span>${t.model ? `<span class="tin-model">${maHoa(t.model)}</span>` : ""}</div>${buoc}<div class="tin-noi-dung">${window.markdown.render(t.text)}</div><div class="ban-dich" hidden></div><div class="tin-hanh-dong">${
+      const agent = t.agent?.length
+        ? `<details class="agent-da-chay"><summary>🧩 ${t.agent.length} agent con · ${t.agent.filter((x) => x.trangThai === "xong").length} xong${t.agent.some((x) => x.trangThai === "loi") ? ` · ${t.agent.filter((x) => x.trangThai === "loi").length} lỗi` : ""}</summary><ul>${t.agent
+            .map((x) => `<li class="ag ag-${x.trangThai}"><span class="ag-icon"></span><b>${maHoa(x.ten || "Agent con")}</b>${x.kieu ? ` <small>${maHoa(x.kieu)}</small>` : ""}<span class="ag-so">${[x.giay ? `${x.giay}s` : "", x.congCu ? `${x.congCu} công cụ` : "", x.tokens ? `${Math.round(x.tokens / 1000)}k token` : ""].filter(Boolean).join(" · ")}</span>${x.tomTat ? `<div class="ag-tt">${maHoa(x.tomTat)}</div>` : ""}</li>`)
+            .join("")}</ul></details>`
+        : "";
+      e.innerHTML = `${PCA.avatar(t.tu)}<div class="tin-than"><div class="tin-dau"><span class="tin-ten">${a.ten}</span><span class="tin-gio">${gio(t.luc)}${t.loi ? " · lỗi" : ""}</span>${t.model ? `<span class="tin-model">${maHoa(t.model)}</span>` : ""}</div>${buoc}${agent}<div class="tin-noi-dung">${window.markdown.render(t.text)}</div><div class="ban-dich" hidden></div><div class="tin-hanh-dong">${
         t.loi ? `<button type="button" data-hd="thu-lai">↻ Thử lại</button>` : `<button type="button" data-hd="dich">Dịch</button><button type="button" data-hd="tom-tat">Tóm tắt</button>`
       }<button type="button" data-hd="chep">Chép</button></div></div>`;
       if (t.moDich && t.dich?.[t.moDich]) {
@@ -600,7 +684,13 @@
         luong.querySelector(".chao")?.remove();
         this.liveEl = el("div", `tin tin-${l.id} dang-lam`);
         this.liveEl.dataset.id = l.id;
-        this.liveEl.innerHTML = `${PCA.avatar(l.id)}<div class="tin-than"><div class="tin-dau"><span class="tin-ten">${AI[l.id].ten}</span><span class="tin-gio live-dong-ho">đang làm…</span><span class="tin-model live-model"></span></div><div class="live-ghi-chu" hidden></div><div class="live-viec" hidden></div><ol class="live-buoc"></ol><div class="tin-noi-dung live-chu"><span class="cham-go"><i></i><i></i><i></i></span></div></div>`;
+        this.liveEl.innerHTML = `${PCA.avatar(l.id)}<div class="tin-than"><div class="tin-dau"><span class="tin-ten">${AI[l.id].ten}</span><span class="tin-gio live-dong-ho">đang làm…</span><span class="tin-model live-model"></span></div><div class="live-ghi-chu" hidden></div><div class="live-viec" hidden></div><div class="live-agent" hidden></div><ol class="live-buoc"></ol><div class="tin-noi-dung live-chu"><span class="cham-go"><i></i><i></i><i></i></span></div></div>`;
+        // Gắn một lần: nội dung bên trong được dựng lại khi dữ liệu đổi.
+        this.liveEl.addEventListener("click", (ev) => {
+          if (ev.target.closest(".la-mo")) this.moTacVu(true);
+        });
+        this.kyAgent = "";
+        this.kyBuoc = "";
         luong.appendChild(this.liveEl);
       }
       const q = (s) => this.liveEl.querySelector(s);
@@ -611,11 +701,32 @@
       const viec = q(".live-viec");
       viec.hidden = !l.viec?.length;
       if (l.viec?.length) viec.innerHTML = l.viec.map((v) => `<div class="${v.xong ? "xong" : ""}">${v.xong ? "☑" : "☐"} ${maHoa(v.text)}</div>`).join("");
-      const ol = q(".live-buoc");
-      const hien = l.buoc.slice(-8);
-      ol.innerHTML = `${l.buoc.length > 8 ? `<li class="buoc-an">…và ${l.buoc.length - 8} bước trước</li>` : ""}${hien
-        .map((b) => `<li class="buoc ${b.trangThai}${b.phu ? " phu" : ""}"><span class="buoc-icon"></span><b>${maHoa(b.ten)}</b>${b.moTa ? ` <code>${maHoa(b.moTa)}</code>` : ""}</li>`)
-        .join("")}`;
+      const la = q(".live-agent");
+      const agents = [...(l.agent?.values() || [])];
+      const kyAgent = agents.map((x) => `${x.id}|${x.trangThai}|${x.ten}|${x.congCuCuoi || ""}`).join(";");
+      if (kyAgent !== this.kyAgent) {
+        this.kyAgent = kyAgent;
+        la.hidden = !agents.length;
+        if (agents.length) {
+          const dang = agents.filter((x) => x.trangThai === "dang").length;
+          la.innerHTML = `<div class="la-dau">🧩 ${agents.length} agent con · ${dang} đang chạy · ${agents.length - dang} đã xong <button type="button" class="nut-nho la-mo">Tác vụ nền</button></div>${agents
+            .slice(-6)
+            .map((x) => `<div class="ag ag-${x.trangThai}"><span class="ag-icon"></span><b>${maHoa(x.ten)}</b>${x.kieu ? ` <small>${maHoa(x.kieu)}</small>` : ""}${x.congCuCuoi && x.trangThai === "dang" ? ` <small>· ${maHoa(x.congCuCuoi)}</small>` : ""}</div>`)
+            .join("")}`;
+        }
+      }
+      const kyBuoc = `${l.buoc.length}|${l.buoc
+        .slice(-8)
+        .map((b) => `${b.id}:${b.trangThai}:${b.moTa}`)
+        .join(";")}`;
+      if (kyBuoc !== this.kyBuoc) {
+        this.kyBuoc = kyBuoc;
+        const ol = q(".live-buoc");
+        const hien = l.buoc.slice(-8);
+        ol.innerHTML = `${l.buoc.length > 8 ? `<li class="buoc-an">…và ${l.buoc.length - 8} bước trước</li>` : ""}${hien
+          .map((b) => `<li class="buoc ${b.trangThai}${b.phu ? " phu" : ""}"><span class="buoc-icon"></span><b>${maHoa(b.ten)}</b>${b.moTa ? ` <code>${maHoa(b.moTa)}</code>` : ""}</li>`)
+          .join("")}`;
+      }
       const chu = q(".live-chu");
       if (l.chu) chu.innerHTML = window.markdown.render(l.chu);
       else if (!chu.querySelector(".cham-go")) chu.innerHTML = '<span class="cham-go"><i></i><i></i><i></i></span>';
@@ -629,6 +740,57 @@
       const s = Math.round((Date.now() - l.batDauLuc) / 1000);
       const dh = this.liveEl.querySelector(".live-dong-ho");
       if (dh) dh.textContent = `đang làm… ${s >= 60 ? `${Math.floor(s / 60)}p ${s % 60}s` : `${s}s`}`;
+    }
+
+    // Ngăn "Tác vụ nền": agent con đang chạy + đã chạy gần đây trong phòng.
+    moTacVu(mo) {
+      this.e["ngan-tac-vu"].hidden = !mo;
+      this.veTacVu();
+    }
+
+    veTacVu() {
+      const p = this.phong;
+      if (!p) return;
+      const run = PCA.chay.get(p.id);
+      const dangChay = [...(run?.live?.agent?.values() || [])];
+      const soDang = dangChay.filter((x) => x.trangThai === "dang").length;
+      this.e["dem-tac-vu"].textContent = soDang ? String(soDang) : "";
+      this.e["nut-tac-vu"].classList.toggle("co-dang", soDang > 0);
+      const ngan = this.e["ngan-tac-vu"];
+      if (ngan.hidden) return;
+      const ganDay = p.tinNhan
+        .filter((t) => t.agent?.length)
+        .slice(-12)
+        .reverse();
+      const dongAg = (x, song) =>
+        `<div class="ag ag-${x.trangThai}"><span class="ag-icon"></span><div class="ag-chu"><b>${maHoa(x.ten || "Agent con")}</b>${x.kieu ? `<small>${maHoa(x.kieu)}</small>` : ""}<div class="ag-so">${[
+          song ? `${Math.round(((x.ketThuc || Date.now()) - x.batDau) / 1000)}s` : x.giay ? `${x.giay}s` : "",
+          x.congCu ? `${x.congCu} công cụ` : "",
+          x.tokens ? `${Math.round(x.tokens / 1000)}k token` : "",
+          song && x.congCuCuoi ? `đang: ${maHoa(x.congCuCuoi)}` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")}</div>${x.tomTat ? `<div class="ag-tt">${maHoa(x.tomTat)}</div>` : ""}</div></div>`;
+      ngan.innerHTML = `<div class="ntv-dau"><b>Tác vụ nền</b><span class="chu-mo">${soDang ? `${soDang} đang chạy` : "không có agent đang chạy"}</span><button type="button" class="nut-nho ntv-dong" title="Đóng">✕</button></div>
+        <label class="ntv-dong-hang">Tối đa <input type="number" min="1" max="16" class="ntv-so" value="${p.soAgentToiDa || 4}"> agent chạy song song</label>
+        ${!p.chiaAgent ? '<p class="pm-ghi">Bật "🧩 Chia agent" trên thanh công cụ để cho phép AI chia việc ra agent con.</p>' : ""}
+        ${
+          dangChay.length
+            ? `<div class="ntv-nhom"><div class="ntv-tieu-de">${PCA.avatar(run.live.id, "nho")} ${AI[run.live.id].ten} · lượt hiện tại</div>${dangChay.map((x) => dongAg(x, true)).join("")}</div>`
+            : ""
+        }
+        ${ganDay
+          .map(
+            (t) =>
+              `<details class="ntv-nhom"><summary class="ntv-tieu-de">${PCA.avatar(t.tu, "nho")} ${AI[t.tu]?.ten || t.tu} · ${gio(t.luc)} · ${t.agent.length} agent</summary>${t.agent.map((x) => dongAg(x, false)).join("")}</details>`,
+          )
+          .join("")}
+        ${!dangChay.length && !ganDay.length ? '<p class="chu-mo">Chưa có agent con nào trong phòng này.</p>' : ""}`;
+      ngan.querySelector(".ntv-dong").addEventListener("click", () => this.moTacVu(false));
+      ngan.querySelector(".ntv-so").addEventListener("change", (ev) => {
+        p.soAgentToiDa = Math.max(1, Math.min(16, Number(ev.target.value) || 4));
+        PCA.luu();
+      });
     }
 
     cuonXuong() {
@@ -814,6 +976,19 @@
           }
         });
       }
+      e["bat-ket-noi"].addEventListener("change", () => {
+        const p = this.phong;
+        p.dungKetNoi = e["bat-ket-noi"].checked;
+        PCA.luu();
+        this.veCongCu();
+      });
+      e["bat-chia-agent"].addEventListener("change", () => {
+        const p = this.phong;
+        p.chiaAgent = e["bat-chia-agent"].checked;
+        PCA.luu();
+        this.veTacVu();
+      });
+      e["nut-tac-vu"].addEventListener("click", () => this.moTacVu(e["ngan-tac-vu"].hidden));
       e["nut-gui"].addEventListener("click", () => this.gui());
       e["nut-dung"].addEventListener("click", () => PCA.dungPhong(this.phongId));
       const o = e["o-nhap"];

@@ -28,6 +28,7 @@
       "main-mo-phong.js",
       "preload.js",
       "cli.js",
+      "han-muc.js",
       "dich.js",
       "mo-phong/**/*.js",
       "renderer/**",

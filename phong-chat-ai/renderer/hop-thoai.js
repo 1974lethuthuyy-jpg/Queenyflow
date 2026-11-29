@@ -125,7 +125,7 @@
         ${dsEngine.length > 1 ? `<label class="hang-engine">Công cụ <select class="chon-engine">${dsEngine.map((k) => `<option value="${k}" ${k === c.engine ? "selected" : ""}>${maHoa(PCA.engine[k]?.ten || k)}${k === "agy" ? " — Google AI Pro/Ultra cá nhân" : k === "gemini-cli" ? " — Code Assist / doanh nghiệp" : ""}</option>`).join("")}</select></label>` : ""}
         <div class="hang-model"><label>Model <select class="chon-model"></select></label><label>Nỗ lực <select class="chon-effort"></select></label></div>
         <input class="model-khac" placeholder="Tên model tự gõ" hidden>
-        <div class="the-ai-nut"><button type="button" class="nut-phu cai">Cài đặt</button><button type="button" class="nut-phu dang-nhap">Đăng nhập</button><button type="button" class="nut-phu thu">Thử kết nối</button></div>
+        <div class="the-ai-nut"><button type="button" class="nut-phu cai">Cài đặt</button><button type="button" class="nut-phu dang-nhap">Đăng nhập</button><button type="button" class="nut-phu thu">Thử kết nối</button><button type="button" class="nut-phu mo-terminal" title="Mở công cụ ở cửa sổ lệnh để cài/quản lý plugin, skill, MCP (/plugin, /mcp…)">Mở terminal</button></div>
         <div class="ket-qua-thu" hidden></div>
         <details class="nang-cao"><summary>Nâng cao</summary>
           <label>Lệnh (để trống = mặc định) <input class="lenh" placeholder=""></label>
@@ -159,12 +159,17 @@
         PCA.luu();
         for (const v of PCA.khung.values()) v.capNhat?.("dau");
       };
-      q(".bat").addEventListener("change", (e) => {
+      q(".bat").addEventListener("change", async (e) => {
         c.batDau = e.target.checked;
         luu();
         for (const v of PCA.khung.values()) v.capNhat?.();
         PCA.capNhatChamTong();
+        PCA.veVongHanMuc?.();
         veChung();
+        if (c.batDau) {
+          await PCA.luuNgay();
+          window.api.hanMuc?.lamMoi(id);
+        }
       });
       q(".chon-engine")?.addEventListener("change", async (e) => {
         c.engine = e.target.value;
@@ -195,6 +200,10 @@
       q(".cai").addEventListener("click", async () => {
         await PCA.luuNgay();
         window.api.caiDat(id);
+      });
+      q(".mo-terminal").addEventListener("click", async () => {
+        await PCA.luuNgay();
+        window.api.moTerminal(id);
       });
       q(".dang-nhap").addEventListener("click", async () => {
         await PCA.luuNgay();

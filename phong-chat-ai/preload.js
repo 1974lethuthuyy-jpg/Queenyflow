@@ -24,7 +24,15 @@ contextBridge.exposeInMainWorld("api", {
   caiDat: goi("ai:cai-dat"),
   dangNhap: goi("ai:dang-nhap"),
   macDinh: goi("ai:mac-dinh"),
+  moTerminal: goi("ai:mo-terminal"),
   onSuKienAi: (cb) => nghe("ai:su-kien", cb),
+
+  // hạn mức gói (5 giờ / tuần)
+  hanMuc: {
+    doc: goi("han-muc:doc"),
+    lamMoi: goi("han-muc:lam-moi"),
+    onCapNhat: (cb) => nghe("han-muc:cap-nhat", cb),
+  },
 
   // thư mục & máy tính
   chonThuMuc: goi("thu-muc:chon"),

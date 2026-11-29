@@ -79,7 +79,7 @@ const hoi = (engine, lenh, them = {}) =>
   cli.hoi({
     id: them.id || "claude",
     cauHinh: { engine, lenh, model: them.model || "", effort: them.effort || "", thamSoThem: [] },
-    phong: { id: "p1", quyen: them.quyen || "chat", mayTinh: them.mayTinh || {}, thuMuc: them.thuMuc, thuMucThem: [] },
+    phong: { id: "p1", quyen: them.quyen || "chat", mayTinh: them.mayTinh || {}, thuMuc: them.thuMuc, thuMucThem: [], dungKetNoi: !!them.dungKetNoi },
     phien: them.phien || null,
     motLan: !!them.motLan,
     prompt: them.prompt || "Xin chào",
@@ -101,6 +101,7 @@ test("Claude: stream-json vào/ra, sự kiện trực tiếp, xóa API key, ch�
   const args = JSON.parse(/args=(\[.*?\]) key=/.exec(kq.text)[1]);
   assert.deepEqual(args.slice(args.indexOf("--tools"), args.indexOf("--tools") + 2), ["--tools", ""]);
   assert.ok(args.includes("--disallowedTools"));
+  assert.ok(args.includes("--strict-mcp-config"), "chế độ chat không được nạp MCP người dùng");
   assert.ok(args.includes("--session-id"));
   assert.ok(kq.phien && kq.phien !== "none");
   assert.equal(kq.model, "claude-opus-5-5");
@@ -123,7 +124,11 @@ test("Claude: model/effort, toàn quyền, MCP máy tính, nối phiên, một l
   const sua = await hoi("claude", claudeGia, { quyen: "sua", mayTinh: { trinhDuyet: true } });
   const a2 = JSON.parse(/args=(\[.*?\]) key=/.exec(sua.text)[1]);
   assert.equal(a2[a2.indexOf("--permission-mode") + 1], "acceptEdits");
+  assert.ok(a2.includes("Skill"), "skill của người dùng phải dùng được");
   assert.ok(a2.includes("mcp__trinh-duyet__*"));
+  const ketNoi = await hoi("claude", claudeGia, { quyen: "sua", dungKetNoi: true });
+  const ak = JSON.parse(/args=(\[.*?\]) key=/.exec(ketNoi.text)[1]);
+  assert.equal(ak[ak.indexOf("--permission-mode") + 1], "auto", "Plugin & kết nối ở mức Sửa file dùng chế độ auto");
   const motLan = await hoi("claude", claudeGia, { motLan: true, phien: "abc" });
   const a3 = JSON.parse(/args=(\[.*?\]) key=/.exec(motLan.text)[1]);
   assert.ok(a3.includes("--no-session-persistence"));
@@ -164,7 +169,8 @@ test("Codex: JSONL, bước lệnh, câu trả lời cuối, cờ sandbox theo m
   assert.equal(a2[a2.indexOf("resume") + 1], "th-1");
   const chat = await hoi("codex", codexGia, { id: "gpt", quyen: "chat", motLan: true });
   const a3 = JSON.parse(/args=(\[.*\])$/.exec(chat.text)[1]);
-  assert.ok(a3.includes("features.shell_tool=false"));
+  for (const f of ["shell_tool", "apps", "plugins", "computer_use", "browser_use", "multi_agent"]) assert.ok(a3.includes(`features.${f}=false`), f);
+  assert.ok(a3.includes("--ignore-user-config"), "chế độ chat phải bỏ MCP/plugin của người dùng");
   assert.ok(a3.includes("--ephemeral"));
 });
 
@@ -174,6 +180,7 @@ test("Gemini CLI: stream-json, văn bản sau công cụ cuối, file cài đặ
   assert.match(kq.text, /^Gemini xong\./);
   assert.match(kq.text, /"core":\[\]/);
   assert.match(kq.text, /"thinkingLevel":"LOW"/);
+  assert.match(kq.text, /"--allowed-mcp-server-names","__phong_chat_khong_mcp__"/);
   assert.equal(kq.phien, "g-1");
 });
 

@@ -216,6 +216,27 @@ function tomlChuoi(s) {
   return JSON.stringify(String(s));
 }
 
+// Mốc thời gian có thể là giây (epoch) hoặc mili-giây hoặc chuỗi ISO → mili-giây.
+function thoiDiemMs(x) {
+  if (x === null || x === undefined || x === "") return null;
+  if (typeof x === "number") return x < 1e12 ? x * 1000 : x;
+  const t = Date.parse(x);
+  return Number.isFinite(t) ? t : null;
+}
+
+const TRANG_THAI_AGENT_CODEX = { pending_init: "dang", running: "dang", completed: "xong", errored: "loi", not_found: "loi", interrupted: "dung", shutdown: "dung" };
+
+// Codex: mỗi agent con là một "thread"; collab_tool_call mang trạng thái của chúng.
+function phatAgentCodex(it, phat) {
+  const states = it.agents_states || {};
+  const ids = new Set([...(it.receiver_thread_ids || []), ...Object.keys(states)]);
+  for (const id of ids) {
+    const st = states[id];
+    const trangThai = st ? TRANG_THAI_AGENT_CODEX[st.status] || "dang" : it.status === "failed" ? "loi" : "dang";
+    phat({ loai: "agent", id, ten: it.tool === "spawn_agent" && it.prompt ? catNgan(it.prompt, 120) : undefined, kieu: "codex", trangThai, tomTat: st?.message ? catNgan(st.message, 300) : "" });
+  }
+}
+
 // ---------------------------------------------------------------- các engine
 
 const ENGINE = {
@@ -241,13 +262,16 @@ const ENGINE = {
       const choPhep = [];
       const mcp = Object.keys(ctx.mcp);
       if (ctx.quyen === "chat") {
-        t.push("--tools", "", "--disallowedTools", "mcp__*", "--permission-mode", "dontAsk");
+        // Không công cụ nào, kể cả MCP người dùng tự cài (--strict-mcp-config không kèm --mcp-config = không có máy chủ MCP).
+        t.push("--tools", "", "--disallowedTools", "mcp__*", "--strict-mcp-config", "--permission-mode", "dontAsk");
       } else if (ctx.quyen === "doc") {
-        t.push("--tools", "Read,Glob,Grep,WebFetch,WebSearch,TodoWrite,Task", "--permission-mode", "dontAsk");
-        choPhep.push("Read", "Glob", "Grep", "WebFetch", "WebSearch", "TodoWrite", "Task");
+        const congCu = ["Read", "Glob", "Grep", "WebFetch", "WebSearch", "TodoWrite", "Agent", "Skill", ...(ctx.chiaAgent ? ["Workflow"] : [])];
+        t.push("--tools", congCu.join(","), "--permission-mode", "dontAsk");
+        choPhep.push(...congCu);
       } else if (ctx.quyen === "sua") {
-        t.push("--permission-mode", "acceptEdits");
-        choPhep.push("WebFetch", "WebSearch", "TodoWrite", "Task");
+        // Bật "Plugin & kết nối": chế độ auto — Claude tự đánh giá an toàn từng thao tác (kể cả gọi plugin/MCP/kết nối claude.ai).
+        t.push("--permission-mode", ctx.dungKetNoi ? "auto" : "acceptEdits");
+        choPhep.push("WebFetch", "WebSearch", "TodoWrite", "Agent", "Skill", ...(ctx.chiaAgent ? ["Workflow"] : []));
       } else {
         t.push("--permission-mode", "bypassPermissions");
       }
@@ -299,6 +323,27 @@ const ENGINE = {
         phat({ loai: "buoc", id: o.tool_use_id || `tu-choi-${Math.random()}`, ten: tenDep(o.tool_name), moTa: "Bị chặn vì mức quyền của phòng", trangThai: "loi" });
       } else if (o.type === "system" && o.subtype === "api_retry") {
         phat({ loai: "ghi-chu", text: `Máy chủ bận, đang thử lại (${o.error || o.error_status})…` });
+      } else if (o.type === "rate_limit_event" && o.rate_limit_info) {
+        const r = o.rate_limit_info;
+        const khoa = { five_hour: "5h", seven_day: "tuan", seven_day_opus: "tuan-opus", seven_day_sonnet: "tuan-sonnet" }[r.rateLimitType] || r.rateLimitType || "khac";
+        // utilization trong sự kiện là tỉ lệ 0–1 (khác get_usage là 0–100).
+        const u = typeof r.utilization === "number" ? (r.utilization <= 1 ? r.utilization * 100 : r.utilization) : null;
+        phat({ loai: "han-muc", nguon: "su-kien", trangThai: r.status, cuaSo: [{ khoa, phanTram: u, datLaiLuc: thoiDiemMs(r.resetsAt) }] });
+      } else if (o.type === "system" && /^task_(started|progress|updated|notification)$/.test(o.subtype || "")) {
+        const trangThai = { task_started: "dang", task_progress: "dang" }[o.subtype] || { completed: "xong", failed: "loi", killed: "dung", stopped: "dung", paused: "dung", running: "dang", pending: "dang" }[o.status || o.patch?.status] || "dang";
+        phat({
+          loai: "agent",
+          id: o.task_id,
+          ten: o.description || o.patch?.description,
+          kieu: o.subagent_type || o.task_type || (o.workflow_name ? `workflow: ${o.workflow_name}` : ""),
+          cha: o.parent_task_id || null,
+          trangThai,
+          tokens: o.usage?.total_tokens,
+          congCu: o.usage?.tool_uses,
+          thoiGianMs: o.usage?.duration_ms,
+          congCuCuoi: o.last_tool_name,
+          tomTat: o.summary || o.patch?.error || "",
+        });
       } else if (o.type === "result") {
         tt.xong = true;
         tt.phien = o.session_id || tt.phien;
@@ -327,7 +372,11 @@ const ENGINE = {
     xay(ctx) {
       const t = ["exec", "--json", "--skip-git-repo-check", "-C", ctx.cwd];
       for (const d of ctx.thuMucThem) t.push("--add-dir", d);
-      if (ctx.quyen === "chat") t.push("-s", "read-only", "-c", "features.shell_tool=false", "-c", 'web_search="disabled"');
+      if (ctx.quyen === "chat") {
+        // Chỉ trò chuyện: bỏ cấu hình người dùng (MCP, plugin, profile) và tắt mọi tính năng có công cụ.
+        t.push("--ignore-user-config", "-s", "read-only", "-c", 'web_search="disabled"');
+        for (const f of ["shell_tool", "unified_exec", "js_repl", "apps", "plugins", "browser_use", "computer_use", "image_generation", "multi_agent"]) t.push("-c", `features.${f}=false`);
+      }
       else if (ctx.quyen === "doc") t.push("-s", "read-only", "-c", 'web_search="live"');
       else if (ctx.quyen === "sua") {
         t.push("-s", "workspace-write", "-c", "sandbox_workspace_write.network_access=true", "-c", 'web_search="live"');
@@ -339,6 +388,7 @@ const ENGINE = {
       if (ctx.model) t.push("-m", ctx.model);
       if (ctx.effort) t.push("-c", `model_reasoning_effort=${tomlChuoi(ctx.effort)}`);
       t.push("-c", 'model_reasoning_summary="auto"');
+      if (ctx.chiaAgent && ctx.quyen !== "chat") t.push("-c", "features.multi_agent=true");
       for (const [ten, v] of Object.entries(ctx.mcp)) {
         t.push("-c", `mcp_servers.${ten}.command=${tomlChuoi(v.command)}`);
         t.push("-c", `mcp_servers.${ten}.args=[${v.args.map(tomlChuoi).join(",")}]`);
@@ -360,7 +410,9 @@ const ENGINE = {
         else if (it.type === "mcp_tool_call") phat({ loai: "buoc", id: it.id, ten: `${tenMayChu(it.server)}: ${it.tool}`, moTa: moTaCongCu(it.tool, it.arguments), trangThai: "dang" });
         else if (it.type === "web_search") phat({ loai: "buoc", id: it.id, ten: "Tìm trên web", moTa: catNgan(it.query || it.action?.query || it.action?.url || ""), trangThai: "dang" });
         else if (it.type === "todo_list") phat({ loai: "viec", ds: (it.items || []).map((x) => ({ text: x.text, xong: !!x.completed })) });
+        else if (it.type === "collab_tool_call") phatAgentCodex(it, phat);
       } else if (o.type === "item.completed") {
+        if (it.type === "collab_tool_call") phatAgentCodex(it, phat);
         if (it.type === "agent_message") {
           tt.cuoi = it.text || "";
           tt.daXong += `${it.text || ""}\n\n`;
@@ -424,6 +476,9 @@ const ENGINE = {
       if (mcp.length) {
         caiDat.mcpServers = Object.fromEntries(mcp.map(([k, v]) => [k, { ...v, trust: true, timeout: 120000 }]));
         t.push("--allowed-mcp-server-names", mcp.map(([k]) => k).join(","));
+      } else if (ctx.quyen === "chat") {
+        // Chỉ cho phép một máy chủ không tồn tại → không nạp MCP nào của người dùng.
+        t.push("--allowed-mcp-server-names", "__phong_chat_khong_mcp__");
       }
       const env = {};
       if (Object.keys(caiDat).length) {
@@ -502,6 +557,13 @@ const ENGINE = {
         if (String(o.status || "").toUpperCase() === "ERROR" || o.finished_reason === "error") tt.loi = o.error?.message || o.error || o.response || "Lỗi";
         else tt.cuoi = o.response ?? "";
         return;
+      }
+      const sa = o.subagent_info || o.subagentInfo;
+      if (sa?.conversation_id) {
+        const ti0 = o.tool_info || {};
+        const xong = /done|complete|finish|success/i.test(String(o.step_status || o.status || ""));
+        const loi = /error|fail/i.test(String(o.step_status || o.status || ""));
+        phat({ loai: "agent", id: sa.conversation_id, ten: catNgan(ti0.parameters?.task || ti0.parameters?.prompt || ti0.parameters?.description || "Subagent", 120), kieu: ti0.parameters?.agent || ti0.parameters?.model || "", trangThai: loi ? "loi" : xong ? "xong" : "dang" });
       }
       const ti = o.tool_info || o.toolInfo;
       if (ti) {
@@ -603,6 +665,19 @@ function hoi(thamSo) {
   return p;
 }
 
+// Chạy một việc bất kỳ trong hàng chờ của engine (vd. đọc hạn mức agy) để không chạy chồng lên lượt AI.
+function xepHangEngine(eng, viec) {
+  if (!eng?.xepHang) return viec();
+  const truoc = hangCho.get(eng) || Promise.resolve();
+  const p = truoc.then(viec);
+  const sau = p.catch(() => {});
+  hangCho.set(eng, sau);
+  sau.then(() => {
+    if (hangCho.get(eng) === sau) hangCho.delete(eng);
+  });
+  return p;
+}
+
 function hoiNgay({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp, maYeuCau, thoiGianToiDaMs, motLan = false, onSuKien = () => {} }) {
   return new Promise((resolve) => {
     const maSach = String(maYeuCau || "").replace(/[^\w-]/g, "");
@@ -630,6 +705,8 @@ function hoiNgay({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp, maY
       cwd,
       thuMucThem: (phong.thuMucThem || []).filter((d) => d && fs.existsSync(d)),
       mayTinh: phong.mayTinh || {},
+      chiaAgent: !!phong.chiaAgent,
+      dungKetNoi: !!phong.dungKetNoi,
       model: (cauHinh.model || "").trim(),
       effort: (cauHinh.effort || "").trim(),
       phien: motLan ? null : phien,
@@ -808,4 +885,24 @@ function moTaEngine() {
   );
 }
 
-module.exports = { AI_MAC_DINH, ENGINE, QUYEN, hoi, dung, dungTatCa, kiemTra, kiemTraMayTinh, moTaEngine, moiTruongSach, giaiLenh, tachLenh, mayChuMcp, lenhCua, engineCua };
+module.exports = {
+  AI_MAC_DINH,
+  ENGINE,
+  QUYEN,
+  hoi,
+  dung,
+  dungTatCa,
+  kiemTra,
+  kiemTraMayTinh,
+  moTaEngine,
+  moiTruongSach,
+  giaiLenh,
+  tachLenh,
+  chayTienTrinh,
+  dungTienTrinh,
+  mayChuMcp,
+  lenhCua,
+  engineCua,
+  thoiDiemMs,
+  xepHangEngine,
+};
