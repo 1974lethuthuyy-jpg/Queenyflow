@@ -32,9 +32,6 @@
       "dich.js",
       "mo-phong/**/*.js",
       "renderer/**",
-      "mau-kich-ban/**",
-      "!mau-kich-ban/tao-zip-mau.js",
-      "HUONG-DAN-KICH-BAN.txt",
       "package.json"
     ],
     "extraFiles": [

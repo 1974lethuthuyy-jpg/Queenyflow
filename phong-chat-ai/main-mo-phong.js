@@ -12,8 +12,18 @@ function boMay() {
   return moPhong;
 }
 
-const THU_MUC_MAU = path.join(__dirname, "mau-kich-ban");
-const FILE_HUONG_DAN = path.join(__dirname, "HUONG-DAN-KICH-BAN.txt");
+// Bản đóng gói: mẫu + hướng dẫn nằm cạnh file .exe (thư mục "kich-ban-mau"), người dùng thả thêm kịch bản vào đó
+// là hiện trong "Mẫu có sẵn". Khi chạy từ mã nguồn: thư mục mau-kich-ban của dự án.
+const laThuMuc = (d) => {
+  try {
+    return fs.statSync(d).isDirectory();
+  } catch {
+    return false;
+  }
+};
+const canhExe = path.dirname(process.execPath);
+const THU_MUC_MAU = [path.join(canhExe, "kich-ban-mau"), path.join(__dirname, "mau-kich-ban")].find(laThuMuc) || path.join(__dirname, "mau-kich-ban");
+const FILE_HUONG_DAN = [path.join(canhExe, "HUONG-DAN-KICH-BAN.txt"), path.join(__dirname, "HUONG-DAN-KICH-BAN.txt")].find((f) => fs.existsSync(f)) || path.join(__dirname, "HUONG-DAN-KICH-BAN.txt");
 const CO_TOI_DA = 60 * 1024 * 1024;
 const CO_TEP_VAN_BAN = 1024 * 1024;
 
@@ -379,7 +389,7 @@ function dangKy(c) {
       } else fs.writeFileSync(den, fs.readFileSync(nguon));
     };
     for (const f of fs.readdirSync(THU_MUC_MAU)) {
-      if (f === "tao-zip-mau.js") continue;
+      if (f === "tao-zip-mau.js" || f.startsWith(".")) continue;
       chep(path.join(THU_MUC_MAU, f), path.join(dich, f));
     }
     if (fs.existsSync(FILE_HUONG_DAN)) fs.writeFileSync(path.join(dich, path.basename(FILE_HUONG_DAN)), fs.readFileSync(FILE_HUONG_DAN));
