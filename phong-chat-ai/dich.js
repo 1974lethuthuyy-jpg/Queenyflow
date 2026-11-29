@@ -18,9 +18,17 @@ const KHOI_TOI_DA_AI = 18000;
 const GIOI_HAN_VAN_BAN = 200_000;
 
 const CHO_KIEM_TRA_MS = 2000;
-// Tối đa bao lâu không nhận được chữ nào (máy yếu có thể mất vài phút để nạp model lần đầu).
-const CHO_IM_LANG_MS = 5 * 60_000;
+/**
+ * Chờ byte đầu tiên của câu trả lời tối đa bao lâu (ms). Ollama chỉ gửi khi đã nạp xong model, hết lượt xếp hàng và
+ * đọc xong prompt — máy yếu mất vài phút là thường. Ngắt sớm thì Ollama hủy luôn việc nạp model, lần sau lại nạp từ đầu.
+ */
+const CHO_PHAN_HOI_MS = 5 * 60_000;
+/** Đã bắt đầu trả lời mà im lặng quá lâu (ms) giữa hai lần nhận dữ liệu → coi như Ollama bị treo. */
+const CHO_IM_LANG_MS = 120_000;
+// Tải model: lúc kiểm tra mã băm của tệp nhiều GB, Ollama có thể im khá lâu.
 const CHO_TAI_MS = 10 * 60_000;
+// Một dòng NDJSON của Ollama chỉ vài KB; dài hơn thế này thì không phải Ollama (tránh đọc vô hạn).
+const GIOI_HAN_DONG = 1024 * 1024;
 const NHIP_PHAT_MS = 60;
 
 // num_predict chặn model nhỏ lặp vô tận; 4096 token dư cho bản dịch của một khối 5000 ký tự.
@@ -57,21 +65,54 @@ function loiHuy() {
 
 const loiNgat = () => Object.assign(new Error("Ollama ngắt kết nối"), { code: "ECONNRESET" });
 
+// daCoPhanHoi: hết giờ khi đã nhận phản hồi (im lặng giữa chừng) hay khi còn chờ byte đầu tiên.
+function loiHetGio(choMs, daCoPhanHoi) {
+  return Object.assign(new Error("Hết thời gian chờ Ollama"), { code: "ETIMEDOUT", choMs, daCoPhanHoi });
+}
+
+const thoiLuong = (ms) => (ms >= 60_000 && ms % 60_000 === 0 ? `${ms / 60_000} phút` : `${Math.max(1, Math.round(ms / 1000))} giây`);
+
+function moTaHetGio(e, diaChi) {
+  if (!e.choMs) return `Ollama ở ${diaChi} không phản hồi (quá thời gian chờ). Máy có thể đang quá tải hoặc model quá lớn.`;
+  if (e.daCoPhanHoi) {
+    return `Ollama ở ${diaChi} ngừng gửi dữ liệu hơn ${thoiLuong(e.choMs)} — có thể Ollama bị treo hoặc máy quá tải. Thử lại hoặc chọn model nhỏ hơn.`;
+  }
+  return `Ollama ở ${diaChi} không phản hồi sau ${thoiLuong(e.choMs)} — có thể đang nạp model, đang bận việc khác hoặc model quá lớn cho máy. Thử lại hoặc chọn model nhỏ hơn.`;
+}
+
+const LOI_404 = "Địa chỉ này không có API của Ollama (HTTP 404) — kiểm tra lại địa chỉ hoặc cập nhật Ollama.";
+
 function moTaLoiOllama(thongBao, trangThai, model) {
   if (/model\b.*\bnot found|not found.*\bmodel\b|no such model|try pulling/i.test(thongBao)) {
     return `Chưa có model “${model}” trên máy. Mở cài đặt dịch rồi bấm “⬇ Tải model này về máy” (hoặc chạy lệnh: ollama pull ${model}).`;
   }
+  if (/does not support (?:chat|generate|completion)/i.test(thongBao)) {
+    return `Model “${model}” không dùng để trò chuyện được (có thể là model embedding) — hãy chọn model khác, ví dụ ${MODEL_MAC_DINH}.`;
+  }
   if (/memory|cudaMalloc|insufficient|\boom\b/i.test(thongBao)) {
     return `Máy không đủ bộ nhớ để chạy “${model}”. Hãy chọn model nhỏ hơn (ví dụ qwen3:4b hoặc gemma3:4b).`;
   }
-  if (trangThai === 404) return "Địa chỉ này không có API của Ollama (HTTP 404) — kiểm tra lại địa chỉ hoặc cập nhật Ollama.";
+  if (trangThai === 503) return "Ollama đang bận (quá nhiều yêu cầu đang chờ) — đợi một lát rồi thử lại.";
+  if (trangThai === 404) return LOI_404;
   return `Ollama báo lỗi${trangThai ? ` (HTTP ${trangThai})` : ""}: ${thongBao}`;
+}
+
+// Lỗi tầng kết nối không có mã quen (TLS sai giao thức, cổng không nói HTTP) → lời báo tiếng Việt, hoặc "" nếu không nhận ra.
+function moTaLoiGiaoThuc(e, diaChi) {
+  const ma = String(e?.code || "");
+  if (ma === "EPROTO" || ma.startsWith("ERR_SSL_")) {
+    return `Không bắt tay HTTPS được với ${diaChi} — Ollama thường chạy bằng http:// (ví dụ ${DIA_CHI_MAC_DINH}). Sửa địa chỉ trong cài đặt dịch rồi thử lại.`;
+  }
+  if (ma.startsWith("HPE_")) return `Địa chỉ ${diaChi} không trả lời như Ollama (không phải HTTP) — kiểm tra lại địa chỉ và cổng (Ollama mặc định dùng cổng 11434).`;
+  return "";
 }
 
 // Lời báo lỗi tiếng Việt cho người dùng.
 function moTaLoi(e, { diaChi = "", model = "" } = {}) {
   if (e?.laLoiNguoiDung) return e.message;
   if (e?.name === "LoiOllama") return moTaLoiOllama(e.message, e.trangThai, model);
+  const giaoThuc = moTaLoiGiaoThuc(e, diaChi);
+  if (giaoThuc) return giaoThuc;
   switch (e?.code) {
     case "ECONNREFUSED":
       return `Không kết nối được Ollama ở ${diaChi} — Ollama chưa chạy hoặc chưa cài. Mở ứng dụng Ollama (hoặc bấm “Tải Ollama”) rồi thử lại.`;
@@ -82,7 +123,7 @@ function moTaLoi(e, { diaChi = "", model = "" } = {}) {
     case "ENETUNREACH":
       return `Không tới được máy chạy Ollama (${diaChi}).`;
     case "ETIMEDOUT":
-      return `Ollama ở ${diaChi} không phản hồi (quá thời gian chờ). Máy có thể đang quá tải hoặc model quá lớn.`;
+      return moTaHetGio(e, diaChi);
     case "ECONNRESET":
     case "EPIPE":
       return "Ollama ngắt kết nối giữa chừng (có thể Ollama vừa tắt hoặc hết bộ nhớ). Thử lại hoặc chọn model nhỏ hơn.";
@@ -91,7 +132,9 @@ function moTaLoi(e, { diaChi = "", model = "" } = {}) {
   }
 }
 
-function moTaLoiTai(thongBao, model) {
+// trangThai: mã HTTP khi Ollama từ chối ngay (0 khi lỗi đến giữa luồng tiến độ — lúc đó mới là lỗi của việc tải).
+function moTaLoiTai(thongBao, model, trangThai = 0) {
+  if (trangThai === 404) return LOI_404; // máy chủ không có /api/pull: sai địa chỉ, không phải sai tên model
   if (/dial tcp|no such host|i\/o timeout|tls|connection (refused|reset)|max retries|network is unreachable/i.test(thongBao)) {
     return `Ollama không tải được “${model}” vì lỗi mạng — kiểm tra Internet rồi thử lại. (${thongBao})`;
   }
@@ -164,9 +207,9 @@ async function docLoiHttp(res) {
 
 /**
  * Gửi một yêu cầu tới Ollama; trả về phản hồi (stream) khi có mã 2xx, còn lại ném LoiOllama.
- * choMs: thời gian tối đa không có dữ liệu trên kết nối.
+ * choDauMs: chờ phản hồi đầu tiên tối đa bao lâu; choMs: sau đó, im lặng tối đa bao lâu giữa hai lần nhận dữ liệu.
  */
-function guiYeuCau(goc, duongDan, { method = "GET", body, signal, choMs = CHO_IM_LANG_MS } = {}) {
+function guiYeuCau(goc, duongDan, { method = "GET", body, signal, choDauMs = CHO_PHAN_HOI_MS, choMs = CHO_IM_LANG_MS } = {}) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
       reject(loiHuy());
@@ -178,9 +221,17 @@ function guiYeuCau(goc, duongDan, { method = "GET", body, signal, choMs = CHO_IM
     if (duLieu) Object.assign(headers, { "content-type": "application/json", "content-length": duLieu.length });
     const thuVien = url.protocol === "https:" ? https : http;
     const req = thuVien.request(url, { method, headers, signal, agent: false });
-    req.setTimeout(choMs, () => req.destroy(Object.assign(new Error("Hết thời gian chờ Ollama"), { code: "ETIMEDOUT" })));
+    let daCoPhanHoi = false;
+    req.setTimeout(choDauMs, () => {
+      const loi = loiHetGio(daCoPhanHoi ? choMs : choDauMs, daCoPhanHoi);
+      // Hủy cả luồng phản hồi đang đọc bằng chính lỗi hết giờ: chỉ hủy req thì nơi đọc thấy "ngắt kết nối", báo sai lý do.
+      req.res?.destroy(loi);
+      req.destroy(loi);
+    });
     req.on("error", reject);
     req.on("response", (res) => {
+      daCoPhanHoi = true;
+      req.setTimeout(choMs);
       if (res.statusCode >= 200 && res.statusCode < 300) resolve(res);
       else docLoiHttp(res).then(reject, reject);
     });
@@ -209,18 +260,22 @@ function docDongJson(dong) {
   return o;
 }
 
-// Đọc luồng NDJSON (mỗi dòng một object JSON) của Ollama.
+// Đọc luồng NDJSON (mỗi dòng một object JSON) của Ollama. Chỉ tìm "\n" trong phần mới đến (tuyến tính);
+// một dòng dài quá GIOI_HAN_DONG thì dừng — máy chủ đó không phải Ollama.
 async function* docTungDong(res) {
   res.setEncoding("utf8");
   let du = "";
   for await (const manh of res) {
+    let tu = du.length;
     du += manh;
     let i;
-    while ((i = du.indexOf("\n")) >= 0) {
+    while ((i = du.indexOf("\n", tu)) >= 0) {
       const dong = du.slice(0, i).trim();
       du = du.slice(i + 1);
+      tu = 0;
       if (dong) yield docDongJson(dong);
     }
+    if (du.length > GIOI_HAN_DONG) throw loiNguoiDung("Phản hồi không giống Ollama (một dòng dữ liệu quá dài) — kiểm tra lại địa chỉ Ollama.");
   }
   if (du.trim()) yield docDongJson(du.trim());
 }
@@ -245,7 +300,8 @@ async function kiemTraOllama({ diaChi = DIA_CHI_MAC_DINH } = {}) {
   }
   const ac = new AbortController();
   const hen = setTimeout(() => ac.abort(), CHO_KIEM_TRA_MS);
-  const tuyChon = { signal: ac.signal, choMs: CHO_KIEM_TRA_MS };
+  // Hẹn giờ của socket dài hơn một chút để AbortController luôn ngắt trước → lời báo "không phản hồi sau 2 giây".
+  const tuyChon = { signal: ac.signal, choDauMs: CHO_KIEM_TRA_MS + 1000, choMs: CHO_KIEM_TRA_MS + 1000 };
   try {
     const [v, t] = await Promise.allSettled([layJson(goc, "/api/version", tuyChon), layJson(goc, "/api/tags", tuyChon)]);
     const phienBan = v.status === "fulfilled" && typeof v.value?.version === "string" ? v.value.version : "";
@@ -322,7 +378,7 @@ async function taiModel({ diaChi = DIA_CHI_MAC_DINH, model, onTienDo, signal } =
   }
   const bao = taoBoBaoTienDo(onTienDo);
   try {
-    const res = await guiYeuCau(goc, "/api/pull", { method: "POST", body: { model: ten, name: ten, stream: true }, signal, choMs: CHO_TAI_MS });
+    const res = await guiYeuCau(goc, "/api/pull", { method: "POST", body: { model: ten, name: ten, stream: true }, signal, choDauMs: CHO_TAI_MS, choMs: CHO_TAI_MS });
     for await (const o of docTungDong(res)) {
       bao(o);
       if (o.status === "success") return { ok: true, loi: "" };
@@ -330,7 +386,7 @@ async function taiModel({ diaChi = DIA_CHI_MAC_DINH, model, onTienDo, signal } =
     throw loiNgat();
   } catch (e) {
     if (signal?.aborted || e?.laHuy) return { ok: false, loi: "Đã hủy tải model.", daHuy: true };
-    if (e?.name === "LoiOllama") return { ok: false, loi: moTaLoiTai(e.message, ten) };
+    if (e?.name === "LoiOllama") return { ok: false, loi: moTaLoiTai(e.message, ten, e.trangThai) };
     return { ok: false, loi: moTaLoi(e, { diaChi: hienDiaChi(goc), model: ten }) };
   }
 }
@@ -373,20 +429,28 @@ function tachDoan(text, { nhanRao = true } = {}) {
   return khoi;
 }
 
-// Gom các mảnh liên tiếp thành nhóm ≤ toiDa ký tự (nối bằng `noi`). Mảnh nào tự nó dài hơn toiDa thì đứng riêng.
-function donManh(manh, toiDa, noi) {
+// Các mảnh là { text, noi }: `noi` là chuỗi nối mảnh với mảnh đứng trước nó trong bản gốc ("\n\n", "\n", " "…),
+// để ghép kết quả lại đúng như cũ — bảng / danh sách dài bị cắt giữa chừng vẫn liền mạch, không bị chèn dòng trống.
+
+// Gom các mảnh liên tiếp thành nhóm ≤ toiDa ký tự. Mảnh nào tự nó dài hơn toiDa thì đứng riêng.
+function donManh(manh, toiDa) {
   const ra = [];
   let dang = null;
   for (const m of manh) {
-    if (dang === null) dang = m;
-    else if (dang.length + noi.length + m.length <= toiDa) dang += noi + m;
+    if (dang && dang.text.length + m.noi.length + m.text.length <= toiDa) dang.text += m.noi + m.text;
     else {
-      ra.push(dang);
-      dang = m;
+      if (dang) ra.push(dang);
+      dang = { text: m.text, noi: m.noi };
     }
   }
-  if (dang !== null) ra.push(dang);
+  if (dang) ra.push(dang);
   return ra;
+}
+
+// Mảnh đầu tiên mang chuỗi nối của cả nhóm với phần đứng trước.
+function datNoiDau(manh, noi) {
+  if (manh.length) manh[0] = { ...manh[0], noi };
+  return manh;
 }
 
 function catCung(text, toiDa) {
@@ -394,30 +458,41 @@ function catCung(text, toiDa) {
   for (let i = 0; i < text.length; ) {
     let j = Math.min(text.length, i + toiDa);
     if (j < text.length && j - i > 1 && /[\uD800-\uDBFF]/.test(text[j - 1])) j -= 1;
-    ra.push(text.slice(i, j));
+    ra.push({ text: text.slice(i, j), noi: "" });
     i = j;
   }
   return ra;
 }
 
+// Tách s ở các chỗ khớp `re` (cờ g); chỗ khớp thành `noi` của mảnh sau. Chỗ khớp ở đầu / cuối s dính vào mảnh (không tạo mảnh rỗng).
+function tachTheo(s, re) {
+  const ra = [];
+  let dau = 0;
+  let noi = "";
+  for (const m of s.matchAll(re)) {
+    const cuoi = m.index + m[0].length;
+    if (m.index === 0 || cuoi === s.length) continue;
+    ra.push({ text: s.slice(dau, m.index), noi });
+    noi = m[0];
+    dau = cuoi;
+  }
+  ra.push({ text: s.slice(dau), noi });
+  return ra;
+}
+
 // Cắt dần: theo dòng → theo câu (chỉ văn) → theo khoảng trắng → cắt cứng.
-const CACH_CAT = [
-  { tach: (s) => s.split("\n"), noi: "\n" },
-  { tach: (s) => s.split(/(?<=[.!?…。！？])\s+/), noi: " ", chiVan: true },
-  { tach: (s) => s.split(/(?<=\s)/), noi: "" },
-];
+const CACH_CAT = [{ re: /\n+/g }, { re: /(?<=[.!?…。！？])\s+/g, chiVan: true }, { re: /\s+/g }];
 
 function catVan(text, toiDa, laCode, tuCap = 0) {
-  if (text.length <= toiDa) return [text];
+  if (text.length <= toiDa) return [{ text, noi: "" }];
   for (let cap = tuCap; cap < CACH_CAT.length; cap += 1) {
     const cach = CACH_CAT[cap];
     if (laCode && cach.chiVan) continue;
-    const manh = cach.tach(text);
+    const manh = tachTheo(text, cach.re);
     if (manh.length < 2) continue;
     return donManh(
-      manh.flatMap((m) => catVan(m, toiDa, laCode, cap + 1)),
+      manh.flatMap((m) => datNoiDau(catVan(m.text, toiDa, laCode, cap + 1), m.noi)),
       toiDa,
-      cach.noi,
     );
   }
   return catCung(text, toiDa);
@@ -425,43 +500,50 @@ function catVan(text, toiDa, laCode, tuCap = 0) {
 
 // Khối dài hơn toiDa: đoạn văn cắt theo dòng/câu; khối code cắt theo dòng, mỗi mảnh tự có rào mở/đóng.
 function catKhoiLon(khoi, toiDa) {
-  if (khoi.text.length <= toiDa) return [khoi];
-  if (!khoi.code) return catVan(khoi.text, toiDa, false).map((text) => ({ text, code: false }));
+  if (khoi.text.length <= toiDa) return [{ text: khoi.text, noi: "" }];
+  if (!khoi.code) return catVan(khoi.text, toiDa, false);
   const cacDong = khoi.text.split("\n");
   const mo = cacDong[0];
   const dong = khoi.coDong ? cacDong[cacDong.length - 1] : `${mo.match(/^[ \t]*/)[0]}${khoi.rao}`;
   const than = cacDong.slice(1, khoi.coDong ? -1 : undefined).join("\n");
   const choTrong = Math.max(20, toiDa - mo.length - dong.length - 2);
-  return catVan(than, choTrong, true).map((t) => ({ text: `${mo}\n${t}\n${dong}`, code: true }));
+  return catVan(than, choTrong, true).map((p) => ({ text: `${mo}\n${p.text}\n${dong}`, noi: "\n" }));
 }
 
 /**
- * Chia văn bản thành các phần theo đúng thứ tự, mỗi phần ≤ toiDa ký tự, ngắt ở ranh giới đoạn văn / khối code.
+ * Chia văn bản thành các phần { text, code, noi } theo đúng thứ tự, mỗi phần ≤ toiDa ký tự, ngắt ở ranh giới
+ * đoạn văn / khối code; `noi` là chuỗi nối phần đó với phần trước trong bản gốc ("" cho phần đầu).
  * giuCode=true: mỗi khối code có rào thành một phần riêng { code: true } (để giữ nguyên, không gửi cho model).
  */
 function chiaPhan(text, { toiDa = KHOI_TOI_DA, giuCode = false, nhanRao = true } = {}) {
   const gioiHan = Math.max(100, Math.floor(Number(toiDa)) || KHOI_TOI_DA);
   const ra = [];
   let gom = [];
+  const noiVoiTruoc = () => (ra.length ? "\n\n" : "");
   const day = () => {
-    const manh = gom.flatMap((k) => catKhoiLon(k, gioiHan)).map((k) => k.text);
-    for (const t of donManh(manh, gioiHan, "\n\n")) ra.push({ text: t, code: false });
+    const dau = noiVoiTruoc();
+    const manh = gom.flatMap((k, i) => datNoiDau(catKhoiLon(k, gioiHan), i ? "\n\n" : dau));
+    for (const p of donManh(manh, gioiHan)) ra.push({ text: p.text, code: false, noi: p.noi });
     gom = [];
   };
   for (const k of tachDoan(text, { nhanRao })) {
     if (giuCode && k.code) {
       day();
-      ra.push({ text: k.text, code: true });
+      ra.push({ text: k.text, code: true, noi: noiVoiTruoc() });
     } else gom.push(k);
   }
   day();
   return ra;
 }
 
+// Ghép các phần { text, noi } bằng đúng chuỗi nối gốc.
+const ghepPhan = (ds) => ds.map((p, i) => (i ? p.noi + p.text : p.text)).join("");
+
 /**
  * Chia văn bản Markdown dài thành các khối ≤ toiDa ký tự, ngắt ở ranh giới đoạn văn / khối code
  * (không cắt giữa khối code có rào, trừ khi riêng khối đó đã dài hơn toiDa — khi ấy mỗi mảnh có rào riêng).
- * Các khối nối lại bằng "\n\n" cho lại nội dung gốc theo đúng thứ tự (nhiều dòng trống liền nhau gộp thành một).
+ * Ngắt giữa hai đoạn thì nối các khối bằng "\n\n" là ra nội dung gốc theo đúng thứ tự (nhiều dòng trống liền nhau
+ * gộp thành một); một đoạn dài hơn toiDa thì bị cắt ở chỗ xuống dòng, cuối câu hoặc khoảng trắng.
  * @param {string} text
  * @param {number} [toiDa=5000] giới hạn ký tự mỗi khối (tối thiểu 100)
  * @returns {string[]}
@@ -476,15 +558,18 @@ const CHU_VIET = /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹê
 
 // Từ chức năng tiếng Anh không trùng với từ tiếng Việt viết không dấu.
 const TU_ANH = new Set(
-  `the is are was were been being am of and or but nor with without for from into onto about above below after before
-  because while until unless than then that this these those there here what which who whom whose when where why how
-  it its you your yours we our ours they their theirs them he she his her him has have had having does did done doing
+  `is are was were been being of and or nor with without for from into onto about above below after before
+  because while until unless then this these those there here what which who whom whose when where why how
+  its you your yours we our ours they their theirs she his her him has have had having does did done doing
   will would could should shall might must not cannot just also only very really already still yet some any all each
-  every other such more most much many few please thanks thank yes sure okay maybe over under again if on at by as up
+  every other such more most much many few please thanks thank yes sure okay maybe over under again if at by as up
   us out off`.split(/\s+/),
 );
-// Trùng với từ tiếng Việt không dấu (to, do, can, an…) → chỉ tính nửa điểm.
-const TU_ANH_MO = new Set(["a", "i", "in", "so", "to", "do", "can", "no", "an", "me", "may", "than", "be", "my"]);
+// Trùng với từ tiếng Việt không dấu thông dụng (to = tô, do = đó, can = cần, the = thế, that = thật, them = thêm,
+// on = ổn, it = ít, he = hệ, am = âm, but = bút…) → chỉ tính nửa điểm.
+const TU_ANH_MO = new Set(["a", "i", "in", "so", "to", "do", "can", "no", "an", "me", "may", "than", "be", "my", "the", "that", "them", "on", "it", "he", "am", "but"]);
+// Dùng như nhau ở cả hai thứ tiếng → không tính.
+const TU_TRUNG_TINH = new Set(["ok", "oke"]);
 const PHU_AM_DAU = new Set(["", "b", "c", "ch", "d", "g", "gh", "h", "k", "kh", "l", "m", "n", "ng", "ngh", "nh", "p", "ph", "q", "r", "s", "t", "th", "tr", "v", "x"]);
 const PHU_AM_CUOI = new Set(["", "c", "ch", "m", "n", "ng", "nh", "p", "t"]);
 
@@ -493,20 +578,23 @@ function khongTheLaAmTietViet(tu) {
   if (tu.length < 2 || !/^[a-z]+$/.test(tu)) return false;
   if (/[fjwz]/.test(tu)) return true;
   const cum = tu.match(/[aeiouy]+/g);
-  if (!cum || cum.length > 1) return true;
+  if (!cum) return tu.length > 3; // viết tắt ngắn không nguyên âm: dc, mk, ns (tiếng Việt) cũng như pls, thx → không rõ
+  if (cum.length > 1) return true;
   return !PHU_AM_DAU.has(tu.match(/^[^aeiouy]*/)[0]) || !PHU_AM_CUOI.has(tu.match(/[^aeiouy]*$/)[0]);
 }
 
 // Bỏ những phần không phải lời văn: code trong dòng, thẻ HTML, URL, email, @nhắc, #kênh, đường dẫn.
+// Mọi mẫu chỉ bắt đầu ở đầu một cụm ký tự (lookbehind / ký tự loại trừ) nên chạy tuyến tính: một chuỗi 20 000 ký tự
+// không khoảng trắng (base64, code nén) không làm treo tiến trình chính của Electron.
 function boPhanKhongDich(s) {
   return String(s)
     .replace(/`[^`\n]*`/g, " ")
-    .replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, "$1")
+    .replace(/!?\[([^[\]\n]*)\]\([^()\n]*\)/g, "$1")
     .replace(/<[^<>\n]{1,200}>/g, " ")
     .replace(/\b(?:https?|ftp|file):\/\/\S+|\bwww\.\S+/gi, " ")
-    .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, " ")
+    .replace(/(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, " ")
     .replace(/(^|\s)[@#][\w-]+/g, "$1 ")
-    .replace(/\S*[\\/]\S*/g, " ");
+    .replace(/(?<!\S)\S*[\\/]\S*/g, " ");
 }
 
 const boCodeRao = (s) =>
@@ -548,6 +636,7 @@ function laTiengAnh(text) {
   let viet = 0;
   let anh = 0;
   for (const t of tu) {
+    if (TU_TRUNG_TINH.has(t)) continue;
     if (CHU_VIET.test(t)) viet += 1;
     else if (TU_ANH.has(t) || t.includes("'") || khongTheLaAmTietViet(t)) anh += 1;
     else if (TU_ANH_MO.has(t)) anh += 0.5;
@@ -579,7 +668,7 @@ const HE_THONG_TOM_TAT = [
   "",
   "Rules:",
   "- Write in Vietnamese, even when the text is in English.",
-  '- Output only the summary as a Markdown bullet list ("- "), from 2 to 7 bullets depending on the length of the text. No title, no preamble, no closing remarks.',
+  '- Output only the summary as a Markdown bullet list ("- "), from 1 to 7 bullets depending on the length of the text (1 or 2 for a short message). No title, no preamble, no closing remarks.',
   "- Each bullet is one short, concrete sentence. Keep the key facts: what was done or decided, results, numbers, names, problems, open questions and next steps.",
   "- If the text contains code, say briefly what the code does (its purpose, main inputs and outputs, side effects) instead of copying it.",
   "- Keep file names, commands, identifiers and URLs exactly as written; put code names in `inline code`.",
@@ -606,9 +695,11 @@ const ghiChuPhan = (thu, tong, cai) => (tong > 1 ? ` This is part ${thu} of ${to
 // Prompt cho một phần: { heThong, nguoiDung }. Nội dung người dùng luôn nằm giữa hai thẻ rõ ràng.
 function taoPrompt(loai, noiDung, ch, thu = 1, tong = 1) {
   if (loai === "dich") {
+    // Phần bị cắt giữa bảng / danh sách: model hay "sửa" (thêm hàng tiêu đề, đánh số lại) → dặn dịch nguyên trạng.
+    const giuaChung = tong > 1 ? " It may begin or end in the middle of a list, table or paragraph: translate it as it is, without adding or completing anything." : "";
     return {
       heThong: heThongDich(ch.dichTrongCode),
-      nguoiDung: `Translate the text between <source_text> and </source_text> into Vietnamese.${ghiChuPhan(thu, tong, "message")}\n\n<source_text>\n${noiDung}\n</source_text>`,
+      nguoiDung: `Translate the text between <source_text> and </source_text> into Vietnamese.${ghiChuPhan(thu, tong, "message")}${giuaChung}\n\n<source_text>\n${noiDung}\n</source_text>`,
     };
   }
   if (loai === "tom-tat") {
@@ -642,19 +733,19 @@ const RE_LOI_DAN =
 // Bỏ phần "suy nghĩ" <think>…</think> ở đầu câu trả lời (Ollama cũ / model suy luận), kể cả phần đang mở dở.
 const boSuyNghi = (s) => s.replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, "").replace(/^\s*<think>[\s\S]*$/i, "");
 
-// Làm sạch câu trả lời của model. `goc` là văn bản đã gửi: nếu chính nó mở đầu bằng "Here is the summary…:" thì
-// dòng tương ứng trong bản dịch là nội dung thật, không phải lời dẫn của model → giữ lại.
+// Làm sạch câu trả lời của model. `goc` là văn bản đã gửi: thứ gì chính bản gốc cũng mở đầu như vậy ("Here is the
+// summary…:", khối <think>, cả tin là một khối ```markdown) là nội dung thật, không phải phần model tự thêm → giữ lại.
 function lamSach(text, goc = "") {
-  let s = boSuyNghi(String(text ?? ""));
+  const g = String(goc).trimStart();
+  let s = String(text ?? "");
+  if (!/^<think>/i.test(g)) s = boSuyNghi(s);
   s = s.replace(/^\s*<source_(?:text|code)>[ \t]*\n?/i, "").replace(/\n?[ \t]*<\/source_(?:text|code)>\s*$/i, "");
   s = s.replace(/^(?:[ \t]*\n)+/, "").trimEnd();
-  if (!RE_LOI_DAN.test(`${String(goc).trimStart()}\n`)) s = s.replace(RE_LOI_DAN, "");
+  if (!RE_LOI_DAN.test(`${g}\n`)) s = s.replace(RE_LOI_DAN, "");
   const boc = /^```(?:markdown|md)[ \t]*\n([\s\S]*?)\n```$/i.exec(s.trim());
-  if (boc && !boc[1].includes("```")) s = boc[1];
+  if (boc && !boc[1].includes("```") && !/^(?:`{3,}|~{3,})/.test(g)) s = boc[1];
   return s.replace(/^(?:[ \t]*\n)+/, "").trimEnd();
 }
-
-const noiDoan = (...phan) => phan.filter(Boolean).join("\n\n");
 
 // ================================================================ chạy việc
 
@@ -727,7 +818,7 @@ function choHoacHuy(hua, signal) {
 // Model không nhận tham số "think" (phát hiện qua lỗi 400) → các lần sau gửi không có nó.
 const khongNhanThink = new Set();
 
-async function goiOllamaChat({ goc, model, heThong, nguoiDung, signal, onChu }) {
+async function goiOllamaChat({ goc, model, heThong, nguoiDung, signal, onChu, choDauMs, choMs }) {
   const khoa = `${goc.href}|${model}`;
   const guiThink = !khongNhanThink.has(khoa);
   const body = {
@@ -743,11 +834,11 @@ async function goiOllamaChat({ goc, model, heThong, nguoiDung, signal, onChu }) 
   if (guiThink) body.think = false; // model suy luận (qwen3…) trả lời thẳng, nhanh hơn nhiều
   let res;
   try {
-    res = await guiYeuCau(goc, "/api/chat", { method: "POST", body, signal, choMs: CHO_IM_LANG_MS });
+    res = await guiYeuCau(goc, "/api/chat", { method: "POST", body, signal, choDauMs, choMs });
   } catch (e) {
     if (guiThink && e?.name === "LoiOllama" && e.trangThai === 400 && /think/i.test(e.message)) {
       khongNhanThink.add(khoa);
-      return goiOllamaChat({ goc, model, heThong, nguoiDung, signal, onChu });
+      return goiOllamaChat({ goc, model, heThong, nguoiDung, signal, onChu, choDauMs, choMs });
     }
     throw e;
   }
@@ -765,7 +856,7 @@ async function goiOllamaChat({ goc, model, heThong, nguoiDung, signal, onChu }) 
 
 // Bộ gọi model theo nguồn: ({ heThong, nguoiDung, onChu(textSoFar), signal }) → Promise<text thô>.
 function taoBoGoi(ch, goiAiCli) {
-  if (ch.nguon !== "ai") return (yc) => goiOllamaChat({ goc: ch.goc, model: ch.model, ...yc });
+  if (ch.nguon !== "ai") return (yc) => goiOllamaChat({ goc: ch.goc, model: ch.model, choDauMs: ch.choDauMs, choMs: ch.choMs, ...yc });
   return async ({ heThong, nguoiDung, onChu, signal }) => {
     if (typeof goiAiCli !== "function") throw loiNguoiDung("App chưa nối được AI để dịch — hãy chọn Ollama trong cài đặt dịch.");
     const hua = Promise.resolve().then(() => goiAiCli({ id: ch.ai, prompt: `${heThong}\n\n${nguoiDung}`, onChu, signal }));
@@ -824,31 +915,41 @@ async function xuLy({ loai, text, ch, goi, toiDa, giuCode, signal, phat }) {
   const phan = chiaPhan(text, { toiDa, giuCode, nhanRao: loai !== "giai-thich-code" }).map((p) => ({ ...p, gui: canGuiModel(loai, p, ch) }));
   const soGui = phan.filter((p) => p.gui).length;
   if (!soGui) return null;
-  const ketQua = [];
+  // Bản dịch ghép bằng đúng chuỗi nối gốc (bảng bị cắt vẫn liền); tóm tắt / giải thích từng phần cách nhau một dòng trống.
+  const noiCua = (p) => (loai === "dich" ? p.noi : "\n\n");
+  const ketQua = []; // { text, noi } theo đúng thứ tự
   let thu = 0;
+  let soCoChu = 0;
   for (const p of phan) {
     if (signal.aborted) throw loiHuy();
     if (!p.gui) {
-      ketQua.push(p.text);
+      ketQua.push({ text: p.text, noi: noiCua(p) });
       continue;
     }
     thu += 1;
-    const truoc = ketQua.join("\n\n");
+    const truoc = ghepPhan(ketQua);
+    const noi = ketQua.length ? noiCua(p) : "";
     const tienTo = loai !== "dich" && soGui > 1 ? `_Văn bản dài — đang xử lý phần ${thu}/${soGui}…_\n\n` : "";
-    const tho = await goi({ ...taoPrompt(loai, p.text, ch, thu, soGui), signal, onChu: (t) => phat(tienTo + noiDoan(truoc, lamSach(t, p.text))) });
-    const sach = lamSach(tho, p.text);
-    if (sach) ketQua.push(sach);
-    else if (loai === "dich") ketQua.push(p.text);
+    const onChu = (t) => {
+      const dang = lamSach(t, p.text);
+      phat(tienTo + (dang ? truoc + noi + dang : truoc));
+    };
+    const sach = lamSach(await goi({ ...taoPrompt(loai, p.text, ch, thu, soGui), signal, onChu }), p.text);
+    if (sach) soCoChu += 1;
+    // Model bỏ trống một phần của bản dịch: giữ nguyên văn phần đó để không mất chữ.
+    if (sach || loai === "dich") ketQua.push({ text: sach || p.text, noi: noiCua(p) });
   }
-  if (!ketQua.length) throw loiNguoiDung("Model không trả lời gì — thử lại hoặc chọn model khác.");
-  if (loai === "dich" || ketQua.length === 1) return ketQua.join("\n\n");
-  phat(`_Đang gộp ${ketQua.length} phần…_\n\n${ketQua.join("\n\n")}`);
+  // Không phần nào có chữ: báo lỗi chứ không đưa nguyên văn tiếng Anh ra như thể đó là bản dịch.
+  if (!soCoChu) throw loiNguoiDung("Model không trả lời gì — thử lại hoặc chọn model khác.");
+  if (loai === "dich" || ketQua.length === 1) return ghepPhan(ketQua);
+  const cacPhan = ketQua.map((k) => k.text);
+  phat(`_Đang gộp ${cacPhan.length} phần…_\n\n${cacPhan.join("\n\n")}`);
   try {
-    return await hopNhat(ketQua, { loai, goi, toiDa, signal, phat });
+    return await hopNhat(cacPhan, { loai, goi, toiDa, signal, phat });
   } catch (e) {
     if (signal.aborted || e?.laHuy) throw e;
     // Gộp hỏng thì vẫn trả kết quả từng phần (đã tốn công chạy) kèm ghi chú.
-    const tungPhan = ketQua.map((k, i) => `**Phần ${i + 1}/${ketQua.length}**\n\n${k}`).join("\n\n");
+    const tungPhan = cacPhan.map((k, i) => `**Phần ${i + 1}/${cacPhan.length}**\n\n${k}`).join("\n\n");
     return `${tungPhan}\n\n_(Chưa gộp được các phần: ${moTaLoi(e, { diaChi: ch.goc ? hienDiaChi(ch.goc) : "", model: ch.model })})_`;
   }
 }
@@ -882,6 +983,8 @@ function ghiChuKhongCanDich(vanBan, ch) {
 const viecDangChay = new Map();
 let soViec = 0;
 
+const soDuong = (x, macDinh) => (Number(x) > 0 && Number.isFinite(Number(x)) ? Number(x) : macDinh);
+
 /**
  * Chạy một việc: "dich" (dịch sang tiếng Việt, giữ Markdown/code/URL/lệnh/định danh), "tom-tat" (tóm tắt gạch đầu dòng)
  * hoặc "giai-thich-code" (giải thích code). Chữ đang viết được báo dần qua onChu(textSoFar).
@@ -895,14 +998,18 @@ let soViec = 0;
  * @param {{ nguon?: "ollama"|"ai", diaChi?: string, model?: string, ai?: "claude"|"gemini"|"gpt", dichTrongCode?: boolean, ngonNguCode?: string }} [p.cauHinh]
  * @param {(yc: { id: string, prompt: string, onChu: (t: string) => void, signal: AbortSignal }) => Promise<{ ok: boolean, text: string }>} [p.goiAiCli]
  * @param {(textSoFar: string) => void} [p.onChu]
+ * @param {number} [p.choPhanHoiMs] Ollama: chờ byte đầu tiên tối đa bao lâu (mặc định CHO_PHAN_HOI_MS = 5 phút — gồm cả lúc nạp model)
+ * @param {number} [p.choImLangMs] Ollama: đã trả lời mà im lặng quá bao lâu thì coi là treo (mặc định CHO_IM_LANG_MS = 120 giây)
  * @returns {Promise<{ ok: boolean, text: string, nguon: string, loi: string, daHuy: boolean }>}
  */
-async function chay({ ma, loai, text, cauHinh, goiAiCli, onChu } = {}) {
+async function chay({ ma, loai, text, cauHinh, goiAiCli, onChu, choPhanHoiMs, choImLangMs } = {}) {
   const khoa = String(ma ?? "").trim() || `viec-${(soViec += 1)}`;
   viecDangChay.get(khoa)?.abort();
   const ac = new AbortController();
   viecDangChay.set(khoa, ac);
   const ch = chuanHoaCauHinh(cauHinh);
+  ch.choDauMs = soDuong(choPhanHoiMs, CHO_PHAN_HOI_MS);
+  ch.choMs = soDuong(choImLangMs, CHO_IM_LANG_MS);
   const nguon = ch.nguon === "ai" ? `${TEN_AI[ch.ai]} (gói tháng)` : `Ollama · ${ch.model}`;
   const phat = taoBoPhat(onChu, ac.signal);
   const that = (them) => ({ ok: false, text: "", nguon, loi: "", daHuy: false, ...them });
@@ -964,4 +1071,6 @@ module.exports = {
   DIA_CHI_MAC_DINH,
   MODEL_MAC_DINH,
   KHOI_TOI_DA,
+  CHO_PHAN_HOI_MS,
+  CHO_IM_LANG_MS,
 };

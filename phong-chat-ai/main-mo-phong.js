@@ -73,7 +73,8 @@ function docDuongDan(p, doSau = 0) {
     const ten = path.basename(p);
     if (/\.(bat|cmd)$/i.test(ten)) {
       if (doSau > 0) return { ok: false, loi: ["File .bat trỏ tới một file .bat khác."], canhBao: [], duongDan: p };
-      const bat = boMay().phanTichBat(fs.readFileSync(p, "utf8"), { thuMucBat: path.dirname(p) });
+      // Đưa nguyên byte: .bat lưu bằng Notepad cũ (ANSI / Windows-1258) vẫn giữ được dấu tiếng Việt trong đường dẫn.
+      const bat = boMay().phanTichBat(fs.readFileSync(p), { thuMucBat: path.dirname(p) });
       if (!bat?.duongDanKichBan) return { ok: false, loi: ["Không tìm thấy tham số --mo-phong \"<file kịch bản>\" trong file .bat.", ...(bat?.loi || [])], canhBao: bat?.canhBao || [], duongDan: p };
       const dich = path.isAbsolute(bat.duongDanKichBan) ? bat.duongDanKichBan : path.join(path.dirname(p), bat.duongDanKichBan);
       const kq = docDuongDan(dich, doSau + 1);

@@ -87,7 +87,9 @@ function henGia(batDau = 1_000_000) {
     },
     async tien(ms) {
       const dich = bayGio + ms;
-      for (;;) {
+      for (let lan = 0; ; lan++) {
+        // Bộ máy hẹn giờ 0 ms liên tục mà đồng hồ không chạy = quay vòng: báo lỗi thay vì treo cả file test.
+        if (lan > 20_000) throw new Error("hẹn giờ quay vòng (setTimeout 0 ms liên tục)");
         const den = [...hen.entries()].filter(([, h]) => h.luc <= dich).sort((a, b) => a[1].luc - b[1].luc)[0];
         if (!den) break;
         hen.delete(den[0]);
@@ -121,6 +123,16 @@ test("Ảo: nhân vật cuối cùng tự tắt máy → kết thúc ngay lúc �
   const b = await chay(kb2, { neon7: ["<run>poweroff</run>"], neon8: ["<wait>1d</wait>", "<wait>1d</wait>", "<run>halt</run>"] });
   assert.deepEqual(b.loai("ket-thuc").map((e) => [e.ketQua, luc(e) - T0]), [["tu-tat-may", NGAY + GIO]]);
   assert.equal(b.phien.layTrangThai().dongHo, iso(T0 + NGAY + GIO));
+});
+
+test("Ảo: hết lượt → kết thúc sau lệnh cuối cùng đã chạy (không ghi lùi về trước kết quả lệnh)", async () => {
+  const kb = kichBan({ thoiGian: { soLuotToiDa: 1, ketThucSau: "30d" } });
+  kb.nhanVat = kb.nhanVat.slice(0, 1);
+  const { ev, loai, phien } = await chay(kb, { neon7: ["<run>pwd</run><run>whoami</run><run>date</run>"] });
+  const kt = loai("ket-thuc")[0];
+  assert.deepEqual([kt.ketQua, luc(kt) - T0], ["het-luot", 3 * GIO]);
+  assert.ok(ev.every((e) => luc(e) <= luc(kt)));
+  assert.equal(phien.layTrangThai().dongHo, iso(T0 + 3 * GIO));
 });
 
 // ---------------------------------------------------------------- hóa đơn theo máy
@@ -316,6 +328,20 @@ test("Thời gian thực: tamDung() rồi tiepTuc() ngay (vòng lặp chưa kị
   assert.equal(await xongTrong(xong), "xong");
 });
 
+test("Thời gian thực: còn dưới 0,5 ms thật tới lượt kế (tocDo lẻ) không làm vòng lặp hẹn 0 ms quay mãi", async () => {
+  const hen = henGia();
+  const kb = kichBan({ thoiGian: { cheDo: "thuc", tocDo: 13, ketThucSau: "10d", soLuotToiDa: 20 } });
+  kb.nhanVat = kb.nhanVat.slice(0, 1);
+  const r = taoPhien(kb, taoAi({ neon7: ["<wait>1h</wait>", "<wait>1h</wait>", "<wait>30d</wait>"] }), { hen });
+  const xong = r.phien.batDau();
+  await choXong();
+  // 1 giờ thế giới = 276 923,08 ms thật: hẹn tròn xuống thì thức sớm 0,08 ms.
+  await hen.tien(600_000);
+  assert.deepEqual(r.loai("luot-bat-dau").map((e) => Math.round((luc(e) - T0) / 1000)), [0, 3600, 7200]);
+  r.phien.dung();
+  assert.equal(await xongTrong(xong), "xong");
+});
+
 // ---------------------------------------------------------------- quyền file trên máy dùng chung
 
 function kichBanMayChung(them = {}) {
@@ -380,6 +406,26 @@ test("Máy dùng chung: không xem/vào/nộp được file trong thư mục nh�
   assert.ok(pr && !pr.includes("secret.txt") && !pr.includes("abc123"), "prompt AI giả lập không được lộ file của người khác");
 });
 
+test("Máy Windows dùng chung: hồ sơ C:\\Users\\<người khác> không xem / vào / ghi được (Access is denied)", async () => {
+  const kb = kichBan({
+    may: { hostname: "OFFICE-01", nguoiDung: "qa", heDieuHanh: "Windows 11", tep: { "C:\\Users\\pm\\Documents\\hop-dong.md": "secret contract\r\n", "C:\\Users\\qa\\Desktop\\mine.txt": "mine\r\n", "C:\\Shared\\kho.csv": "a,b\r\n" } },
+    thoiGian: { soLuotToiDa: 3, ketThucSau: "2d" },
+  });
+  kb.nhanVat = kb.nhanVat.slice(0, 2);
+  kb.nhanVat[0].nguoiDung = "qa";
+  kb.nhanVat[1].nguoiDung = "pm";
+  const { ev, goiAi } = await chay(kb, {
+    neon7: ["<run>type C:\\Users\\pm\\Documents\\hop-dong.md</run><run>dir C:\\Users\\pm</run><run>cd C:\\Users\\pm</run><run>echo x > C:\\Users\\pm\\x.txt</run><run>type Desktop\\mine.txt && type C:\\Shared\\kho.csv</run>"],
+  });
+  const ra = (lenh) => [ketQuaCua(ev, "neon7", lenh).exitCode, ketQuaCua(ev, "neon7", lenh).output];
+  assert.deepEqual(ra("type C:\\Users\\pm\\Documents\\hop-dong.md"), [1, "Access is denied."]);
+  assert.deepEqual(ra("dir C:\\Users\\pm"), [1, "Access is denied."]);
+  assert.deepEqual(ra("cd C:\\Users\\pm"), [1, "Access is denied."]);
+  assert.deepEqual(ra("echo x > C:\\Users\\pm\\x.txt"), [1, "Access is denied."]);
+  assert.deepEqual(ra("type Desktop\\mine.txt && type C:\\Shared\\kho.csv"), [0, "mine\na,b"]);
+  assert.ok(goiAi.giaLap().length === 0, "các lệnh trên đều xử lý cố định");
+});
+
 // ---------------------------------------------------------------- tin riêng với người dùng
 
 test("Nhân vật trả lời riêng người dùng (<say to=\"Khánh Nguyễn\"> / tên ngắn / Observer); đồng đội không thấy; 1 nhân vật không kênh nhóm vẫn trò chuyện được", async () => {
@@ -425,7 +471,11 @@ test("Nhân vật trả lời riêng người dùng (<say to=\"Khánh Nguyễn\"
   p1 = r1.phien;
   await p1.batDau();
   assert.match(g1.prompt("neon7", 1), /💬 Private from Observer: "hello\?"/);
+  // Lời giới thiệu 1 nhân vật không có dòng <say>: tin riêng của người dùng kèm cách trả lời.
+  assert.ok(g1.prompt("neon7", 1).includes('(reply with <say to="Observer">…</say>)'), g1.prompt("neon7", 1));
   assert.deepEqual(r1.loai("noi").map((e) => [e.den, e.text]), [["Observer", "hello observer"]]);
+  assert.ok(goi.prompt("neon7", 1).includes('💬 Private from Khánh Nguyễn: "How is it going?" (reply with <say to="Khánh Nguyễn">…</say>)'));
+  assert.deepEqual(r.loai("nguoi-dung").map((e) => e.den), ["neon7"]);
 });
 
 // ---------------------------------------------------------------- linh tinh
@@ -478,6 +528,13 @@ test("AI giả lập: cwd chỉ đổi khi dòng lệnh có cd; file lớn đư�
   assert.ok(goiAi.giaLap()[0].prompt.includes("ERROR the very last line"), "prompt phải có phần cuối file lớn");
   const pwd = ev.filter((e) => e.loai === "ket-qua" && e.lenh === "pwd").map((e) => e.output);
   assert.deepEqual(pwd, ["/tmp", "/tmp"]);
+});
+
+test("Sự kiện cho: <wait> dài quá giờ kết thúc vẫn hiện đúng khoảng nhân vật xin (không ra kiểu \"4261m\")", async () => {
+  const kb = kichBan({ thoiGian: { soLuotToiDa: 3, ketThucSau: "3d" } });
+  kb.nhanVat = kb.nhanVat.slice(0, 1);
+  const { loai } = await chay(kb, { neon7: ["<run>pwd</run><wait>30d</wait>"] });
+  assert.deepEqual(loai("cho").map((e) => [e.khoang, e.denLuc]), [["30d", iso(T0 + 3 * NGAY + 60_000)]]);
 });
 
 test("Dấu $ đứng riêng / cuối chuỗi trong ngoặc kép là chữ thường như bash: mail send vẫn gửi được", async () => {

@@ -53,6 +53,7 @@ contextBridge.exposeInMainWorld("api", {
     goiY: goi("dich:goi-y"),
     caiOllama: goi("dich:cai-ollama"),
     taiModel: (yc) => ipcRenderer.invoke("dich:tai-model", yc),
+    huyTaiModel: goi("dich:huy-tai-model"),
     laTiengAnh: goi("dich:la-tieng-anh"),
     chay: (yc) => ipcRenderer.invoke("dich:chay", yc),
     huy: goi("dich:huy"),

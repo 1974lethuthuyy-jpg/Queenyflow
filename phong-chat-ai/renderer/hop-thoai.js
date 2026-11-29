@@ -381,6 +381,8 @@
     const nd = el("div", "hop-dich");
     const goiY = await window.api.dich.goiY().catch(() => []);
     let ollama = { chay: false, models: [] };
+    let dangTai = null; // model đang tải về (giữ qua các lần vẽ lại hộp)
+    let tienDoTai = "";
     const ve = () => {
       const daCai = (ollama.models || []).map((m) => m.ten);
       const dsModel = [...new Set([...daCai, ...goiY.map((g) => g.ten || g)])];
@@ -397,7 +399,7 @@
             const g = goiY.find((x) => (x.ten || x) === m);
             return g?.ghiChu ? ` — ${maHoa(g.ghiChu)}` : "";
           })()}</option>`).join("")}${dsModel.includes(d.model) ? "" : `<option selected>${maHoa(d.model)}</option>`}</select></label>
-          <div class="hang-mt"><button type="button" class="nut-phu d-tai" ${daCai.includes(d.model) ? "hidden" : ""}>⬇ Tải model này về máy</button><span class="d-tien-do chu-mo"></span></div>
+          <div class="hang-mt"><button type="button" class="nut-phu d-tai" ${!dangTai && daCai.includes(d.model) ? "hidden" : ""}>${dangTai ? `✕ Hủy tải ${maHoa(dangTai)}` : "⬇ Tải model này về máy"}</button><span class="d-tien-do chu-mo">${dangTai ? maHoa(tienDoTai) : ""}</span></div>
           <label>Địa chỉ Ollama <input class="d-dia-chi" value="${maHoa(d.diaChi)}"></label>
         </div>
         <div class="nhom-gd"><label class="hang-bat"><input type="checkbox" class="d-tu-dong" ${d.tuDong ? "checked" : ""}> Tự dịch tin nhắn tiếng Anh của AI sang tiếng Việt</label>
@@ -434,16 +436,27 @@
         kiem();
       });
       q(".d-tai").addEventListener("click", async () => {
-        const nut = q(".d-tai");
-        nut.disabled = true;
+        // Đang tải: nút thành "Hủy tải" (model vài GB, mạng chậm có thể mất cả giờ).
+        if (dangTai) {
+          window.api.dich.huyTaiModel();
+          return;
+        }
+        const model = d.model;
+        dangTai = model;
+        tienDoTai = "đang bắt đầu…";
+        ve();
         await PCA.luuNgay();
         const bo = window.api.dich.onTaiTienDo((t) => {
-          const s = q(".d-tien-do");
-          if (s) s.textContent = `${t.trangThai || ""} ${t.phanTram != null ? `${Math.round(t.phanTram)}%` : ""}`;
+          if (t.model && t.model !== model) return;
+          tienDoTai = `${t.trangThai || ""} ${t.phanTram != null ? `${Math.round(t.phanTram)}%` : ""}`.trim();
+          const s = nd.querySelector(".d-tien-do");
+          if (s) s.textContent = tienDoTai;
         });
-        const kq = await window.api.dich.taiModel({ model: d.model });
+        const kq = await window.api.dich.taiModel({ model }).catch((e) => ({ ok: false, loi: String(e?.message || e) }));
         bo();
-        PCA.bao(kq.ok ? `Đã tải ${d.model}` : kq.loi || "Tải thất bại", kq.ok ? "" : "loi");
+        dangTai = null;
+        tienDoTai = "";
+        PCA.bao(kq.ok ? `Đã tải ${model}` : kq.daHuy ? "Đã hủy tải model (tải lại sẽ nối tiếp phần đã tải)." : kq.loi || "Tải thất bại", kq.ok || kq.daHuy ? "" : "loi");
         kiem();
       });
       q(".d-tu-dong").addEventListener("change", (e) => {

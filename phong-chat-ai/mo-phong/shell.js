@@ -650,7 +650,7 @@ const LENH_WINDOWS = {
       if (!dich) return true;
       const p = k.vfs.chuanHoa(dich, k.cwd, k.home);
       if (k.vfs.laThuMuc(p)) {
-        k.cwd = p;
+        if (!k.coTheDoc || k.coTheDoc(p)) k.cwd = p;
         return true;
       }
       return k.vfs.laChinhThuc(p);
@@ -660,6 +660,7 @@ const LENH_WINDOWS = {
       if (!dich) return { output: ctx.vfs.hienThi(ctx.cwd), exitCode: 0 };
       const p = ctx.vfs.chuanHoa(dich, ctx.cwd, ctx.home);
       if (!ctx.vfs.laThuMuc(p)) return { output: ctx.vfs.laTep(p) ? "The directory name is invalid." : "The system cannot find the path specified.", exitCode: 1 };
+      if (!ctx.coTheDoc(p)) return { output: "Access is denied.", exitCode: 1 };
       ctx.cwdTruoc = ctx.cwd;
       ctx.cwd = p;
       return { output: "", exitCode: 0 };
@@ -672,6 +673,7 @@ const LENH_WINDOWS = {
     },
     chay(ctx, a) {
       const p = ctx.vfs.chuanHoa(a[0] || ".", ctx.cwd, ctx.home);
+      if (!ctx.coTheDoc(ctx.vfs.laTep(p) ? ctx.vfs.cha(p) : p)) return { output: "Access is denied.", exitCode: 1 };
       const dau = [" Volume in drive C has no label.", " Volume Serial Number is 6A2F-1C3D", ""];
       let muc;
       let thuMuc = p;
@@ -713,7 +715,7 @@ const LENH_WINDOWS = {
       let ma = 0;
       for (const x of a) {
         const p = ctx.vfs.chuanHoa(x, ctx.cwd, ctx.home);
-        if (ctx.vfs.laThuMuc(p)) {
+        if (ctx.vfs.laThuMuc(p) || (ctx.vfs.laTep(p) && !ctx.coTheDoc(p))) {
           ra.push("Access is denied.");
           ma = 1;
         } else if (!ctx.vfs.laTep(p)) {
@@ -740,7 +742,7 @@ const LENH_WINDOWS = {
       for (const x of a) {
         const p = ctx.vfs.chuanHoa(x, ctx.cwd, ctx.home);
         if (ctx.vfs.tonTai(p)) ra.push(`A subdirectory or file ${x} already exists.`);
-        else if (laDuongDanCam(p) && !ctx.laRoot) ra.push("Access is denied.");
+        else if ((laDuongDanCam(p) && !ctx.laRoot) || !ctx.coTheGhi(ctx.vfs.toTienGanNhat(ctx.vfs.cha(p)))) ra.push("Access is denied.");
         else if (!ctx.taoThuMuc(p).ok) ra.push("The system cannot find the path specified.");
       }
       return { output: ra.join("\n"), exitCode: ra.length ? 1 : 0 };

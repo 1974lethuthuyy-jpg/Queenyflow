@@ -346,7 +346,7 @@ class TheGioi {
   // ------------------------------------------------ quyền & file
 
   laRoot(nv) {
-    return nv.nguoiDung === "root";
+    return nv.nguoiDung === "root" || (!!this.may[nv.may]?.windows && /^administrator$/i.test(nv.nguoiDung));
   }
 
   chuCua(may, p) {
@@ -377,7 +377,7 @@ class TheGioi {
 
   coTheGhi(nv, may, thuMuc) {
     if (this.laRoot(nv)) return true;
-    if (may.windows) return !laDuongDanCam(thuMuc);
+    if (may.windows) return !laDuongDanCam(thuMuc) && !this.laNhaNguoiKhac(nv, may, thuMuc);
     const d = may.vfs.layThuMuc(may.vfs.toTienGanNhat(thuMuc));
     if (!d) return false;
     if (["/tmp", "/var/tmp", "/dev/shm"].includes(d.p)) return true;
@@ -388,7 +388,7 @@ class TheGioi {
   /** Ghi đè / nối thêm vào một file đã có. */
   coTheSua(nv, may, p) {
     if (this.laRoot(nv)) return true;
-    if (may.windows) return !laDuongDanCam(p);
+    if (may.windows) return !laDuongDanCam(p) && !this.laNhaNguoiKhac(nv, may, p);
     const t = may.vfs.layTep(p);
     if (!t || this.laNhaNguoiKhac(nv, may, p)) return false;
     return t.chu === nv.nguoiDung || this.laChung(may, p);
@@ -407,8 +407,8 @@ class TheGioi {
   }
 
   coTheDoc(nv, may, p) {
-    if (this.laRoot(nv) || may.windows) return true;
-    if (/^\/root(\/|$)/.test(p)) return false;
+    if (this.laRoot(nv)) return true;
+    if (!may.windows && /^\/root(\/|$)/.test(p)) return false;
     return !this.laNhaNguoiKhac(nv, may, p);
   }
 
@@ -694,8 +694,8 @@ class TheGioi {
     for (const d of thuMuc) {
       if (!d.ht && !vfs.laGoc(d.p) && !coCon.has(vfs.khoa(d.p))) muc.push({ p: d.p, s: `${vfs.hienThi(d.p)}${may.windows ? "\\" : "/"} (empty directory)` });
     }
-    if (!xemHet && !may.windows) {
-      for (const n of may.nha) if (n.chu !== nv.nguoiDung && vfs.laThuMuc(n.p)) muc.push({ p: n.p, s: `${vfs.hienThi(n.p)}/ (home of ${n.chu}; permission denied)` });
+    if (!xemHet) {
+      for (const n of may.nha) if (n.chu !== nv.nguoiDung && vfs.laThuMuc(n.p)) muc.push({ p: n.p, s: `${vfs.hienThi(n.p)}${may.windows ? "\\" : "/"} (home of ${n.chu}; ${may.windows ? "access is denied" : "permission denied"})` });
     }
     muc.sort((a, b) => hang(a.p) - hang(b.p) || (a.p < b.p ? -1 : 1));
     const ra = muc.slice(0, DANH_SACH_TOI_DA).map((m) => m.s);
@@ -1323,7 +1323,7 @@ class TheGioi {
         // Kịch bản không có kênh nhóm (ví dụ chỉ 1 nhân vật): tin tới từng nhân vật như tin riêng để họ trả lời được.
         for (const id of this.dsNv) {
           this.themTin({ tu: null, tenTu, den: id, text: t, luc, nguoiDung: tuCach });
-          this.moc.giao(id, { loai: "rieng", tenTu, text: t, luc });
+          this.moc.giao(id, { loai: "rieng", tenTu, text: t, luc, tuNguoiDung: true });
         }
         return { ok: true, den: [...this.dsNv] };
       }
@@ -1336,7 +1336,7 @@ class TheGioi {
       if (!id) return { ok: false, loi: `Không có nhân vật "${den ?? ""}".` };
       truocKhiGiao(id);
       this.themTin({ tu: null, tenTu, den: id, text: t, luc, nguoiDung: tuCach });
-      this.moc.giao(id, { loai: "rieng", tenTu, text: t, luc });
+      this.moc.giao(id, { loai: "rieng", tenTu, text: t, luc, tuNguoiDung: true });
       return { ok: true, den: [id] };
     }
     if (kenh === "email" || kenh === "thong-bao") {

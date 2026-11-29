@@ -418,7 +418,8 @@ class PhienMoPhong extends EventEmitter {
         resolve();
       };
       this._chuong = het;
-      h = this.hen.setTimeout(het, Math.max(0, Math.round(ms)));
+      // Làm tròn LÊN (tối thiểu 1 ms): tròn xuống thì thức sớm, còn < 0,5 ms lại hẹn 0 ms và quay vòng không tiến.
+      h = this.hen.setTimeout(het, ms > 0 ? Math.max(1, Math.ceil(ms)) : 0);
       if (xong) {
         try {
           this.hen.clearTimeout(h);
@@ -654,7 +655,9 @@ class PhienMoPhong extends EventEmitter {
   _kiemTraHetLuot() {
     if (this.ketQua) return true;
     if (this.luot < this.soLuotToiDa || this._dangGoi > 0) return false;
-    this._ketThuc("het-luot", `Đã dùng hết ${this.soLuotToiDa} lượt AI.`, this._bayGio());
+    // Ở chế độ ảo, lệnh của lượt cuối đẩy đồng hồ riêng của nhân vật đi trước đồng hồ chung: kết thúc sau chúng.
+    const sauCung = Math.max(this._bayGio(), ...this.nhanVat.map((n) => n.banDen || 0));
+    this._ketThuc("het-luot", `Đã dùng hết ${this.soLuotToiDa} lượt AI.`, Math.min(sauCung, this.lucKetThuc));
     return true;
   }
 
@@ -870,7 +873,8 @@ class PhienMoPhong extends EventEmitter {
       const khoang = Math.min(Math.max(T.PHUT, cho), conLai);
       nv.sanSangLuc = t + khoang;
       nv.trangThai = "cho";
-      this._phat("cho", { nhanVat: nv.id, khoang: T.dinhDangKhoang(khoang), denLuc: isoAnToan(nv.sanSangLuc) }, t);
+      // khoang = điều nhân vật xin (đọc được); denLuc = lúc thật sự thức (bị chặn ở giờ kết thúc).
+      this._phat("cho", { nhanVat: nv.id, khoang: T.dinhDangKhoang(Math.max(T.PHUT, cho)), denLuc: isoAnToan(nv.sanSangLuc) }, t);
       this._themLichSu(nv, { loai: "cho", khoang, luc: t });
     } else if (!soRun && !coTin) {
       nv.sanSangLuc = t + this.moiLuotImMs;

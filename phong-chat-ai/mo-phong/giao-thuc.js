@@ -126,7 +126,8 @@ function catOutput(s) {
 
 function dongMuc(m, tenKenh) {
   if (m.loai === "kenh") return `💬 ${tenKenh} — ${m.tenTu}: "${m.text}"`;
-  if (m.loai === "rieng") return `💬 Private from ${m.tenTu}: "${m.text}"`;
+  // Tin riêng của người dùng: kèm cách trả lời (lời giới thiệu chỉ liệt kê đồng đội, và không có nếu chỉ 1 nhân vật).
+  if (m.loai === "rieng") return `💬 Private from ${m.tenTu}: "${m.text}"${m.tuNguoiDung ? ` (reply with <say to="${m.tenTu}">…</say>)` : ""}`;
   if (m.loai === "email") return m.hienNgay ? `📧 New email from ${m.tu}: "${m.tieuDe}"\n${m.noiDung}` : `📧 New email from ${m.tu}: "${m.tieuDe}"`;
   if (m.loai === "thong-bao") return `🔔 System notice: ${m.noiDung}`;
   return "";

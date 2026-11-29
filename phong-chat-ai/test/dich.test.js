@@ -74,6 +74,25 @@ async function xuLyChat(req, res, body) {
     await ngu(20);
     return res.destroy();
   }
+  if (model === "treo-dau") return undefined; // nhận yêu cầu nhưng không bao giờ trả lời (đang nạp model / bị treo)
+  if (model === "treo-giua") {
+    res.writeHead(200, { "content-type": "application/x-ndjson" });
+    res.write(`${JSON.stringify(dongChat("Xin"))}\n`);
+    return undefined; // rồi im lặng mãi
+  }
+  if (model === "rong") return phatTungDong(res, [dongChat(""), { ...DONG_XONG, message: { role: "assistant", content: "", thinking: "Hmm…" } }], 0);
+  if (model === "vo-tan") {
+    // Không phải Ollama: đổ dữ liệu mãi không xuống dòng.
+    res.writeHead(200, { "content-type": "text/plain" });
+    const manh = "x".repeat(64 * 1024);
+    const viet = () => {
+      while (!res.destroyed && res.write(manh));
+      if (!res.destroyed) res.once("drain", viet);
+    };
+    return viet();
+  }
+  if (model === "ban") return guiJson(res, 503, { error: "server busy, please try again.  maximum pending requests exceeded" });
+  if (model === "nhung") return guiJson(res, 400, { error: '"nhung" does not support chat' });
   let traLoi = traLoiGia(body);
   if (model === "suy-nghi") traLoi = `<think>\nLet me think about the user's request.\n</think>\n\n${traLoi}`;
   if (model === "loi-dan") traLoi = `Here is the translation:\n${traLoi}`;
@@ -591,4 +610,163 @@ test("MODEL_GOI_Y: là gợi ý, có tên, dung lượng và ghi chú tiếng Vi
   }
   assert.ok(dich.MODEL_GOI_Y.some((m) => m.ten === dich.MODEL_MAC_DINH));
   for (const ten of ["qwen3:8b", "qwen2.5:7b", "gemma3:4b", "gemma3:12b"]) assert.ok(dich.MODEL_GOI_Y.some((m) => m.ten === ten), ten);
+});
+
+// ---------------------------------------------------------------- rà soát: hết giờ, nối khối, lời báo lỗi, heuristic
+
+// Chạy một việc, tự hủy sau `toiDaMs` để kiểm thử không bao giờ treo (kể cả khi tính năng hết giờ hỏng).
+async function chayCoHan(yc, toiDaMs = 3000) {
+  const ma = yc.ma || `han-${Math.random()}`;
+  const hen = setTimeout(() => dich.huy(ma), toiDaMs);
+  try {
+    return await dich.chay({ ...yc, ma });
+  } finally {
+    clearTimeout(hen);
+  }
+}
+
+test("hết giờ: Ollama im lặng giữa chừng → báo 'ngừng gửi dữ liệu' (không phải 'ngắt kết nối'), giữ chữ đã có; mặc định 120 giây", async () => {
+  assert.equal(dich.CHO_IM_LANG_MS, 120_000);
+  assert.ok(dich.CHO_PHAN_HOI_MS >= dich.CHO_IM_LANG_MS, "chờ phản hồi đầu (nạp model) không được ngắn hơn chờ im lặng");
+  const bd = Date.now();
+  const kq = await chayCoHan({ loai: "dich", text: "Hello world", cauHinh: cauHinh({ model: "treo-giua" }), onChu: () => {}, choImLangMs: 300 });
+  assert.equal(kq.daHuy, false, "phải tự hết giờ, không phải chờ người dùng bấm Hủy");
+  assert.equal(kq.ok, false);
+  assert.match(kq.loi, /ngừng gửi dữ liệu/);
+  assert.doesNotMatch(kq.loi, /ngắt kết nối/);
+  assert.equal(kq.text, "Xin");
+  assert.ok(Date.now() - bd < 2000, `mất ${Date.now() - bd} ms`);
+});
+
+test("hết giờ: Ollama không trả lời gì (treo khi nạp model) → báo 'không phản hồi sau…', không treo", async () => {
+  const bd = Date.now();
+  const kq = await chayCoHan({ loai: "dich", text: "Hello world", cauHinh: cauHinh({ model: "treo-dau" }), choPhanHoiMs: 300, choImLangMs: 5000 });
+  assert.equal(kq.daHuy, false);
+  assert.equal(kq.ok, false);
+  assert.match(kq.loi, /không phản hồi sau/);
+  assert.ok(Date.now() - bd < 2000, `mất ${Date.now() - bd} ms`);
+});
+
+test("chay dich: bảng / danh sách / dòng dài bị chia khối vẫn liền mạch (không chèn dòng trống giữa bảng)", async () => {
+  const bang = ["| # | Task | Owner | Status |", "|---|---|---|---|", ...Array.from({ length: 120 }, (_, i) => `| ${i} | Migrate table number ${i} to the new schema | Claude | done |`)].join("\n");
+  const ds = Array.from({ length: 150 }, (_, i) => `- Step ${i}: rename the variable in module ${i} and rerun the tests`).join("\n");
+  const dongDai = Array.from({ length: 300 }, (_, i) => `Sentence number ${i} is here.`).join(" ");
+  for (const text of [`Here is the status table:\n\n${bang}\n\nAll done.`, ds, dongDai]) {
+    nhatKy.length = 0;
+    const kq = await dich.chay({ loai: "dich", text, cauHinh: cauHinh() }); // model giả trả lại nguyên văn
+    assert.equal(kq.ok, true, kq.loi);
+    assert.ok(nhatKy.length >= 2, "văn bản phải bị chia khối");
+    assert.equal(kq.text, text);
+    // Phần bị cắt giữa bảng / danh sách: dặn model dịch nguyên trạng, đừng "sửa" (thêm hàng tiêu đề, đánh số lại…).
+    assert.match(nhatKy[1].messages[1].content, /may begin or end in the middle of a list, table or paragraph/);
+  }
+});
+
+test("chay: model trả về rỗng → ok:false, không đưa nguyên văn tiếng Anh ra làm bản dịch", async () => {
+  const ollama = await dich.chay({ loai: "dich", text: "Hello world, how are you today?", cauHinh: cauHinh({ model: "rong" }) });
+  assert.equal(ollama.ok, false);
+  assert.match(ollama.loi, /không trả lời gì/);
+  const ai = await dich.chay({ loai: "dich", text: "Hello world, how are you today?", cauHinh: { nguon: "ai" }, goiAiCli: async () => ({ ok: true, text: "" }) });
+  assert.equal(ai.ok, false);
+  assert.match(ai.loi, /không trả lời gì/);
+});
+
+test("hiệu năng: laTiengAnh / chay không chặn tiến trình chính với chuỗi dài không khoảng trắng (regex tuyến tính)", async () => {
+  const kho = ["a".repeat(20000), "a.".repeat(10000), "[".repeat(20000), "[a](".repeat(5000), "<".repeat(20000), "a'".repeat(10000), `${"x@".repeat(10000)}`];
+  const bd = Date.now();
+  for (const s of kho) assert.equal(dich.laTiengAnh(s), false);
+  assert.ok(Date.now() - bd < 300, `laTiengAnh mất ${Date.now() - bd} ms`);
+  const bd2 = Date.now();
+  const kq = await dich.chay({ loai: "dich", text: `Note: ${"a.".repeat(60000)}`, cauHinh: { nguon: "ai" }, goiAiCli: async () => ({ ok: true, text: "Ghi chú" }) });
+  assert.equal(kq.ok, true, kq.loi);
+  assert.ok(Date.now() - bd2 < 1500, `chay mất ${Date.now() - bd2} ms`);
+});
+
+test("lời báo: taiModel ở địa chỉ không phải Ollama (HTTP 404) → báo sai địa chỉ, không đổ cho tên model", async () => {
+  const { mc, diaChi: diaChiLa } = await moMayChu((req, res) => {
+    res.writeHead(404, { "content-type": "text/plain" });
+    res.end("404 page not found");
+  });
+  try {
+    const kq = await dich.taiModel({ diaChi: diaChiLa, model: "qwen3:8b" });
+    assert.equal(kq.ok, false);
+    assert.match(kq.loi, /không có API của Ollama/);
+    assert.doesNotMatch(kq.loi, /Không tìm thấy model/);
+  } finally {
+    await dongMayChu(mc);
+  }
+});
+
+test("lời báo: gõ https:// cho Ollama chạy http, hay cổng của dịch vụ khác (không phải HTTP) → tiếng Việt, không hiện lỗi thô", async () => {
+  const sai = diaChi.replace("http://", "https://");
+  for (const loi of [(await dich.kiemTraOllama({ diaChi: sai })).loi, (await dich.chay({ loai: "dich", text: "Hello world", cauHinh: cauHinh({ diaChi: sai }) })).loi]) {
+    assert.match(loi, /http:\/\//);
+    assert.doesNotMatch(loi, /SSL routines|EPROTO/);
+  }
+  const mc = require("node:net").createServer((s) => {
+    s.on("error", () => {});
+    s.resume(); // đọc (bỏ) dữ liệu để thấy phía app đóng kết nối, không thì close() chờ mãi
+    s.end("SSH-2.0-OpenSSH_9.6\r\n");
+  });
+  await new Promise((r) => mc.listen(0, "127.0.0.1", r));
+  try {
+    const khac = `http://127.0.0.1:${mc.address().port}`;
+    for (const loi of [(await dich.kiemTraOllama({ diaChi: khac })).loi, (await dich.chay({ loai: "dich", text: "Hello world", cauHinh: cauHinh({ diaChi: khac }) })).loi]) {
+      assert.match(loi, /không trả lời như Ollama/);
+      assert.doesNotMatch(loi, /Parse Error/);
+    }
+  } finally {
+    await new Promise((r) => mc.close(r));
+  }
+});
+
+test("lời báo: Ollama bận (503), model không trò chuyện được (embedding) → tiếng Việt", async () => {
+  assert.match((await dich.chay({ loai: "dich", text: "Hello world", cauHinh: cauHinh({ model: "ban" }) })).loi, /Ollama đang bận/);
+  const nhung = (await dich.chay({ loai: "dich", text: "Hello world", cauHinh: cauHinh({ model: "nhung" }) })).loi;
+  assert.match(nhung, /Model “nhung” không dùng để trò chuyện/);
+  assert.doesNotMatch(nhung, /does not support/);
+});
+
+test("laTiengAnh: tiếng Việt không dấu có từ trùng tiếng Anh (the=thế, that=thật, them=thêm, on=ổn, it=ít…) hay viết tắt (dc, mk) → không phải tiếng Anh", () => {
+  const viet = ["uh, the thi lam di", "the thi them it nua", "the thi them it test nua la on", "ok, dc roi, thanks", "ok luon, de mk check lai"];
+  const anh = [
+    "It is on the main branch at the top of the file.",
+    "That is it.",
+    "But that is not what the spec says.",
+    "Then run it again.",
+    "Ok, I'll do it.",
+    "Sure — on it now.",
+    "Put it on hold, then.",
+    "I think the cache is stale.",
+  ];
+  for (const t of viet) assert.equal(dich.laTiengAnh(t), false, t);
+  for (const t of anh) assert.equal(dich.laTiengAnh(t), true, t);
+});
+
+test("lamSach: không xóa nội dung thật của bản gốc — khối ```markdown bao cả tin, <think> ở đầu tin", async () => {
+  const traLai = async ({ prompt }) => ({ ok: true, text: /<source_text>\n([\s\S]*)\n<\/source_text>/.exec(prompt)[1] });
+  const md = "```markdown\n# Release notes\n\n- Fixed the login bug\n```";
+  assert.equal((await dich.chay({ loai: "dich", text: md, cauHinh: { nguon: "ai", dichTrongCode: true }, goiAiCli: traLai })).text, md);
+  const suyNghi = "<think>\nI should check the logs first.\n</think>\n\nThe logs show a timeout.";
+  assert.equal((await dich.chay({ loai: "dich", text: suyNghi, cauHinh: { nguon: "ai" }, goiAiCli: traLai })).text, suyNghi);
+  // Model tự bọc bản dịch trong ```markdown khi bản gốc không có → vẫn gỡ.
+  const boc = await dich.chay({ loai: "dich", text: "Hello world", cauHinh: { nguon: "ai" }, goiAiCli: async () => ({ ok: true, text: "```markdown\nXin chào thế giới\n```" }) });
+  assert.equal(boc.text, "Xin chào thế giới");
+});
+
+test("luồng: dữ liệu không xuống dòng mãi (không phải Ollama) → dừng sớm với lời báo, không đọc vô hạn", async () => {
+  const bd = Date.now();
+  const kq = await chayCoHan({ loai: "dich", text: "Hello world", cauHinh: cauHinh({ model: "vo-tan" }) });
+  assert.equal(kq.daHuy, false, "phải tự dừng, không chờ người dùng hủy");
+  assert.equal(kq.ok, false);
+  assert.match(kq.loi, /không giống Ollama/);
+  assert.ok(Date.now() - bd < 2500, `mất ${Date.now() - bd} ms`);
+});
+
+test("prompt tóm tắt: tin ngắn được phép 1 gạch đầu dòng (không ép tối thiểu 2 → khỏi bịa thêm ý)", async () => {
+  nhatKy.length = 0;
+  await dich.chay({ loai: "tom-tat", text: "P1 The deploy finished.", cauHinh: cauHinh() });
+  const he = nhatKy[0].messages[0].content;
+  assert.doesNotMatch(he, /from 2 to/);
+  assert.match(he, /\b1 to 7\b/);
 });

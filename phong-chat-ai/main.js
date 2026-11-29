@@ -296,13 +296,27 @@ ipcMain.handle("may-tinh:cai", (_e, loai) => {
 ipcMain.handle("dich:kiem-tra", (_e, diaChi) => dichVu().kiemTraOllama({ diaChi: diaChi || docDuLieu().caiDat.dich.diaChi }));
 ipcMain.handle("dich:goi-y", () => dichVu().MODEL_GOI_Y || []);
 ipcMain.handle("dich:cai-ollama", () => shell.openExternal("https://ollama.com/download"));
-ipcMain.handle("dich:tai-model", (_e, { model, diaChi }) =>
-  dichVu().taiModel({
-    diaChi: diaChi || docDuLieu().caiDat.dich.diaChi,
-    model,
-    onTienDo: (t) => guiLen("dich:tai-tien-do", { model, ...t }),
-  }),
-);
+// Tải model (vài GB): giữ bộ hủy để nút "Hủy tải" dừng được; tải lại sau đó Ollama nối tiếp phần đã tải.
+let boHuyTaiModel = null;
+ipcMain.handle("dich:tai-model", async (_e, { model, diaChi }) => {
+  boHuyTaiModel?.abort();
+  const bo = new AbortController();
+  boHuyTaiModel = bo;
+  try {
+    return await dichVu().taiModel({
+      diaChi: diaChi || docDuLieu().caiDat.dich.diaChi,
+      model,
+      signal: bo.signal,
+      onTienDo: (t) => guiLen("dich:tai-tien-do", { model, ...t }),
+    });
+  } finally {
+    if (boHuyTaiModel === bo) boHuyTaiModel = null;
+  }
+});
+ipcMain.handle("dich:huy-tai-model", () => {
+  boHuyTaiModel?.abort();
+  return true;
+});
 ipcMain.handle("dich:la-tieng-anh", (_e, text) => !!dichVu().laTiengAnh?.(String(text || "")));
 ipcMain.handle("dich:chay", (_e, { ma, loai, text, ngonNguCode }) => {
   const d = docDuLieu().caiDat;
