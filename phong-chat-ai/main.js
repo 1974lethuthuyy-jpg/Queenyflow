@@ -144,6 +144,7 @@ function taoCuaSo() {
     minWidth: 860,
     minHeight: 580,
     title: "Xóm Trọ AI",
+    icon: path.join(__dirname, "renderer", "icon.png"),
     backgroundColor: toi ? "#0b0d14" : "#f6f7fb",
     titleBarStyle: "hidden",
     titleBarOverlay: { color: "#00000000", symbolColor: toi ? "#c9cede" : "#3a3f52", height: 40 },

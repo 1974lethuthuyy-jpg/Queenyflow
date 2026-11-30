@@ -10,7 +10,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test --test-timeout=60000 test/*.test.js",
-    "build:win": "electron-builder --win zip --x64"
+    "build:win": "node scripts/build-win.js"
   },
   "devDependencies": {
     "electron": "45.5.0",
@@ -60,13 +60,28 @@
     "win": {
       "target": [
         {
-          "target": "zip",
+          "target": "nsis",
           "arch": [
             "x64"
           ]
         }
       ],
-      "signAndEditExecutable": false
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "Xóm Trọ AI",
+      "uninstallDisplayName": "Xóm Trọ AI",
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "language": "1066",
+      "installerLanguages": [
+        "vi_VN"
+      ],
+      "artifactName": "Xom-Tro-AI-Setup-${version}.${ext}"
     }
   },
   "dependencies": {
