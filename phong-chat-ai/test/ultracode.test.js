@@ -114,6 +114,7 @@ const hoi = (them = {}) =>
     id: "claude",
     cauHinh: { engine: "claude", lenh: them.lenh || claudeUc, model: them.model ?? "opus", effort: them.effort ?? "ultracode", thamSoThem: [] },
     phong: { id: "p-uc", quyen: them.quyen || "doc", mayTinh: {}, thuMucThem: [], chiaAgent: !!them.chiaAgent, dungKetNoi: !!them.dungKetNoi },
+    phien: them.phien ?? null,
     prompt: them.prompt || "binh thuong",
     thuMucApp: tam,
     maYeuCau: them.ma,
@@ -208,7 +209,7 @@ test("Workflow chạy nền: không cắt sau kết quả tạm, lấy kết qu�
   const wf = suKien.filter((e) => e.loai === "agent" && e.id === "w1");
   assert.equal(wf[0].kieu, "workflow: thu-gia");
   assert.equal(wf.at(-1).trangThai, "xong");
-  const con = suKien.find((e) => e.loai === "agent" && e.id === "w1/ag1");
+  const con = suKien.find((e) => e.loai === "agent" && e.id === "w1/1"); // khóa theo index của agent trong workflow
   assert.ok(con, "agent bên trong workflow hiện trong Tác vụ nền");
   assert.equal(con.cha, "w1");
   assert.equal(con.ten, "a1");
@@ -279,4 +280,221 @@ test("Hỏi Claude Code xem tài khoản dùng được Ultracode không (không
     [],
     "file cài đặt tạm của lần hỏi phải được dọn",
   );
+});
+
+// ---------------------------------------------------------------- Claude Code giả viết riêng cho từng kịch bản
+// Phần đầu chung: đọc tham số, in JSON từng dòng; sid = phiên app đưa (--resume / --session-id).
+const DAU_GIA = String.raw`const fs = require("fs");
+const a = process.argv.slice(2);
+const lay = (co) => (a.includes(co) ? a[a.indexOf(co) + 1] : undefined);
+const out = (o) => process.stdout.write(JSON.stringify(o) + "\n");
+const sid = lay("--resume") || lay("--session-id") || "s";
+const init = () => out({ type: "system", subtype: "init", session_id: sid, model: "claude-opus-5-5", tools: ["Read", "Agent", "Workflow"] });
+const noi = (t) => { out({ type: "assistant", message: { content: [{ type: "text", text: t }] } }); out({ type: "result", subtype: "success", is_error: false, session_id: sid, result: t }); };
+`;
+function lenhGia(ten, than) {
+  const f = path.join(tam, `${ten}.js`);
+  fs.writeFileSync(f, DAU_GIA + than);
+  return `${node} ${JSON.stringify(f)}`;
+}
+
+test("Phiên cũ không mở lại được → hỏi lại phiên mới với CÙNG maYeuCau (như main.js): file --settings của lần hỏi lại không bị xóa mất", async () => {
+  // Như Claude Code 2.1.332 thật: file --settings không có → báo lỗi, thoát 1 ngay lúc khởi động;
+  // --resume phiên không còn (transcript bị dọn sau 30 ngày…) → result lỗi "No conversation found…", thoát 1.
+  const lenh = lenhGia(
+    "gia-phien-mat",
+    String.raw`
+const s = lay("--settings");
+if (s && !fs.existsSync(s)) { process.stderr.write("Error: Settings file not found: " + s + "\n"); process.exit(1); }
+const caiDat = s ? fs.readFileSync(s, "utf8") : "-";
+if (lay("--resume")) {
+  out({ type: "result", subtype: "error_during_execution", is_error: true, session_id: sid, errors: ["No conversation found with session ID: " + sid] });
+  process.exit(1);
+}
+process.stdin.once("data", () => { init(); noi("PHIEN MOI " + caiDat); });
+process.stdin.on("end", () => process.exit(0));
+`,
+  );
+  for (const [effort, quyen] of [
+    ["ultracode", "doc"],
+    ["ultracode", "chat"],
+    ["max", "doc"],
+  ]) {
+    const chung = { lenh, effort, quyen, ma: `phien-mat-${effort}-${quyen}` };
+    // --- y hệt main.js "ai:hoi" ---
+    const lan1 = await hoi({ ...chung, phien: "phien-da-bi-don" });
+    assert.equal(lan1.ok, false);
+    assert.equal(lan1.loiPhien, true, lan1.text);
+    const lan2 = await hoi({ ...chung, phien: null });
+    assert.equal(lan2.ok, true, `${effort}/${quyen}: ${lan2.text}`);
+    assert.match(lan2.text, /^PHIEN MOI/);
+  }
+});
+
+test("Lượt tự chạy tiếp (sau khi workflow xong) bị lỗi: giữ câu trả lời đã có kèm cảnh báo, vẫn ok để phòng lưu phiên", async () => {
+  const lenh = lenhGia(
+    "gia-loi-luot-sau",
+    String.raw`
+process.stdin.once("data", () => {
+  init();
+  out({ type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "w1", task_type: "local_workflow", description: "wf" }] });
+  noi("Đã chạy workflow soát code (chạy khoảng 2 giờ).");
+  setTimeout(() => {
+    out({ type: "system", subtype: "task_notification", task_id: "w1", status: "completed" });
+    out({ type: "system", subtype: "background_tasks_changed", tasks: [] });
+    init();
+    out({ type: "result", subtype: "success", is_error: true, session_id: sid, result: "Claude AI usage limit reached|1796100000", origin: { kind: "task-notification" } });
+    process.exit(1);
+  }, 200);
+});
+`,
+  );
+  const kq = await hoi({ lenh, quyen: "doc", effort: "high" });
+  assert.equal(kq.ok, true, kq.text);
+  assert.match(kq.text, /^Đã chạy workflow soát code/, "giữ câu trả lời đã có");
+  assert.match(kq.text, /hết lượt/, "kèm lỗi của lượt tự chạy tiếp");
+  assert.ok(kq.phien, "có phiên để phòng lưu lại (đã chứa kết quả workflow)");
+  assert.notEqual(kq.chuaXong, true, "workflow đã xong");
+});
+
+test("Claude Code chết hoặc quá giờ khi workflow còn chạy nền: không coi câu trả lời tạm là câu trả lời xong", async () => {
+  const than = (chet) => String.raw`
+process.stdin.once("data", () => {
+  init();
+  out({ type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "w1", task_type: "local_workflow", description: "wf" }] });
+  out({ type: "system", subtype: "task_started", task_id: "w1", task_type: "local_workflow", workflow_name: "uc", description: "wf" });
+  out({ type: "system", subtype: "task_progress", task_id: "w1", workflow_progress: [{ type: "workflow_agent", index: 1, label: "a1", agentId: "x1", state: "start" }] });
+  noi("Mình đã khởi chạy workflow, sẽ báo kết quả khi xong.");
+  ${chet ? 'setTimeout(() => { process.stderr.write("FATAL: out of memory\\n"); process.exit(134); }, 300);' : ""}
+  setInterval(() => {}, 1000);
+});
+`;
+  const chet = await hoi({ lenh: lenhGia("gia-chet-giua", than(true)), quyen: "doc", ms: 20_000 });
+  assert.equal(chet.chuaXong, true, chet.text);
+  assert.match(chet.text, /chưa xong/);
+  assert.match(chet.text, /134/, "nói rõ Claude Code thoát mã bao nhiêu");
+  const quaGio = await hoi({ lenh: lenhGia("gia-qua-gio", than(false)), quyen: "doc", ms: 1500 });
+  assert.equal(quaGio.chuaXong, true, quaGio.text);
+  assert.match(quaGio.text, /chưa xong/);
+  assert.match(quaGio.text, /quá/);
+});
+
+test("Nhiều agent nền xong ở các thời điểm khác nhau: câu trả lời giữ kết quả của MỌI lượt tự chạy tiếp", async () => {
+  const lenh = lenhGia(
+    "gia-nhieu-ket-qua",
+    String.raw`
+process.stdin.once("data", () => {
+  init();
+  out({ type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "A", task_type: "local_agent", description: "soat bao mat" }, { task_id: "B", task_type: "local_agent", description: "chay test" }] });
+  noi("Đã giao 2 việc cho agent con chạy nền.");
+  setTimeout(() => {
+    out({ type: "system", subtype: "task_notification", task_id: "A", status: "completed" });
+    out({ type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "B", task_type: "local_agent", description: "chay test" }] });
+    init();
+    noi("Agent A xong: phát hiện lỗ hổng SQL injection ở api/login.js dòng 42.");
+    setTimeout(() => {
+      out({ type: "system", subtype: "task_notification", task_id: "B", status: "completed" });
+      out({ type: "system", subtype: "background_tasks_changed", tasks: [] });
+      init();
+      noi("Agent B xong: 120/120 test đều qua.");
+      process.exit(0);
+    }, 300);
+  }, 300);
+});
+`,
+  );
+  const kq = await hoi({ lenh, quyen: "sua", effort: "high", chiaAgent: true });
+  assert.equal(kq.ok, true, kq.text);
+  assert.match(kq.text, /Agent A xong: phát hiện lỗ hổng SQL injection/);
+  assert.match(kq.text, /Agent B xong: 120\/120 test đều qua/);
+  assert.ok(!kq.text.includes("Đã giao 2 việc"), "câu trả lời tạm ban đầu không lẫn vào kết quả");
+});
+
+test("Agent của workflow phải xếp hàng (chưa có agentId) rồi mới chạy: không bị tính hai lần", async () => {
+  // CLI thật 2.1.332: agent vượt số chạy song song được báo trước ở trạng thái "queued" (state "start", CHƯA có
+  // agentId), khi chạy thì cùng index đó mới có agentId (CLI gộp theo type:index).
+  const lenh = lenhGia(
+    "gia-agent-xep-hang",
+    String.raw`
+const ph = { type: "workflow_phase", index: 1, title: "A" };
+const ag = (index, label, them) => ({ type: "workflow_agent", index, label, phaseIndex: 1, model: "claude-opus-5-5", ...them });
+const tp = (ds) => out({ type: "system", subtype: "task_progress", task_id: "w1", description: "A", workflow_progress: [ph, ...ds] });
+process.stdin.once("data", () => {
+  init();
+  out({ type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "w1", task_type: "local_workflow", description: "wf" }] });
+  out({ type: "system", subtype: "task_started", task_id: "w1", task_type: "local_workflow", workflow_name: "uc", description: "wf" });
+  noi("TAM");
+  tp([ag(1, "a", { agentId: "id-a", state: "start" }), ag(2, "b", { agentId: "id-b", state: "start" }), ag(3, "c", { state: "start", queuedAt: 1 })]);
+  setTimeout(() => {
+    tp([ag(1, "a", { agentId: "id-a", state: "done" }), ag(2, "b", { agentId: "id-b", state: "progress" }), ag(3, "c", { agentId: "id-c", state: "start" })]);
+    tp([ag(1, "a", { agentId: "id-a", state: "done" }), ag(2, "b", { agentId: "id-b", state: "done" }), ag(3, "c", { agentId: "id-c", state: "done" })]);
+    out({ type: "system", subtype: "task_updated", task_id: "w1", patch: { status: "completed" } });
+    out({ type: "system", subtype: "task_notification", task_id: "w1", status: "completed" });
+    out({ type: "system", subtype: "background_tasks_changed", tasks: [] });
+    init();
+    noi("CUOI");
+    process.exit(0);
+  }, 200);
+});
+`,
+  );
+  const agent = new Map();
+  const kq = await hoi({ lenh, quyen: "doc", onSuKien: (e) => e.loai === "agent" && e.cha === "w1" && agent.set(e.id, { ...agent.get(e.id), ...e }) });
+  assert.equal(kq.ok, true, kq.text);
+  assert.equal(kq.text, "CUOI");
+  const ds = [...agent.values()];
+  assert.equal(ds.length, 3, `3 agent, không phải ${ds.length}: ${ds.map((x) => `${x.id}=${x.ten}:${x.trangThai}`).join(", ")}`);
+  assert.ok(
+    ds.every((x) => x.trangThai === "xong"),
+    "agent xếp hàng không được kẹt ở 'đang chạy'",
+  );
+});
+
+test("Lượt lỗi trước khi Claude Code kịp báo (chưa có system/init): không nói Ultracode đã bật", async () => {
+  const lenh = lenhGia("gia-loi-som", 'process.stderr.write("boom\\n");\nprocess.exit(3);\n');
+  const kq = await hoi({ lenh, quyen: "doc" });
+  assert.equal(kq.ok, false);
+  assert.equal(kq.ultracode, undefined, "chưa biết Ultracode có bật không thì không gửi kq.ultracode");
+});
+
+test("Kết nối AI hỏi Ultracode khi Claude Code CHƯA đăng nhập: không báo 'Tài khoản này dùng được'", async () => {
+  // initialize trả về account như CLI thật: chưa đăng nhập = không có email / tokenSource / apiKeySource, gói "Claude API".
+  const lenh = lenhGia(
+    "gia-tai-khoan",
+    String.raw`
+const tk = JSON.parse(process.env.UC_TAI_KHOAN || "null");
+let buf = "";
+process.stdin.on("data", (d) => {
+  buf += d;
+  let i;
+  while ((i = buf.indexOf("\n")) >= 0) {
+    const m = JSON.parse(buf.slice(0, i));
+    buf = buf.slice(i + 1);
+    const tra = (response) => out({ type: "control_response", response: { subtype: "success", request_id: m.request_id, response } });
+    if (m.request?.subtype === "initialize") tra({ models: [{ value: "opus", resolvedModel: "claude-opus-5-5", supportedEffortLevels: ["low", "medium", "high", "xhigh", "max"] }], ...(tk ? { account: tk } : {}) });
+    else if (m.request?.subtype === "get_settings") tra({ applied: { model: "claude-opus-5-5", ultracode: true, ultracodeRequested: true, ultracodeAvailable: true } });
+  }
+});
+process.stdin.on("end", () => process.exit(0));
+`,
+  );
+  const cauHinh = { engine: "claude", lenh, model: "opus", effort: "ultracode" };
+  const cu = process.env.UC_TAI_KHOAN;
+  try {
+    process.env.UC_TAI_KHOAN = JSON.stringify({ subscriptionType: "Claude API", apiProvider: "firstParty" });
+    const chuaDangNhap = await cli.kiemTraUltracode(cauHinh, { thuMucApp: tam });
+    assert.notEqual(chuaDangNhap.hoTro, true, chuaDangNhap.text);
+    assert.equal(chuaDangNhap.lyDo, "dang-nhap");
+    assert.match(chuaDangNhap.text, /chưa đăng nhập/);
+    assert.ok(!/Tài khoản này dùng được/.test(chuaDangNhap.text));
+    process.env.UC_TAI_KHOAN = JSON.stringify({ email: "an@vi.du", subscriptionType: "Claude Max", apiProvider: "firstParty" });
+    const daDangNhap = await cli.kiemTraUltracode(cauHinh, { thuMucApp: tam });
+    assert.equal(daDangNhap.hoTro, true, daDangNhap.text);
+    assert.match(daDangNhap.text, /^Tài khoản này dùng được Ultracode với claude-opus-5-5/);
+    delete process.env.UC_TAI_KHOAN; // Claude Code cũ không gửi account: giữ cách báo cũ
+    assert.equal((await cli.kiemTraUltracode(cauHinh, { thuMucApp: tam })).hoTro, true);
+  } finally {
+    if (cu === undefined) delete process.env.UC_TAI_KHOAN;
+    else process.env.UC_TAI_KHOAN = cu;
+  }
 });

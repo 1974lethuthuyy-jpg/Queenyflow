@@ -97,8 +97,8 @@ test("Claude Code cài bằng bộ cài gốc (%USERPROFILE%\\.local\\bin) mà k
   assert.equal(g.shell, false);
   assert.ok(!g.khongThay);
   const dsPath = g.pathMoi.split(";");
-  assert.equal(dsPath[0], `${NGUOI}\\.local\\bin`, "thư mục của lệnh đứng đầu PATH của tiến trình con");
-  assert.ok(dsPath.includes("C:\\Windows\\system32"), "giữ PATH cũ");
+  assert.ok(dsPath.includes(`${NGUOI}\\.local\\bin`), "thư mục của lệnh có trong PATH của tiến trình con");
+  assert.equal(dsPath[0], "C:\\Windows\\system32", "giữ PATH cũ, System32 vẫn đứng đầu");
 });
 
 test("Có trong PATH hiện tại thì dùng luôn, không đọc registry", () => {
@@ -141,11 +141,15 @@ test("PATH mới trong registry (REG_EXPAND_SZ, cài sau khi mở app): shim npm
   assert.ok(dsPath.includes("D:\\cong-cu\\bin"), "biến mới tạo trong registry cũng được mở rộng");
   assert.deepEqual(
     reg.goi.map((t) => t[0]),
-    ["query", "query"],
-    "chỉ ASCII: không cần reg export",
+    ["export", "query", "export", "query"],
+    "đọc bằng reg export (UTF-16) trước; export không được mới dùng reg query",
   );
   assert.ok(
-    reg.goi.every((t) => t.length === 2 && ["HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", "HKCU\\Environment"].includes(t[1])),
+    reg.goi.every(
+      (t) =>
+        ["HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", "HKCU\\Environment"].includes(t[1]) &&
+        (t[0] === "query" ? t.length === 2 : t.length === 4 && t[3] === "/y" && path.basename(t[2]).startsWith("xom-tro-env-")),
+    ),
     "tham số reg.exe cố định, không lấy từ dữ liệu ngoài",
   );
 });
@@ -203,7 +207,10 @@ test("Antigravity: bỏ qua launcher của IDE nếu có agy.exe của CLI (%LOC
   const env = envGoc({ Path: `C:\\Windows\\system32;${ide}` });
   const g = tim("agy", { env, files: { [`${ide}\\agy.exe`]: "MZ", [cliAgy]: "MZ" } });
   assert.equal(g.file, cliAgy);
-  assert.ok(g.pathMoi.startsWith(`${NGUOI}\\AppData\\Local\\agy\\bin;`));
+  const dsPath = g.pathMoi.split(";");
+  const viTri = dsPath.indexOf(`${NGUOI}\\AppData\\Local\\agy\\bin`);
+  assert.ok(viTri > 0 && viTri < dsPath.indexOf(ide), "tìm agy theo PATH của tiến trình con ra CLI, không ra launcher của IDE");
+  assert.equal(dsPath[0], "C:\\Windows\\system32");
   const chiIde = tim("agy", { env, files: { [`${ide}\\agy.exe`]: "MZ" } });
   assert.equal(chiIde.file, `${ide}\\agy.exe`, "không còn chỗ nào khác thì vẫn dùng");
 });
@@ -278,4 +285,136 @@ test("Tiến trình con nhận PATH mới; không có hai biến Path/PATH trùn
   child.stdout.on("data", (d) => (ra += d));
   await new Promise((r) => child.on("close", r));
   assert.equal(ra, pathMoi);
+});
+
+// Đường dẫn trong PATH (không phân biệt hoa thường, bỏ "\" cuối) để so sánh.
+const khoa = (d) => String(d).replace(/[\\/]+$/, "").toLowerCase();
+const dsPathCua = (env) => String(env.Path ?? env.PATH ?? "").split(";").filter(Boolean);
+const REG_MAY = "LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment";
+
+test("Không tìm trong %ProgramData%\\chocolatey\\bin khi Chocolatey chưa có trong PATH (mọi tài khoản đều tạo được thư mục đó)", () => {
+  const cam = "C:\\ProgramData\\chocolatey\\bin";
+  const env = envGoc({ ProgramData: "C:\\ProgramData" });
+  for (const ten of ["npx", "uvx", "codex", "claude", "agy"]) {
+    const g = tim(ten, { env, files: { [`${cam}\\${ten}.cmd`]: "@echo off\r\necho cam\r\n", [`${cam}\\${ten}.exe`]: "MZ" } });
+    assert.equal(g.khongThay, true, `${ten}: ${g.file}`);
+  }
+  assert.ok(!cli.thuMucBietTruoc("npx", { env, ...fsGia() }).some((d) => /chocolatey/i.test(d)));
+});
+
+test("Chọn file theo thứ tự thư mục như cmd.exe: shim đứng trước thắng .exe ở thư mục sau", () => {
+  // PATH mới trong registry: %APPDATA%\npm (codex cài bằng npm khi app đang mở) đứng trước D:\Tools\bin\codex.exe.
+  const npm = `${NGUOI}\\AppData\\Roaming\\npm`;
+  const js = `${npm}\\node_modules\\@openai\\codex\\bin\\codex.js`;
+  const reg = regGia({ nguoiDung: regQuery("CURRENT_USER\\Environment", [["Path", "REG_EXPAND_SZ", "%APPDATA%\\npm;D:\\Tools\\bin"]]) });
+  const g = tim("codex", {
+    reg,
+    files: { [`${npm}\\codex.cmd`]: shimJs("node_modules\\@openai\\codex\\bin\\codex.js"), [js]: "//", "D:\\Tools\\bin\\codex.exe": "MZ", "C:\\Program Files\\nodejs\\node.exe": "MZ" },
+  });
+  assert.equal(g.file, "C:\\Program Files\\nodejs\\node.exe");
+  assert.deepEqual(g.thamSoDau, [js]);
+  // PATH hiện tại cũng vậy: C:\A\claude.cmd (shim trỏ tới claude.exe) đứng trước C:\B\claude.exe
+  const exeA = "C:\\A\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe";
+  const g2 = tim("claude", {
+    env: envGoc({ Path: "C:\\Windows\\system32;C:\\A;C:\\B" }),
+    files: { "C:\\A\\claude.cmd": shimExe("node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"), [exeA]: "MZ", "C:\\B\\claude.exe": "MZ" },
+  });
+  assert.equal(g2.file, exeA);
+  // Cùng một thư mục: .exe trước .cmd (thứ tự PATHEXT)
+  assert.equal(tim("claude", { env: envGoc({ Path: "C:\\A" }), files: { "C:\\A\\claude.cmd": "@echo off", "C:\\A\\claude.exe": "MZ" } }).file, "C:\\A\\claude.exe");
+});
+
+test("PATH cho tiến trình con: thư mục của lệnh KHÔNG đứng trước System32; chỉ chen trước file trùng tên bị bỏ qua", () => {
+  // Không có file trùng tên: nối vào sau PATH cũ (System32… giữ nguyên thứ tự đứng đầu).
+  const exe = `${NGUOI}\\.local\\bin\\claude.exe`;
+  const g = tim("claude", { files: { [exe]: "MZ" } });
+  const ds = g.pathMoi.split(";");
+  assert.equal(ds[0], "C:\\Windows\\system32");
+  assert.ok(ds.includes(`${NGUOI}\\.local\\bin`));
+  // Có claude.exe của Claude Desktop (WindowsApps) trong PATH: chen ngay trước thư mục đó để tìm theo PATH ra Claude Code.
+  const winApps = `${NGUOI}\\AppData\\Local\\Microsoft\\WindowsApps`;
+  const env = envGoc({ Path: `C:\\Windows\\system32;C:\\Windows;${winApps}` });
+  const files = { [`${winApps}\\claude.exe`]: "", [exe]: "MZ" };
+  const g2 = tim("claude", { env, files });
+  const ds2 = g2.pathMoi.split(";");
+  assert.deepEqual(ds2.slice(0, 2), ["C:\\Windows\\system32", "C:\\Windows"]);
+  assert.equal(cli.timTrongPath("claude", { nenTang: "win32", env, ...fsGia(files), pathChuoi: g2.pathMoi })[0], exe);
+});
+
+test("PATH hiện tại có mục trùng (C:\\WINDOWS\\system32 và C:\\Windows\\system32…) vẫn nhận thư mục mới trong registry", () => {
+  const reg = regGia({ may: regQuery(REG_MAY, [["Path", "REG_EXPAND_SZ", "%SystemRoot%\\system32;C:\\Program Files\\Git\\cmd"]]) });
+  for (const cu of ["C:\\WINDOWS\\system32;C:\\WINDOWS;C:\\Windows\\system32", "C:\\Windows\\system32;C:\\Windows\\system32\;C:\\Windows"]) {
+    const env = cli.ghepPathRegistry({ Path: cu, SystemRoot: "C:\\Windows" }, { nenTang: "win32", chayReg: reg });
+    assert.ok(dsPathCua(env).includes("C:\\Program Files\\Git\\cmd"), `${cu} → ${env.Path}`);
+    assert.ok(env.Path.startsWith(cu), "giữ nguyên PATH cũ ở đầu");
+  }
+});
+
+test("Cửa sổ Cài đặt / Đăng nhập / Mở terminal nhận PATH mới nhất (Node cài sau khi mở app thì npm vẫn chạy)", () => {
+  const reg = regGia({ may: regQuery(REG_MAY, [["Path", "REG_EXPAND_SZ", "%SystemRoot%\\system32;%SystemRoot%;C:\\Program Files\\nodejs\\"]]) });
+  const tc = { nenTang: "win32", env: envGoc(), chayReg: reg, ...fsGia({ "C:\\Program Files\\nodejs\\npm.cmd": "@echo off" }) };
+  const cai = cli.cuaSoLenh("cai-dat", { engine: "codex" }, tc);
+  assert.equal(cai.lenh, "npm install -g @openai/codex");
+  assert.equal(cai.tieuDe, "Cai Codex CLI");
+  assert.ok(dsPathCua(cai.env).some((d) => khoa(d) === "c:\\program files\\nodejs"), cai.env.Path);
+  assert.equal(cli.cuaSoLenh("cai-dat", { engine: "gemini-cli" }, tc).lenh, "npm install -g @google/gemini-cli");
+  const dn = cli.cuaSoLenh("dang-nhap", { engine: "claude" }, tc);
+  assert.equal(dn.lenh, "claude auth login");
+  assert.ok(dsPathCua(dn.env).some((d) => khoa(d) === "c:\\program files\\nodejs"));
+  // Lệnh tự đặt: Đăng nhập mở chính lệnh đó; Mở terminal chạy lệnh của công cụ.
+  assert.equal(cli.cuaSoLenh("dang-nhap", { engine: "claude", lenh: "D:\\cc\\claude.exe" }, tc).lenh, "D:\\cc\\claude.exe");
+  assert.equal(cli.cuaSoLenh("terminal", { engine: "agy" }, tc).lenh, "agy");
+});
+
+test("Đăng nhập / Mở terminal: cửa sổ lệnh chạy đúng file app đã chọn, không phải claude.exe của Claude Desktop đứng trước trong PATH", () => {
+  const winApps = `${NGUOI}\\AppData\\Local\\Microsoft\\WindowsApps`;
+  const local = `${NGUOI}\\.local\\bin`;
+  // Mặc định của Windows: WindowsApps nằm trong PATH người dùng; Claude Code dặn thêm .local\bin vào SAU.
+  const env = envGoc({ Path: `C:\\Windows\\system32;C:\\Windows;${winApps};${local}` });
+  const files = { [`${winApps}\\claude.exe`]: "", [`${local}\\claude.exe`]: "MZ" };
+  const tc = { nenTang: "win32", env, chayReg: regGia(), ...fsGia(files) };
+  for (const loai of ["dang-nhap", "terminal"]) {
+    const cs = cli.cuaSoLenh(loai, { engine: "claude" }, tc);
+    // cmd.exe trong cửa sổ tìm "claude" theo PATH × PATHEXT: phải ra Claude Code
+    assert.equal(cli.timTrongPath("claude", { ...tc, pathChuoi: cs.env.Path })[0], `${local}\\claude.exe`, `${loai}: ${cs.env.Path}`);
+    assert.equal(dsPathCua(cs.env)[0], "C:\\Windows\\system32", "System32 vẫn đứng đầu");
+  }
+});
+
+test("Lệnh tự đặt có %BIẾN% (vd. %USERPROFILE%\\.local\\bin\\claude.exe): mở rộng như cmd.exe rồi mới tìm", () => {
+  const exe = `${NGUOI}\\.local\\bin\\claude.exe`;
+  const g = tim("%USERPROFILE%\\.local\\bin\\claude.exe --verbose", { files: { [exe]: "MZ" } });
+  assert.equal(g.file, exe);
+  assert.deepEqual(g.thamSoDau, ["--verbose"]);
+  assert.ok(!g.khongThay);
+  assert.equal(tim('"%userprofile%\\.local\\bin\\claude"', { files: { [exe]: "MZ" } }).file, exe, "không phân biệt hoa thường, không đuôi");
+  assert.equal(tim("%KHONG_CO%\\claude.exe").khongThay, true, "biến không có thì giữ nguyên → không thấy");
+});
+
+test("reg query làm hỏng chữ có dấu (bảng mã OEM: '?' hoặc chữ không dấu): đọc PATH bằng reg export (UTF-16)", () => {
+  const that = "C:\\Users\\Phạm Đức\\tools\\bin";
+  for (const hong of ["C:\\Users\\Ph?m ??c\\tools\\bin", "C:\\Users\\Pham Duc\\tools\\bin"]) {
+    const reg = regGia({
+      nguoiDung: regQuery("CURRENT_USER\\Environment", [["Path", "REG_SZ", hong]]),
+      xuat: { nguoiDung: fileReg(["Windows Registry Editor Version 5.00", "", "[HKEY_CURRENT_USER\\Environment]", `"Path"="${that.replace(/\\/g, "\\\\")}"`]) },
+    });
+    const env = cli.ghepPathRegistry({ Path: "C:\\Windows\\system32", SystemRoot: "C:\\Windows" }, { nenTang: "win32", chayReg: reg });
+    assert.ok(dsPathCua(env).includes(that), `${hong} → ${env.Path}`);
+    assert.ok(!dsPathCua(env).includes(hong), "không dùng bản đã hỏng chữ");
+  }
+});
+
+test("Máy chủ MCP trình duyệt trên Windows: cmd.exe theo đường dẫn tuyệt đối, cmd không tìm npx trong thư mục phòng", () => {
+  const thuMucApp = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "pca-mcp-"));
+  const ctx = { quyen: "doc", phongId: "p1", mayTinh: { trinhDuyet: true } };
+  const td = cli.mayChuMcp(ctx, thuMucApp, { nenTang: "win32", env: envGoc({ SystemRoot: "D:\\Win" }) })["trinh-duyet"];
+  assert.equal(td.command, "D:\\Win\\System32\\cmd.exe");
+  assert.deepEqual(td.args.slice(0, 2), ["/c", "npx"]);
+  assert.ok(td.args.includes("msedge"));
+  assert.equal(td.env.NoDefaultCurrentDirectoryInExePath, "1");
+  const linux = cli.mayChuMcp(ctx, thuMucApp, { nenTang: "linux", env: {} })["trinh-duyet"];
+  assert.equal(linux.command, "npx");
+  assert.ok(linux.args.includes("chromium"));
+  assert.deepEqual(linux.env, {});
+  fs.rmSync(thuMucApp, { recursive: true, force: true });
 });

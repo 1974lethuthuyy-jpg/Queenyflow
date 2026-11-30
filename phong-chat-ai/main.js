@@ -298,16 +298,17 @@ ipcMain.handle("ai:kiem-tra", async (_e, id) => {
   return cauHinh ? cli.kiemTra(cauHinh) : { daCai: false, phienBan: "" };
 });
 ipcMain.handle("ai:engine", () => cli.moTaEngine());
+// Cài đặt / Đăng nhập / Mở terminal: lệnh, tiêu đề và biến môi trường (PATH mới nhất, đúng file công cụ) do cli.js dựng.
+function moCuaSoCongCu(loai, cauHinh) {
+  const { lenh, tieuDe, env } = cli.cuaSoLenh(loai, cauHinh);
+  moCuaSoLenh(lenh, tieuDe, env);
+}
 ipcMain.handle("ai:cai-dat", (_e, id) => {
-  const eng = cli.engineCua(docDuLieu().caiDat.ai[id]);
-  moCuaSoLenh(eng.caiDat, `Cai ${eng.ten}`);
+  moCuaSoCongCu("cai-dat", docDuLieu().caiDat.ai[id]);
   return true;
 });
 ipcMain.handle("ai:dang-nhap", (_e, id) => {
-  const cauHinh = docDuLieu().caiDat.ai[id];
-  const eng = cli.engineCua(cauHinh);
-  const lenh = (cauHinh?.lenh || "").trim();
-  moCuaSoLenh(lenh && lenh !== eng.lenh ? lenh : eng.dangNhap, `Dang nhap ${eng.ten}`, cli.moiTruongChoLenh(cli.lenhCua(cauHinh)));
+  moCuaSoCongCu("dang-nhap", docDuLieu().caiDat.ai[id]);
   return true;
 });
 // Hỏi Claude Code tài khoản + model đang chọn có bật được Ultracode không (không tốn lượt).
@@ -321,7 +322,7 @@ ipcMain.handle("ai:mac-dinh", (_e, id) => (cli.AI_MAC_DINH[id] ? structuredClone
 ipcMain.handle("ai:mo-terminal", (_e, id) => {
   const cauHinh = docDuLieu().caiDat.ai[id];
   if (!cauHinh) return false;
-  moCuaSoLenh(cli.lenhCua(cauHinh), `${cli.engineCua(cauHinh).ten}`, cli.moiTruongChoLenh(cli.lenhCua(cauHinh)));
+  moCuaSoCongCu("terminal", cauHinh);
   return true;
 });
 

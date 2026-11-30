@@ -818,6 +818,12 @@ body.dang-keo-chia {
   background: color-mix(in srgb, var(--nhan) 12%, transparent);
 }
 
+/* Bật một phần (vd. 🧩 Chia agent tắt nhưng Claude ở mức Ultracode vẫn chia agent) */
+.bat-tat:has(input:indeterminate) {
+  border-color: color-mix(in srgb, var(--nhan) 60%, transparent);
+  border-style: dashed;
+}
+
 .canh-bao-quyen {
   color: var(--vang);
   font-size: 12px;

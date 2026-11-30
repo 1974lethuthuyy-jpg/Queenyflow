@@ -173,7 +173,11 @@
         l.buoc.push({ id: ev.id, ten: ev.ten || "Công cụ", moTa: ev.moTa || "", trangThai: ev.trangThai || "dang", ketQua: ev.ketQua || "", phu: !!ev.phu });
         if (l.buoc.length > 400) l.buoc.splice(0, l.buoc.length - 400);
       }
-    } else if (ev.loai === "ghi-chu") l.ghiChu = ev.text;
+    } else if (ev.loai === "ghi-chu") {
+      // Thông báo một lần (vd. Ultracode không bật được) đã hiện trong phòng rồi: không lặp lại ở ô "đang làm".
+      if (ev.text && ev.text === PCA.phong(phongId)?.thongBaoDaHien?.[l.id]) return;
+      l.ghiChu = ev.text;
+    }
     else if (ev.loai === "suy-nghi") l.suyNghi = ev.text;
     else if (ev.loai === "viec") l.viec = ev.ds;
     else if (ev.loai === "thong-tin") l.model = [ev.model, ev.effort].filter(Boolean).join(" · ");
@@ -235,16 +239,18 @@
           luc: Date.now(),
           loi: !kq?.ok,
           buoc: gonBuoc(live?.buoc),
-          agent: gonAgent(live?.agent),
+          // Lượt kết thúc khi workflow / agent nền chưa xong (CLI thoát, quá giờ…): agent còn chạy là "đã dừng".
+          agent: gonAgent(live?.agent, kq?.chuaXong ? "dung" : "xong"),
           model: kq?.model ? [kq.model, nhanEffortTin(id, p, kq)].filter(Boolean).join(" · ") : live?.model || "",
           thoiGian: live ? Math.round((Date.now() - live.batDauLuc) / 1000) : 0,
         };
         if (tin.loi) tin.thuLai = id;
         // Thông báo của CLI (vd. Ultracode không bật được): hiện MỘT lần trong phòng, lượt sau giống hệt thì thôi.
+        // Tin lỗi có thể bị "↻ Thử lại" xóa đi: chỉ ghi nhận "đã báo" khi tin trả lời xong bình thường.
         p.thongBaoDaHien ??= {};
         if (kq?.thongBao && p.thongBaoDaHien[id] !== kq.thongBao) {
           tin.thongBao = kq.thongBao;
-          p.thongBaoDaHien[id] = kq.thongBao;
+          if (!tin.loi) p.thongBaoDaHien[id] = kq.thongBao;
         } else if (kq?.ultracode === true) delete p.thongBaoDaHien[id];
         p.tinNhan.push(tin);
         if (kq?.ok && kq.phien) p.phien[id] = { id: kq.phien, den: p.tinNhan.length, thuMuc: p.thuMuc || null };
@@ -503,11 +509,16 @@
       const ca = this.e["bat-chia-agent"];
       const ucClaude = PCA.claudeUltracode() && PCA.aiTrongPhong(p).includes("claude");
       ca.checked = !!p.chiaAgent;
+      // Ultracode: Claude luôn được chia việc cho nhiều agent (Workflow) ở phòng có công cụ, kể cả khi ô này tắt —
+      // ô hiện "bật một phần" (gạch ngang) để không báo sai là đang tắt.
+      ca.indeterminate = ucClaude && !chat && !p.chiaAgent;
       ca.disabled = chat;
       ca.closest("label").classList.toggle("mo", chat);
       ca.closest("label").title = chat
         ? "Chọn mức quyền cao hơn 'Chỉ trò chuyện' để AI chia việc cho agent con"
-        : `Cho phép AI chia việc ra nhiều agent con chạy song song (Claude Agent/Workflow, Codex spawn_agent, Antigravity subagent)${ucClaude ? "\nClaude đang ở mức Ultracode: luôn được chia agent." : ""}`;
+        : ca.indeterminate
+          ? "Claude đang ở mức Ultracode nên trong phòng này Claude LUÔN được chia việc cho nhiều agent (Workflow), kể cả khi ô này tắt.\nĐổi nỗ lực của Claude khỏi Ultracode nếu không muốn. Bật ô này để GPT / Gemini cũng được chia agent."
+          : `Cho phép AI chia việc ra nhiều agent con chạy song song (Claude Agent/Workflow, Codex spawn_agent, Antigravity subagent)${ucClaude ? "\nClaude đang ở mức Ultracode: luôn được chia agent." : ""}`;
       const kn = this.e["bat-ket-noi"];
       const toan = p.quyen === "toan";
       kn.checked = toan || !!p.dungKetNoi;
@@ -671,7 +682,7 @@
             .join("")}</ol></details>`
         : "";
       const agent = t.agent?.length
-        ? `<details class="agent-da-chay"><summary>🧩 ${t.agent.length} agent con · ${t.agent.filter((x) => x.trangThai === "xong").length} xong${t.agent.some((x) => x.trangThai === "loi") ? ` · ${t.agent.filter((x) => x.trangThai === "loi").length} lỗi` : ""}</summary><ul>${t.agent
+        ? `<details class="agent-da-chay"><summary>🧩 ${t.agent.length} agent con · ${t.agent.filter((x) => x.trangThai === "xong").length} xong${t.agent.some((x) => x.trangThai === "loi") ? ` · ${t.agent.filter((x) => x.trangThai === "loi").length} lỗi` : ""}${t.agent.some((x) => x.trangThai === "dung") ? ` · ${t.agent.filter((x) => x.trangThai === "dung").length} đã dừng` : ""}</summary><ul>${t.agent
             .map((x) => `<li class="ag ag-${x.trangThai}"><span class="ag-icon"></span><b>${maHoa(x.ten || "Agent con")}</b>${x.kieu ? ` <small>${maHoa(x.kieu)}</small>` : ""}<span class="ag-so">${[x.giay ? `${x.giay}s` : "", x.congCu ? `${x.congCu} công cụ` : "", x.tokens ? `${Math.round(x.tokens / 1000)}k token` : ""].filter(Boolean).join(" · ")}</span>${x.tomTat ? `<div class="ag-tt">${maHoa(x.tomTat)}</div>` : ""}</li>`)
             .join("")}</ul></details>`
         : "";
@@ -1024,6 +1035,7 @@
         const p = this.phong;
         p.chiaAgent = e["bat-chia-agent"].checked;
         PCA.luu();
+        this.veCongCu();
         this.veTacVu();
       });
       e["nut-tac-vu"].addEventListener("click", () => this.moTacVu(e["ngan-tac-vu"].hidden));
