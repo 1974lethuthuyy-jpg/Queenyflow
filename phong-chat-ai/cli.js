@@ -1,9 +1,10 @@
 // Gọi các công cụ AI chính chủ (Claude Code, Codex CLI, Gemini CLI / Antigravity CLI) ở chế độ không tương tác.
 // Mỗi "engine" biết cách: dựng tham số (model, mức nỗ lực, quyền, thư mục, phiên, điều khiển máy tính)
 // và đọc luồng sự kiện JSONL để báo tiến độ trực tiếp về giao diện.
-const { spawn, execFile } = require("node:child_process");
+const { spawn, execFile, execFileSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 
 const LA_WINDOWS = process.platform === "win32";
@@ -41,6 +42,8 @@ const QUYEN = ["chat", "doc", "sua", "toan"];
 function moiTruongSach(them = {}) {
   const env = { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" };
   for (const k of BIEN_XOA) delete env[k];
+  // Windows: tiến trình con nhận thêm PATH mới nhất trong registry (git, node, uv… cài sau khi mở app).
+  if (LA_WINDOWS) ghepPathRegistry(env);
   return { ...env, ...them };
 }
 
@@ -59,46 +62,429 @@ function trichDanCmd(s) {
   return `"${t.replace(/"/g, '""')}"`;
 }
 
-// Tìm file thực thi thật. Trên Windows ưu tiên .exe; với shim .cmd của npm thì chạy thẳng file .js bằng node,
-// để tham số (kể cả chuỗi rỗng, đường dẫn có dấu cách) đi nguyên vẹn, không qua cmd.exe.
-function giaiLenh(lenhDayDu) {
-  const [chuongTrinh, ...thamSoDau] = tachLenh(lenhDayDu);
-  if (!chuongTrinh) return null;
-  if (!LA_WINDOWS) return { file: chuongTrinh, thamSoDau, shell: false };
-  if (/\.(exe|com)$/i.test(chuongTrinh) && fs.existsSync(chuongTrinh)) return { file: chuongTrinh, thamSoDau, shell: false };
-  const ds = timTrongPath(chuongTrinh);
-  const exe = ds.find((p) => /\.(exe|com)$/i.test(p));
-  if (exe) return { file: exe, thamSoDau, shell: false };
-  const shim = ds.find((p) => /\.(cmd|bat)$/i.test(p));
-  if (shim) {
-    try {
-      const nd = fs.readFileSync(shim, "utf8");
-      const m = nd.match(/"%~?dp0%?\\([^"]+?\.(?:js|cjs|mjs))"/i);
-      if (m) {
-        const js = path.join(path.dirname(shim), m[1]);
-        if (fs.existsSync(js)) {
-          const nodeCanh = path.join(path.dirname(shim), "node.exe");
-          return { file: fs.existsSync(nodeCanh) ? nodeCanh : "node", thamSoDau: [js, ...thamSoDau], shell: false };
-        }
-      }
-    } catch {
-      // đọc shim lỗi: chạy qua cmd
-    }
-    return { file: shim, thamSoDau, shell: true };
-  }
-  return { file: chuongTrinh, thamSoDau, shell: true };
+// ---------------------------------------------------------------- tìm lệnh trên Windows
+// Windows chỉ trao biến môi trường cho tiến trình MỘT lần lúc khởi động: cài công cụ khi app đang mở thì PATH của app
+// vẫn là PATH cũ. Bộ cài gốc của Claude Code lại KHÔNG tự thêm %USERPROFILE%\.local\bin vào PATH. Vì vậy khi không
+// thấy lệnh trong PATH hiện tại, app tìm tiếp trong PATH mới nhất ghi ở registry (máy + người dùng, đã mở rộng %BIẾN%)
+// rồi ở các vị trí cài đặt chuẩn. reg.exe chạy bằng đường dẫn tuyệt đối với tham số cố định, không qua shell.
+// Mọi thao tác với hệ thống đều tiêm được qua `tuyChon` để kiểm thử trên Linux/macOS.
+
+const KHOA_ENV_MAY = "HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment";
+const KHOA_ENV_NGUOI_DUNG = "HKCU\\Environment";
+const HAN_BO_NHO_PATH_MS = 10_000;
+// reg.exe lỗi hoặc bị chính sách chặn: không thử lại liên tục (mỗi lần có thể mất tới vài giây).
+const HAN_BO_NHO_PATH_LOI_MS = 5 * 60_000;
+
+// Lệnh trùng tên nhưng KHÔNG phải công cụ cần tìm.
+// claude.exe trong ...\Microsoft\WindowsApps là alias của app Claude Desktop (chạy sẽ mở Desktop): bỏ hẳn.
+// agy.exe trong ...\Programs\Antigravity là launcher của Antigravity IDE: chỉ dùng khi không còn chỗ nào khác.
+const LOAI_TRU = { claude: /\\Microsoft\\WindowsApps\\/i };
+const XEP_SAU = { agy: /\\Programs\\Antigravity\\/i };
+
+// Đọc biến môi trường không phân biệt hoa thường (env giả trong kiểm thử là object thường).
+function layBien(env, ten) {
+  if (!env) return undefined;
+  if (env[ten] !== undefined) return env[ten];
+  const hoa = ten.toUpperCase();
+  const k = Object.keys(env).find((x) => x.toUpperCase() === hoa);
+  return k === undefined ? undefined : env[k];
 }
 
-function chayTienTrinh(giai, thamSo, tuyChon) {
+// Đặt PATH vào một bản sao env: xóa mọi biến thể chữ hoa/thường trước, kẻo tiến trình con nhận cả "Path" cũ lẫn "PATH" mới.
+function datPath(env, giaTri, nenTang = process.platform) {
+  for (const k of Object.keys(env)) if (k.toUpperCase() === "PATH") delete env[k];
+  env[nenTang === "win32" ? "Path" : "PATH"] = giaTri;
+  return env;
+}
+
+function thuMucWindows(env) {
+  return layBien(env, "SystemRoot") || layBien(env, "windir") || "C:\\Windows";
+}
+
+// reg.exe trong System32 (không tìm theo PATH hay thư mục hiện tại), cwd = thư mục Windows, ẩn cửa sổ, có hạn giờ.
+function chayRegDongBo(thamSo, env) {
+  const goc = thuMucWindows(env);
+  try {
+    return execFileSync(path.win32.join(goc, "System32", "reg.exe"), thamSo, {
+      cwd: goc,
+      windowsHide: true,
+      timeout: 5000,
+      maxBuffer: 4 * 1024 * 1024,
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+  } catch {
+    return null;
+  }
+}
+
+// "reg query <khóa>": dòng giá trị = 4 dấu cách, tên, 4 dấu cách, kiểu, 4 dấu cách, dữ liệu.
+// Chỉ tin khi mọi byte là ASCII: khi bị chuyển hướng, reg.exe ghi theo bảng mã OEM của console nên tên có dấu bị hỏng.
+function phanTichRegQuery(buf) {
+  if (buf.some((b) => b > 0x7f)) return null;
+  const kq = new Map();
+  for (const dong of buf.toString("latin1").split(/\r?\n/)) {
+    const m = /^ {4}(.+?) {4}(REG_SZ|REG_EXPAND_SZ)(?: {4}(.*))?$/.exec(dong);
+    if (m) kq.set(m[1].toLowerCase(), { ten: m[1], kieu: m[2], giaTri: m[3] ?? "" });
+  }
+  return kq;
+}
+
+// File .reg (REGEDIT5) của "reg export": UTF-16LE có BOM; REG_SZ là "…" (thoát \\ và \"), REG_EXPAND_SZ là hex(2):…
+// (byte UTF-16LE, kết thúc 00,00), dòng dài nối bằng "\" cuối dòng. Chỉ đọc khóa đầu tiên, bỏ các khóa con.
+function phanTichFileReg(buf) {
+  const coBom = buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe;
+  const text = coBom ? buf.toString("utf16le", 2) : buf.toString("utf8");
+  const kq = new Map();
+  let soKhoa = 0;
+  for (const dong of text.replace(/\\\r?\n[ \t]*/g, "").split(/\r?\n/)) {
+    if (dong.startsWith("[")) {
+      if (++soKhoa > 1) break;
+      continue;
+    }
+    const m = soKhoa === 1 && /^"((?:[^"\\]|\\.)*)"=(.*)$/.exec(dong);
+    if (!m) continue;
+    const ten = m[1].replace(/\\(.)/g, "$1");
+    const v = m[2];
+    if (v.length >= 2 && v.startsWith('"') && v.endsWith('"')) {
+      kq.set(ten.toLowerCase(), { ten, kieu: "REG_SZ", giaTri: v.slice(1, -1).replace(/\\(.)/g, "$1") });
+    } else if (/^hex\(2\):/i.test(v)) {
+      const bytes = v
+        .slice(7)
+        .split(",")
+        .map((h) => h.trim())
+        .filter(Boolean)
+        .map((h) => Number.parseInt(h, 16));
+      if (bytes.some((b) => !(b >= 0 && b <= 255))) continue;
+      kq.set(ten.toLowerCase(), { ten, kieu: "REG_EXPAND_SZ", giaTri: Buffer.from(bytes).toString("utf16le").replace(/\0+$/, "") });
+    }
+  }
+  return kq;
+}
+
+function docKhoaReg(khoa, tc) {
+  const ra = tc.chayReg(["query", khoa], tc.env);
+  if (!ra) return null;
+  const nhanh = phanTichRegQuery(ra);
+  if (nhanh) return nhanh;
+  // Có ký tự ngoài ASCII (vd. tên người dùng có dấu): xuất khóa ra file .reg (UTF-16LE) rồi đọc. Tên file do app tự đặt;
+  // có "/y" để reg không hỏi ghi đè (hỏi là treo tới hết giờ).
+  const tam = path.join(os.tmpdir(), `xom-tro-env-${process.pid}-${crypto.randomBytes(6).toString("hex")}.reg`);
+  try {
+    if (!tc.chayReg(["export", khoa, tam, "/y"], tc.env)) return null;
+    return phanTichFileReg(fs.readFileSync(tam));
+  } catch {
+    return null;
+  } finally {
+    try {
+      fs.rmSync(tam, { force: true });
+    } catch {
+      // bỏ qua
+    }
+  }
+}
+
+// Mở rộng %TÊN% một lượt, không phân biệt hoa thường; tên không có thì giữ nguyên (giống ExpandEnvironmentStrings).
+function moRongBien(s, bang) {
+  return String(s).replace(/%([^%]+)%/g, (goc, ten) => bang.get(ten.toLowerCase()) ?? goc);
+}
+
+function khoaSoSanh(muc) {
+  return String(muc).replace(/[\\/]+$/, "").toLowerCase();
+}
+
+// Nối các danh sách thư mục, giữ thứ tự, bỏ trùng (không phân biệt hoa thường, bỏ qua "\" cuối).
+function noiDs(...nhom) {
+  const daCo = new Set();
+  const ra = [];
+  for (const ds of nhom) {
+    for (const muc of ds || []) {
+      const k = khoaSoSanh(muc);
+      if (muc && !daCo.has(k)) {
+        daCo.add(k);
+        ra.push(muc);
+      }
+    }
+  }
+  return ra;
+}
+
+// PATH như Windows dựng cho tiến trình mới: biến máy rồi biến người dùng; PATH = PATH máy + PATH người dùng.
+// Chỉ REG_EXPAND_SZ mới được mở rộng; mục rỗng, tương đối hoặc còn %…% bị bỏ.
+function dungPathTuRegistry(may, nguoiDung, env) {
+  const bang = new Map();
+  for (const [k, v] of Object.entries(env || {})) if (typeof v === "string" && k.toLowerCase() !== "path") bang.set(k.toLowerCase(), v);
+  for (const nhom of [may, nguoiDung]) {
+    for (const [tenThuong, { kieu, giaTri }] of nhom || []) {
+      if (tenThuong !== "path") bang.set(tenThuong, kieu === "REG_EXPAND_SZ" ? moRongBien(giaTri, bang) : giaTri);
+    }
+  }
+  const ds = [];
+  for (const nhom of [may, nguoiDung]) {
+    const p = nhom?.get("path");
+    if (!p) continue;
+    const giaTri = p.kieu === "REG_EXPAND_SZ" ? moRongBien(p.giaTri, bang) : p.giaTri;
+    for (let muc of giaTri.split(";")) {
+      muc = muc.trim().replace(/^"(.*)"$/, "$1").trim();
+      if (muc && !muc.includes("%") && path.win32.isAbsolute(muc)) ds.push(muc);
+    }
+  }
+  return noiDs(ds);
+}
+
+let boNhoPathReg = { hetHan: 0, ds: null };
+
+// Các thư mục trong PATH mới nhất của registry. Đọc thật (reg.exe) thì lưu đệm 10 giây.
+function pathTuRegistry(tc) {
+  const dungBoNho = tc.chayReg === chayRegDongBo;
+  if (dungBoNho && boNhoPathReg.ds && Date.now() < boNhoPathReg.hetHan) return boNhoPathReg.ds;
+  const may = docKhoaReg(KHOA_ENV_MAY, tc);
+  const nguoiDung = docKhoaReg(KHOA_ENV_NGUOI_DUNG, tc);
+  const ds = may || nguoiDung ? dungPathTuRegistry(may, nguoiDung, tc.env) : [];
+  if (dungBoNho) boNhoPathReg = { ds, hetHan: Date.now() + (may || nguoiDung ? HAN_BO_NHO_PATH_MS : HAN_BO_NHO_PATH_LOI_MS) };
+  return ds;
+}
+
+// Thêm vào cuối PATH của env các thư mục mới có trong registry (giữ nguyên PATH cũ và thứ tự của nó).
+function ghepPathRegistry(env, tuyChon) {
+  try {
+    const tc = tuyChonTim({ ...(tuyChon || {}), env });
+    const cu = String(layBien(env, "PATH") || "").split(";").filter(Boolean);
+    const moi = noiDs(cu, pathTuRegistry(tc));
+    if (moi.length > cu.length) datPath(env, moi.join(";"), tc.nenTang);
+  } catch {
+    // giữ PATH cũ
+  }
+  return env;
+}
+
+// "prefix=" trong %USERPROFILE%\.npmrc (npm -g cài shim thẳng vào thư mục prefix trên Windows).
+function prefixNpmrc(home, tc) {
+  if (!home) return "";
+  let nd;
+  try {
+    nd = String(tc.docChu(path.win32.join(home, ".npmrc")));
+  } catch {
+    return "";
+  }
+  const m = /^[ \t]*prefix[ \t]*=[ \t]*(.+?)[ \t\r]*$/m.exec(nd);
+  if (!m) return "";
+  const v = m[1].replace(/^(["'])(.*)\1$/, "$2").replace(/\$\{([^}]+)\}/g, (goc, k) => layBien(tc.env, k) ?? goc);
+  return path.win32.isAbsolute(v) ? v : "";
+}
+
+// Thư mục cài đặt chuẩn (Windows) nơi có thể có lệnh `ten`, theo thứ tự ưu tiên.
+function thuMucBietTruoc(ten, tc) {
+  const P = path.win32;
+  const b = (k) => layBien(tc.env, k) || "";
+  const home = b("USERPROFILE") || (b("HOMEDRIVE") && b("HOMEPATH") ? b("HOMEDRIVE") + b("HOMEPATH") : "");
+  const appData = b("APPDATA") || (home ? P.join(home, "AppData", "Roaming") : "");
+  const local = b("LOCALAPPDATA") || (home ? P.join(home, "AppData", "Local") : "");
+  const ds = [];
+  const them = (...phan) => {
+    if (phan.every(Boolean)) ds.push(P.join(...phan));
+  };
+  them(home, ".local", "bin"); // Claude Code (bộ cài gốc: irm https://claude.ai/install.ps1 | iex), uv/uvx
+  if (ten === "claude") {
+    const goiWinget = local ? P.join(local, "Microsoft", "WinGet", "Packages") : "";
+    if (goiWinget) for (const d of tc.dsThuMuc(goiWinget)) if (/^Anthropic\.ClaudeCode_/i.test(d)) ds.push(P.join(goiWinget, d));
+    them(home, ".claude", "local", "node_modules", ".bin"); // bản cài cục bộ đời cũ
+  }
+  if (ten === "agy") them(local, "agy", "bin"); // Antigravity CLI (irm https://antigravity.google/cli/install.ps1 | iex)
+  if (ten === "codex") them(local, "Programs", "OpenAI", "Codex", "bin"); // Codex bộ cài độc lập
+  if (ten === "uv" || ten === "uvx") them(home, ".cargo", "bin");
+  // npm -g: prefix tự đặt (biến môi trường hoặc .npmrc), mặc định của bộ cài Node (%APPDATA%\npm), nvm-windows, Volta.
+  if (b("NPM_CONFIG_PREFIX")) ds.push(b("NPM_CONFIG_PREFIX"));
+  const tuNpmrc = prefixNpmrc(home, tc);
+  if (tuNpmrc) ds.push(tuNpmrc);
+  them(appData, "npm");
+  if (b("NVM_SYMLINK")) ds.push(b("NVM_SYMLINK"));
+  them(b("ProgramFiles") || "C:\\Program Files", "nodejs");
+  them(local, "Volta", "bin");
+  // WinGet, Scoop, Chocolatey
+  them(local, "Microsoft", "WinGet", "Links");
+  them(home, "scoop", "shims");
+  them(b("ProgramData") || "C:\\ProgramData", "chocolatey", "bin");
+  return ds.filter((d) => P.isAbsolute(d));
+}
+
+// File .exe thật bắt đầu bằng "MZ" (npm bỏ qua postinstall thì bin\claude.exe chỉ là file giữ chỗ vài trăm byte).
+function laFileChuongTrinh(f, tc) {
+  try {
+    const b = tc.docDau(f, 2);
+    return b.length >= 2 && b[0] === 0x4d && b[1] === 0x5a;
+  } catch {
+    return false;
+  }
+}
+
+const FS_THAT = {
+  laFile: (p) => {
+    try {
+      return fs.statSync(p).isFile();
+    } catch {
+      return false;
+    }
+  },
+  docChu: (p) => fs.readFileSync(p, "utf8"),
+  docDau: (p, n) => {
+    const fd = fs.openSync(p, "r");
+    try {
+      const b = Buffer.alloc(n);
+      return b.subarray(0, fs.readSync(fd, b, 0, n, 0));
+    } finally {
+      fs.closeSync(fd);
+    }
+  },
+  dsThuMuc: (p) => {
+    try {
+      return fs.readdirSync(p);
+    } catch {
+      return [];
+    }
+  },
+};
+
+// tuyChon (cho kiểm thử): { nenTang, env, chayReg, laFile, docChu, docDau, dsThuMuc, pathChuoi }
+function tuyChonTim(tuyChon) {
+  return { nenTang: process.platform, env: process.env, chayReg: chayRegDongBo, ...FS_THAT, ...(tuyChon || {}) };
+}
+
+// Tìm file thực thi theo PATH × PATHEXT (giống where.exe nhưng không phụ thuộc bảng mã của console).
+function timTrongPath(ten, tuyChon) {
+  const tc = tuyChonTim(tuyChon);
+  const win = tc.nenTang === "win32";
+  const P = win ? path.win32 : path;
+  const duoi = win ? ["", ...String(layBien(tc.env, "PATHEXT") || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)] : [""];
+  const ds = [];
+  const thu = (p) => {
+    for (const d of duoi) {
+      const f = p + d.toLowerCase();
+      if (!ds.includes(f) && tc.laFile(f)) ds.push(f);
+    }
+  };
+  if (/[\\/]/.test(ten)) thu(ten);
+  else {
+    const chuoi = tc.pathChuoi ?? layBien(tc.env, "PATH") ?? "";
+    for (const thuMuc of String(chuoi).split(win ? ";" : path.delimiter).filter(Boolean)) thu(P.join(thuMuc.replace(/^"|"$/g, ""), ten));
+  }
+  return ds;
+}
+
+// node.exe để chạy script của shim npm: PATH hiện tại → PATH mới trong registry → chỗ cài Node chuẩn.
+function timNode(tc) {
+  const thu = (chuoi) => timTrongPath("node.exe", { ...tc, pathChuoi: chuoi })[0] || null;
+  return thu(String(layBien(tc.env, "PATH") || "")) || thu(noiDs(pathTuRegistry(tc), thuMucBietTruoc("node", tc)).join(";"));
+}
+
+// Shim .cmd của npm: chạy thẳng file thật — script .js bằng node, hoặc .exe (Claude Code cài bằng npm) — để tham số
+// (kể cả chuỗi rỗng, đường dẫn có dấu cách) đi nguyên vẹn, không qua cmd.exe.
+function giaiShim(shim, thamSoDau, tc) {
+  const P = path.win32;
+  const thuMucShim = P.dirname(shim);
+  let nd = "";
+  try {
+    nd = String(tc.docChu(shim));
+  } catch {
+    nd = "";
+  }
+  // Dòng chạy của cmd-shim: "%dp0%\…\cli.js" %*  hoặc  "%~dp0\…\claude.exe"   %*  (giống read-cmd-shim của npm).
+  const m = /"%(?:~dp0|dp0%)\\([^"]+?)"\s+%\*/i.exec(nd) || /"%~?dp0%?\\([^"]+?\.(?:js|cjs|mjs))"/i.exec(nd);
+  if (m) {
+    const dich = P.join(thuMucShim, m[1]);
+    if (/\.(?:js|cjs|mjs)$/i.test(dich) && tc.laFile(dich)) {
+      const nodeCanh = P.join(thuMucShim, "node.exe");
+      const node = tc.laFile(nodeCanh) ? nodeCanh : timNode(tc);
+      return { file: node || "node", thamSoDau: [dich, ...thamSoDau], shell: false, thuMuc: [thuMucShim, ...(node ? [P.dirname(node)] : [])] };
+    }
+    if (/\.(?:exe|com)$/i.test(dich) && laFileChuongTrinh(dich, tc)) return { file: dich, thamSoDau, shell: false, thuMuc: [thuMucShim, P.dirname(dich)] };
+  }
+  return { file: shim, thamSoDau, shell: true, thuMuc: [thuMucShim] };
+}
+
+// Chọn trong các file tìm được: bỏ file trùng tên không phải công cụ; ưu tiên .exe/.com (chạy thẳng), sau đó shim.
+// xepSau = false: chỉ xét file bình thường; true: chỉ xét file "để dành" (XEP_SAU), dùng khi không còn chỗ nào khác.
+function chonUngVien(ds, ten, thamSoDau, tc, xepSau = false) {
+  const P = path.win32;
+  const n = ds.filter((f) => {
+    const g = f.replace(/\//g, "\\");
+    return !LOAI_TRU[ten]?.test(g) && !!XEP_SAU[ten]?.test(g) === xepSau;
+  });
+  const exe = n.find((f) => /\.(exe|com)$/i.test(f));
+  if (exe) return { file: exe, thamSoDau, shell: false, thuMuc: [P.dirname(exe)] };
+  const shim = n.find((f) => /\.(cmd|bat)$/i.test(f));
+  return shim ? giaiShim(shim, thamSoDau, tc) : null;
+}
+
+// Tìm file thực thi thật cho một lệnh. Linux/macOS: giữ nguyên tên lệnh (hệ điều hành tự tìm theo PATH).
+// Windows: PATH hiện tại → PATH mới nhất trong registry → vị trí cài đặt chuẩn. Tìm thấy ngoài PATH hiện tại thì kèm
+// `pathMoi` (thư mục của lệnh + PATH mới) cho tiến trình con, để nó cũng thấy git, node… cài sau khi mở app.
+// Không thấy ở đâu: { khongThay: true } — chayTienTrinh báo "chưa cài" thay vì đưa cho cmd.exe.
+function giaiLenh(lenhDayDu, tuyChon) {
+  const [chuongTrinh, ...thamSoDau] = tachLenh(lenhDayDu);
+  if (!chuongTrinh) return null;
+  const tc = tuyChonTim(tuyChon);
+  if (tc.nenTang !== "win32") return { file: chuongTrinh, thamSoDau, shell: false };
+  const P = path.win32;
+  if (/\.(exe|com)$/i.test(chuongTrinh) && tc.laFile(chuongTrinh)) return { file: chuongTrinh, thamSoDau, shell: false };
+  const ten = P.basename(chuongTrinh)
+    .replace(/\.(exe|com|cmd|bat)$/i, "")
+    .toLowerCase();
+  const pathCu = String(layBien(tc.env, "PATH") || "");
+  const trongPath = (kq) => {
+    delete kq.thuMuc;
+    return kq;
+  };
+  const ds1 = timTrongPath(chuongTrinh, { ...tc, pathChuoi: pathCu });
+  const tot1 = chonUngVien(ds1, ten, thamSoDau, tc);
+  if (tot1) return trongPath(tot1);
+  const khongThay = { file: chuongTrinh, thamSoDau, shell: false, khongThay: true };
+  if (/[\\/]/.test(chuongTrinh)) {
+    const sau = chonUngVien(ds1, ten, thamSoDau, tc, true);
+    return sau ? trongPath(sau) : khongThay;
+  }
+  const daCo = new Set(pathCu.split(";").filter(Boolean).map(khoaSoSanh));
+  const dsReg = pathTuRegistry(tc).filter((d) => !daCo.has(khoaSoSanh(d)));
+  const dsThem = noiDs(dsReg, thuMucBietTruoc(ten, tc)).filter((d) => !daCo.has(khoaSoSanh(d)));
+  const ds2 = timTrongPath(chuongTrinh, { ...tc, pathChuoi: dsThem.join(";") });
+  const ngoaiPath = (kq) => {
+    const { thuMuc, ...giai } = kq;
+    return { ...giai, pathMoi: noiDs(thuMuc, pathCu.split(";").filter(Boolean), dsReg).join(";") };
+  };
+  const tot2 = chonUngVien(ds2, ten, thamSoDau, tc);
+  if (tot2) return ngoaiPath(tot2);
+  const sau1 = chonUngVien(ds1, ten, thamSoDau, tc, true);
+  if (sau1) return trongPath(sau1);
+  const sau2 = chonUngVien(ds2, ten, thamSoDau, tc, true);
+  return sau2 ? ngoaiPath(sau2) : khongThay;
+}
+
+// Biến môi trường cho cửa sổ lệnh app mở (Đăng nhập, Mở terminal): thêm PATH mới nhất để gõ lệnh chạy được ngay
+// cả khi công cụ được cài sau lúc mở app.
+function moiTruongChoLenh(lenh) {
+  const env = { ...process.env };
+  if (LA_WINDOWS) ghepPathRegistry(env);
+  try {
+    const giai = giaiLenh(lenh);
+    if (giai?.pathMoi) datPath(env, giai.pathMoi);
+  } catch {
+    // giữ env cũ
+  }
+  return env;
+}
+
+function chayTienTrinh(giai, thamSo, tuyChon = {}) {
+  // Không tìm thấy lệnh ở đâu: báo như hệ điều hành (ENOENT) để giaiThichLoi nói "chưa cài".
+  if (giai.khongThay) throw Object.assign(new Error(`Không tìm thấy lệnh "${giai.file}" trên máy (ENOENT).`), { code: "ENOENT" });
   const tatCa = [...giai.thamSoDau, ...thamSo];
+  const tc = giai.pathMoi ? { ...tuyChon, env: datPath({ ...(tuyChon.env || process.env) }, giai.pathMoi) } : tuyChon;
   if (giai.shell) {
     // cmd.exe cắt dòng lệnh ở ký tự xuống dòng → các cờ phía sau bị mất. Không chạy kiểu này.
     if (tatCa.some((t) => /[\r\n]/.test(String(t))))
       throw new Error("Không chạy được qua cmd.exe với câu hỏi nhiều dòng. Vào Kết nối AI → Nâng cao, đặt Lệnh trỏ thẳng tới file .exe của công cụ.");
     const dong = [trichDanCmd(giai.file), ...tatCa.map(trichDanCmd)].join(" ");
-    return spawn(dong, { ...tuyChon, shell: true, windowsHide: true });
+    return spawn(dong, { ...tc, shell: true, windowsHide: true });
   }
-  return spawn(giai.file, tatCa, { ...tuyChon, shell: false, windowsHide: true, detached: !LA_WINDOWS });
+  return spawn(giai.file, tatCa, { ...tc, shell: false, windowsHide: true, detached: !LA_WINDOWS });
 }
 
 function dungTienTrinh(child) {
@@ -121,25 +507,6 @@ function dungTienTrinh(child) {
   };
   gui("SIGTERM");
   setTimeout(() => gui("SIGKILL"), 3000).unref?.();
-}
-
-// Tìm file thực thi theo PATH × PATHEXT (giống where.exe nhưng không phụ thuộc bảng mã của console).
-function timTrongPath(ten) {
-  const ds = [];
-  const duoi = LA_WINDOWS ? ["", ...String(process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean)] : [""];
-  const thu = (p) => {
-    for (const d of duoi) {
-      const f = p + d.toLowerCase();
-      try {
-        if (fs.statSync(f).isFile() && !ds.includes(f)) ds.push(f);
-      } catch {
-        // không có
-      }
-    }
-  };
-  if (/[\\/]/.test(ten)) thu(ten);
-  else for (const thuMuc of String(process.env.PATH || process.env.Path || "").split(path.delimiter).filter(Boolean)) thu(path.join(thuMuc.replace(/^"|"$/g, ""), ten));
-  return ds;
 }
 
 function catNgan(s, n = 160) {
@@ -228,7 +595,8 @@ function mayChuMcp(ctx, thuMucApp) {
     // không PowerShell/Registry/FileSystem (những thứ đó bỏ qua mọi giới hạn). Toàn quyền: đủ công cụ.
     if (ctx.quyen === "doc") env.WINDOWS_MCP_TOOLS = "Snapshot,Screenshot,Scrape,DisplayInventory,ControlStatus";
     else if (ctx.quyen !== "toan") env.WINDOWS_MCP_EXCLUDE_TOOLS = "PowerShell,Registry,FileSystem,App,Process,Shortcut";
-    ds["man-hinh"] = { command: "uvx", args: ["windows-mcp", "serve"], env };
+    const uvx = LA_WINDOWS ? giaiLenh("uvx") : null;
+    ds["man-hinh"] = { command: uvx && !uvx.khongThay && !uvx.shell ? uvx.file : "uvx", args: ["windows-mcp", "serve"], env };
   }
   return ds;
 }
@@ -258,6 +626,67 @@ function phatAgentCodex(it, phat) {
   }
 }
 
+// ---------------------------------------------------------------- Ultracode (Claude Code)
+// Ultracode = Claude tự dựng "dynamic workflow": lập kế hoạch rồi chia việc cho nhiều agent chạy song song. App bật nó
+// bằng file cài đặt riêng cho lần chạy (--settings <file>: {"ultracode":true}) và giữ nỗ lực ở mức max. Không truyền
+// JSON thẳng trong dòng lệnh vì shim .cmd đi qua cmd.exe làm hỏng dấu ngoặc kép. Workflow phải được cho phép rõ ràng
+// (--allowedTools … Workflow), nếu không Claude chỉ được nhắc dùng một công cụ nó không gọi được.
+
+const MA_HOI_ULTRACODE = "pca-ultracode";
+
+// Việc nền mà Claude Code chờ xong rồi tự chạy thêm một lượt (workflow của Ultracode, agent con chạy nền).
+// Lệnh shell chạy nền (dev server…) không tính: có thể chạy mãi.
+const VIEC_NEN_CHO = new Set(["local_workflow", "local_agent"]);
+function laViecNenPhaiCho(x) {
+  return !!x && VIEC_NEN_CHO.has(x.task_type) && !x.off_host && !x.ambient;
+}
+
+const TRANG_THAI_AGENT_WF = { done: "xong", completed: "xong", error: "loi", failed: "loi", killed: "dung", stopped: "dung", cancelled: "dung" };
+
+function lyDoUltracode(lyDo, model) {
+  if (lyDo === "cu") return "Claude Code trên máy là bản cũ, chưa có Ultracode. Bấm Mở terminal trong Kết nối AI rồi chạy lệnh: claude update";
+  if (lyDo === "model") return `model ${model || "đang chọn"} không hỗ trợ Ultracode — hãy chọn Opus 5.5 hoặc Sonnet 5.5`;
+  return "gói hoặc tổ chức của tài khoản Claude này đang tắt dynamic workflows (tính năng Ultracode cần)";
+}
+
+function thongBaoUltracode(lyDo, model) {
+  return `⚠️ Ultracode chưa bật được: ${lyDoUltracode(lyDo, model)}. Lượt này Claude vẫn làm việc bình thường ở mức nỗ lực Tối đa.`;
+}
+
+// Xét Ultracode có thật sự chạy không, từ hai nguồn: danh sách công cụ của system/init (không có "Workflow" = dynamic
+// workflows đang tắt) và get_settings (applied.ultracode / ultracodeAvailable). Chỉ báo MỘT lần mỗi lượt, không coi là lỗi.
+function xetUltracode(tt, phat) {
+  if (!tt.ultracode || tt.thongBao) return;
+  const a = tt.ucApplied;
+  const congCu = tt.congCuInit;
+  let lyDo = null;
+  if (a && (a.loi || !("ultracodeAvailable" in a) || a.ultracodeRequested === false)) lyDo = "cu";
+  else if (congCu && !congCu.includes("Workflow")) lyDo = "workflow";
+  else if (a && a.ultracodeAvailable === false && congCu) lyDo = "model";
+  if (!lyDo) {
+    if (a?.ultracode === true) tt.ultracodeBat = true;
+    return;
+  }
+  tt.ultracodeBat = false;
+  tt.thongBao = thongBaoUltracode(lyDo, a?.model || tt.model);
+  phat({ loai: "ghi-chu", text: tt.thongBao });
+}
+
+// Kết quả get_settings → { hoTro, lyDo, model, text } cho hộp Kết nối AI. dsModel = models của initialize: model có
+// mức nỗ lực "xhigh" thì hỗ trợ Ultracode (khi đó "không dùng được" nghĩa là dynamic workflows đang tắt).
+function ketQuaUltracode(r, dsModel, modelChon) {
+  const a = r?.subtype === "success" ? r.response?.applied || {} : null;
+  if (!a || !("ultracodeAvailable" in a)) return { hoTro: false, lyDo: "cu", model: "", text: `${lyDoUltracode("cu")}.` };
+  const model = a.model || "";
+  if (a.ultracodeAvailable === true) return { hoTro: true, lyDo: "", model, text: `Tài khoản này dùng được Ultracode${model ? ` với ${model}` : ""}.` };
+  const muc = (Array.isArray(dsModel) ? dsModel : []).find((m) => m && (m.value === (modelChon || "default") || (model && (m.value === model || m.resolvedModel === model))));
+  const doi = /claude-(?:opus|sonnet|haiku|fable)-(\d+)/i.exec(model);
+  const modelHoTro = Array.isArray(muc?.supportedEffortLevels) ? muc.supportedEffortLevels.includes("xhigh") : !!doi && Number(doi[1]) >= 5;
+  const lyDo = modelHoTro ? "workflow" : "model";
+  const chu = lyDoUltracode(lyDo, model);
+  return { hoTro: false, lyDo, model, text: `${chu[0].toUpperCase()}${chu.slice(1)}.` };
+}
+
 // ---------------------------------------------------------------- các engine
 
 const ENGINE = {
@@ -275,26 +704,41 @@ const ENGINE = {
       ["fable", "Fable 5.2 — tính vào usage credits"],
       ["opusplan", "Opus lập kế hoạch + Sonnet làm"],
     ],
-    efforts: ["", "low", "medium", "high", "xhigh", "max"],
+    // "ultracode" không phải mức nỗ lực của CLI: app chạy --effort max và bật Ultracode (xem phần Ultracode ở trên).
+    efforts: ["", "low", "medium", "high", "xhigh", "max", "ultracode"],
     xay(ctx) {
       const t = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
       if (ctx.model && ctx.model !== "default") t.push("--model", ctx.model);
-      if (ctx.effort) t.push("--effort", ctx.effort);
+      const chonUltracode = ctx.effort === "ultracode";
+      // Chỉ trò chuyện = không công cụ nào (lời hứa an toàn), nên không có Workflow: giữ Ultracode tắt, chỉ dùng mức max.
+      ctx.ultracode = chonUltracode && ctx.quyen !== "chat";
+      const effort = chonUltracode ? "max" : ctx.effort;
+      if (effort) t.push("--effort", effort);
+      // Ultracode cần Workflow (và Agent) được phép — như khi bật "Chia agent".
+      const chiaAgent = ctx.chiaAgent || ctx.ultracode;
       const choPhep = [];
       const mcp = Object.keys(ctx.mcp);
       if (ctx.quyen === "chat") {
         // Không công cụ nào, kể cả MCP người dùng tự cài (--strict-mcp-config không kèm --mcp-config = không có máy chủ MCP).
         t.push("--tools", "", "--disallowedTools", "mcp__*", "--strict-mcp-config", "--permission-mode", "dontAsk");
       } else if (ctx.quyen === "doc") {
-        const congCu = ["Read", "Glob", "Grep", "WebFetch", "WebSearch", "TodoWrite", "Agent", "Skill", ...(ctx.chiaAgent ? ["Workflow"] : [])];
+        const congCu = ["Read", "Glob", "Grep", "WebFetch", "WebSearch", "TodoWrite", "Agent", "Skill", ...(chiaAgent ? ["Workflow"] : [])];
         t.push("--tools", congCu.join(","), "--permission-mode", "dontAsk");
         choPhep.push(...congCu);
       } else if (ctx.quyen === "sua") {
         // Bật "Plugin & kết nối": chế độ auto — Claude tự đánh giá an toàn từng thao tác (kể cả gọi plugin/MCP/kết nối claude.ai).
         t.push("--permission-mode", ctx.dungKetNoi ? "auto" : "acceptEdits");
-        choPhep.push("WebFetch", "WebSearch", "TodoWrite", "Agent", "Skill", ...(ctx.chiaAgent ? ["Workflow"] : []));
+        choPhep.push("WebFetch", "WebSearch", "TodoWrite", "Agent", "Skill", ...(chiaAgent ? ["Workflow"] : []));
       } else {
         t.push("--permission-mode", "bypassPermissions");
+      }
+      if (chonUltracode) {
+        // Lớp cài đặt từ cờ chỉ áp dụng cho phiên này và đè lên settings.json của người dùng. enableWorkflows: gói Pro mặc
+        // định tắt dynamic workflows; chính sách của tổ chức (managed settings) vẫn thắng. Chỉ trò chuyện: tắt hẳn.
+        const file = path.join(ctx.thuMucTam, `cai-dat-${ctx.maYeuCau}.json`);
+        fs.writeFileSync(file, JSON.stringify(ctx.ultracode ? { ultracode: true, enableWorkflows: true } : { ultracode: false }));
+        ctx.fileTam.push(file);
+        t.push("--settings", file);
       }
       if (ctx.quyen !== "toan") for (const ten of mcp) choPhep.push(`mcp__${ten}__*`);
       if (choPhep.length) t.push("--allowedTools", ...choPhep);
@@ -308,13 +752,28 @@ const ENGINE = {
       if (ctx.motLan) t.push("--no-session-persistence");
       else if (ctx.phien) t.push("--resume", ctx.phien);
       else t.push("--session-id", ctx.phienMoi);
-      const stdin = `${JSON.stringify({ type: "user", message: { role: "user", content: ctx.prompt }, parent_tool_use_id: null })}\n`;
+      let stdin = `${JSON.stringify({ type: "user", message: { role: "user", content: ctx.prompt }, parent_tool_use_id: null })}\n`;
+      // Hỏi lại Ultracode có thật sự bật không (control request, không tốn lượt; trả lời qua control_response).
+      if (ctx.ultracode) stdin += `${JSON.stringify({ type: "control_request", request_id: MA_HOI_ULTRACODE, request: { subtype: "get_settings" } })}\n`;
       return { thamSo: t, stdin, giuStdin: true };
     },
     doc(o, tt, phat) {
       if (o.type === "system" && o.subtype === "init") {
         tt.phien = o.session_id || tt.phien;
-        phat({ loai: "thong-tin", model: o.model, effort: o.effort, quyen: o.permissionMode, mcp: o.mcp_servers });
+        // system/init mở đầu mỗi lượt. Có lại sau "result" khi đã có việc nền = lượt tiếp theo CLI tự chạy khi
+        // workflow/agent nền xong: lượt chưa kết thúc.
+        if (tt.coViecNen) tt.xong = false;
+        if (Array.isArray(o.tools)) tt.congCuInit = o.tools;
+        if (o.model) tt.model = o.model;
+        xetUltracode(tt, phat);
+        phat({ loai: "thong-tin", model: o.model, effort: tt.ultracode && tt.ultracodeBat !== false ? "ultracode" : o.effort, quyen: o.permissionMode, mcp: o.mcp_servers });
+      } else if (o.type === "control_response" && o.response?.request_id === MA_HOI_ULTRACODE) {
+        tt.ucApplied = o.response.subtype === "success" ? o.response.response?.applied || {} : { loi: true };
+        xetUltracode(tt, phat);
+      } else if (o.type === "system" && o.subtype === "background_tasks_changed") {
+        // Danh sách ĐẦY ĐỦ việc nền còn sống (thay hẳn danh sách cũ).
+        tt.viecNen = new Set((o.tasks || []).filter(laViecNenPhaiCho).map((x) => x.task_id));
+        if (tt.viecNen.size) tt.coViecNen = true;
       } else if (o.type === "stream_event") {
         const e = o.event || {};
         if (!o.parent_tool_use_id && e.type === "content_block_delta" && e.delta?.type === "text_delta") {
@@ -356,7 +815,7 @@ const ENGINE = {
           loai: "agent",
           id: o.task_id,
           ten: o.description || o.patch?.description,
-          kieu: o.subagent_type || o.task_type || (o.workflow_name ? `workflow: ${o.workflow_name}` : ""),
+          kieu: o.workflow_name ? `workflow: ${o.workflow_name}` : o.subagent_type || o.task_type || "",
           cha: o.parent_task_id || null,
           trangThai,
           tokens: o.usage?.total_tokens,
@@ -365,12 +824,36 @@ const ENGINE = {
           congCuCuoi: o.last_tool_name,
           tomTat: o.summary || o.patch?.error || "",
         });
+        // Từng agent bên trong một workflow (Ultracode): hiện như agent con của workflow trong "Tác vụ nền".
+        for (const w of Array.isArray(o.workflow_progress) ? o.workflow_progress : []) {
+          if (w?.type !== "workflow_agent") continue;
+          phat({
+            loai: "agent",
+            id: `${o.task_id}/${w.agentId || w.index}`,
+            ten: w.label || catNgan(w.promptPreview, 120) || "Agent",
+            kieu: w.model ? `workflow · ${w.model}` : "workflow",
+            cha: o.task_id,
+            trangThai: TRANG_THAI_AGENT_WF[w.state] || "dang",
+            tokens: w.tokens,
+            congCu: w.toolCalls,
+            thoiGianMs: w.durationMs,
+            tomTat: w.resultPreview ? catNgan(w.resultPreview, 300) : "",
+          });
+        }
       } else if (o.type === "result") {
+        // Có thể có nhiều "result": workflow/agent chạy nền xong thì CLI tự chạy thêm lượt và trả lời lại.
+        // Câu trả lời là result CUỐI CÙNG.
         tt.xong = true;
+        tt.daCoKetQua = true;
         tt.phien = o.session_id || tt.phien;
         if (o.is_error || (o.subtype && o.subtype !== "success")) tt.loi = o.result || (o.errors || []).join("\n") || o.subtype || "Lỗi";
-        else tt.cuoi = o.result ?? "";
+        else {
+          tt.loi = null;
+          tt.cuoi = o.result ?? "";
+        }
         tt.dongStdin?.();
+        xetUltracode(tt, phat);
+        if (tt.viecNen?.size) phat({ loai: "ghi-chu", text: "Workflow / agent con đang chạy nền — Claude sẽ trả lời tiếp khi chúng xong…" });
       }
     },
   },
@@ -640,7 +1123,9 @@ function lenhCua(cauHinh) {
 function giaiThichLoi(tenAi, text, maThoat) {
   const t = String(text || "");
   if (/not recognized|command not found|ENOENT|is not recognized as an internal|native binary not installed/i.test(t) || maThoat === 9009 || maThoat === 127) {
-    return `${tenAi} chưa được cài trên máy (hoặc lệnh không đúng). Vào **Kết nối AI** để cài, rồi tắt hẳn app và mở lại.`;
+    return `${tenAi} chưa được cài trên máy (hoặc lệnh không đúng). Vào **Kết nối AI**, bấm **Cài đặt**, cài xong bấm **Thử kết nối**${
+      LA_WINDOWS ? " (không cần mở lại app: app tự tìm công cụ ở chỗ bộ cài đặt nó)" : " (nếu vẫn báo lỗi, tắt hẳn app rồi mở lại)"
+    }.`;
   }
   if (/not logged in|please run \/login|\/login|auth.*(login|required)|unauthenticated|sign in|not authenticated|401|FatalAuthenticationError|credentials/i.test(t)) {
     return `${tenAi} chưa đăng nhập (hoặc phiên đăng nhập đã hết hạn). Vào **Kết nối AI** và bấm **Đăng nhập**.`;
@@ -768,16 +1253,18 @@ function hoiNgay({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp, maY
       resolve({ ok: false, text: `${tenAi}: chưa đặt lệnh.` });
       return;
     }
-    const thoiGian = thoiGianToiDaMs ?? (quyen === "chat" ? 10 * 60_000 : 120 * 60_000);
+    // Ultracode: workflow nhiều agent có thể chạy rất lâu — cắt giữa chừng là mất cả hạn mức đã tốn.
+    const thoiGian = thoiGianToiDaMs ?? (quyen === "chat" ? 10 * 60_000 : ctx.ultracode ? 240 * 60_000 : 120 * 60_000);
     let child;
     try {
       child = chayTienTrinh(giai, [...dung.thamSo, ...thamSoThem], { cwd, env: moiTruongSach(dung.env) });
     } catch (e) {
+      for (const f of ctx.fileTam) fs.rm(f, { force: true }, () => {});
       resolve({ ok: false, text: giaiThichLoi(tenAi, e.message, -1) });
       return;
     }
 
-    const tt = { phien: null, nhap: "", daXong: "", sauCongCu: "", cuoi: null, loi: null, xong: false, model: null, dongStdin: null };
+    const tt = { phien: null, nhap: "", daXong: "", sauCongCu: "", cuoi: null, loi: null, xong: false, model: null, dongStdin: null, ultracode: !!ctx.ultracode };
     let stdoutThuan = "";
     let stderr = "";
     let dem = "";
@@ -797,7 +1284,10 @@ function hoiNgay({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp, maY
       clearTimeout(henAnHan);
       dangChay.delete(ma);
       for (const f of ctx.fileTam) fs.rm(f, { force: true }, () => {});
-      resolve({ phien: tt.phien || phien || null, model: tt.model, ...kq });
+      const them = {};
+      if (tt.thongBao) them.thongBao = tt.thongBao;
+      if (ctx.ultracode) them.ultracode = tt.ultracodeBat !== false;
+      resolve({ phien: tt.phien || phien || null, model: tt.model, ...them, ...kq });
     };
     dangChay.set(ma, { child, ketThuc });
     // Câu trả lời đã nhận (sự kiện kết thúc) — dùng khi CLI không tự thoát hoặc bị dừng vì quá giờ.
@@ -809,13 +1299,20 @@ function hoiNgay({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp, maY
     };
     const hen = setTimeout(() => {
       dungTienTrinh(child);
-      const daNhan = tt.xong ? ketQuaDaNhan() : null;
+      const daNhan = tt.xong || tt.daCoKetQua ? ketQuaDaNhan() : null;
       ketThuc(daNhan || { ok: false, text: `${tenAi} làm quá lâu (quá ${Math.round(thoiGian / 60000)} phút) nên app đã dừng.` });
     }, thoiGian);
     let henAnHan = null;
     const henKetThucSom = () => {
       // Đã có sự kiện kết thúc mà tiến trình chưa đóng (con cháu còn giữ ống dẫn…): đợi 15 giây rồi tự dừng.
-      if (henAnHan || !tt.xong) return;
+      // Trừ khi còn workflow/agent chạy nền (CLI sẽ tự chạy thêm lượt) hoặc lượt tiếp theo đã bắt đầu.
+      if (xong) return;
+      if (!tt.xong || tt.viecNen?.size) {
+        clearTimeout(henAnHan);
+        henAnHan = null;
+        return;
+      }
+      if (henAnHan) return;
       henAnHan = setTimeout(() => {
         if (xong) return;
         dungTienTrinh(child);
@@ -867,7 +1364,7 @@ function hoiNgay({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp, maY
       }
       const cuoi = (dung.chuThuong ? stdoutThuan : (tt.cuoi ?? "")).trim();
       if (cuoi) return ketThuc({ ok: true, text: cuoi });
-      if (maThoat === 0 || tt.xong) {
+      if (maThoat === 0 || tt.xong || tt.daCoKetQua) {
         const daLam = tt.daXong.trim() || tt.nhap.trim();
         return ketThuc({ ok: true, text: daLam || "_(xong, không có lời nhắn)_" });
       }
@@ -936,8 +1433,85 @@ function kiemTra(cauHinh) {
     });
     child.on("close", (ma) => {
       clearTimeout(hen);
-      resolve({ daCai: ma === 0 && !!ra.trim(), phienBan: ra.trim().split(/\r?\n/)[0].slice(0, 80) });
+      // duongDan: file thật đang dùng (cho người dùng biết app tìm thấy công cụ ở đâu khi nó không nằm trong PATH).
+      resolve({ daCai: ma === 0 && !!ra.trim(), phienBan: ra.trim().split(/\r?\n/)[0].slice(0, 80), duongDan: giai.file, ngoaiPath: !!giai.pathMoi });
     });
+  });
+}
+
+// Hỏi Claude Code — không chạy lượt AI, không tốn hạn mức — xem tài khoản + model đang chọn có bật được Ultracode không.
+// Trả về { hoTro: true | false | null (không rõ), lyDo, model, text }.
+function kiemTraUltracode(cauHinh, { thuMucApp, thoiGianMs = 30_000 } = {}) {
+  return new Promise((resolve) => {
+    const tenAi = AI_MAC_DINH.claude.ten;
+    const giai = giaiLenh(lenhCua(cauHinh));
+    if (!giai || giai.khongThay) return resolve({ hoTro: null, lyDo: "chua-cai", model: "", text: "Chưa thấy Claude Code trên máy — bấm Cài đặt, cài xong bấm Thử kết nối." });
+    const thuMucTam = path.join(thuMucApp || os.tmpdir(), "tam");
+    const file = path.join(thuMucTam, `uc-${crypto.randomUUID()}.json`);
+    try {
+      fs.mkdirSync(thuMucTam, { recursive: true });
+      fs.writeFileSync(file, JSON.stringify({ ultracode: true, enableWorkflows: true }));
+    } catch (e) {
+      return resolve({ hoTro: null, lyDo: "loi", model: "", text: e.message });
+    }
+    const model = String(cauHinh.model || "").trim();
+    // Không nạp MCP của người dùng (--strict-mcp-config): chỉ cần đọc cài đặt, không cần khởi động máy chủ nào.
+    const t = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--no-session-persistence", "--strict-mcp-config", "--settings", file];
+    if (model && model !== "default") t.push("--model", model);
+    let child;
+    try {
+      child = chayTienTrinh(giai, t, { cwd: thuMucTam, env: moiTruongSach() });
+    } catch (e) {
+      fs.rm(file, { force: true }, () => {});
+      return resolve({ hoTro: null, lyDo: "chua-cai", model: "", text: giaiThichLoi(tenAi, e.message, -1) });
+    }
+    let xong = false;
+    let dem = "";
+    let loiRa = "";
+    let dsModel = null;
+    const ket = (kq) => {
+      if (xong) return;
+      xong = true;
+      clearTimeout(hen);
+      try {
+        child.stdin.end();
+      } catch {
+        // đã đóng
+      }
+      dungTienTrinh(child);
+      fs.rm(file, { force: true }, () => {});
+      resolve(kq);
+    };
+    const hen = setTimeout(() => ket({ hoTro: null, lyDo: "qua-gio", model: "", text: "Claude Code trả lời chậm nên chưa kiểm tra được Ultracode. Cứ chat thử: nếu không bật được, app sẽ báo ngay trong phòng." }), thoiGianMs);
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (d) => {
+      dem += String(d);
+      let i;
+      while ((i = dem.indexOf("\n")) >= 0) {
+        const dong = dem.slice(0, i).trim();
+        dem = dem.slice(i + 1);
+        if (!dong.startsWith("{")) continue;
+        let o;
+        try {
+          o = JSON.parse(dong);
+        } catch {
+          continue;
+        }
+        if (o.type !== "control_response") continue;
+        const r = o.response || {};
+        if (r.request_id === "pca-uc-khoi-tao" && r.subtype === "success") dsModel = r.response?.models ?? null;
+        else if (r.request_id === MA_HOI_ULTRACODE) return ket(ketQuaUltracode(r, dsModel, model));
+      }
+    });
+    child.stderr.on("data", (d) => {
+      loiRa = (loiRa + String(d)).slice(-4000);
+    });
+    child.on("error", (e) => ket({ hoTro: null, lyDo: "loi", model: "", text: giaiThichLoi(tenAi, e.message, -1) }));
+    child.on("close", (ma) => ket({ hoTro: null, lyDo: "loi", model: "", text: giaiThichLoi(tenAi, loiRa || `Claude Code thoát (mã ${ma}) mà không trả lời.`, ma) }));
+    child.stdin.on("error", () => {});
+    child.stdin.write(`${JSON.stringify({ type: "control_request", request_id: "pca-uc-khoi-tao", request: { subtype: "initialize" } })}\n`);
+    child.stdin.write(`${JSON.stringify({ type: "control_request", request_id: MA_HOI_ULTRACODE, request: { subtype: "get_settings" } })}\n`);
   });
 }
 
@@ -966,8 +1540,10 @@ module.exports = {
   dungTatCa,
   kiemTra,
   kiemTraMayTinh,
+  kiemTraUltracode,
   moTaEngine,
   moiTruongSach,
+  moiTruongChoLenh,
   giaiLenh,
   tachLenh,
   chayTienTrinh,
@@ -977,4 +1553,11 @@ module.exports = {
   engineCua,
   thoiDiemMs,
   xepHangEngine,
+  // tìm lệnh trên Windows (xuất ra để kiểm thử)
+  phanTichRegQuery,
+  phanTichFileReg,
+  dungPathTuRegistry,
+  thuMucBietTruoc,
+  datPath,
+  ghepPathRegistry,
 };

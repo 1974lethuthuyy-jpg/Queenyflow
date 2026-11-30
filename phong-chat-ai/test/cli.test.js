@@ -228,6 +228,7 @@ test("Lỗi: chưa cài / thư mục không tồn tại", async () => {
   const chuaCai = await hoi("claude", "lenh-khong-ton-tai-xyz");
   assert.equal(chuaCai.ok, false);
   assert.match(chuaCai.text, /chưa được cài/);
+  assert.match(chuaCai.text, /Cài đặt.*Thử kết nối/, "hướng dẫn: bấm Cài đặt rồi Thử kết nối");
   const thuMuc = await hoi("claude", claudeGia, { thuMuc: path.join(tam, "khong-co") });
   assert.match(thuMuc.text, /không còn tồn tại/);
 });

@@ -126,6 +126,7 @@
         ${dsEngine.length > 1 ? `<label class="hang-engine">Công cụ <select class="chon-engine">${dsEngine.map((k) => `<option value="${k}" ${k === c.engine ? "selected" : ""}>${maHoa(PCA.engine[k]?.ten || k)}${k === "agy" ? " — Google AI Pro/Ultra cá nhân" : k === "gemini-cli" ? " — Code Assist / doanh nghiệp" : ""}</option>`).join("")}</select></label>` : ""}
         <div class="hang-model"><label>Model <select class="chon-model"></select></label><label>Nỗ lực <select class="chon-effort"></select></label></div>
         <input class="model-khac" placeholder="Tên model tự gõ" hidden>
+        <div class="ghi-ultracode" hidden></div>
         <div class="the-ai-nut"><button type="button" class="nut-phu cai">Cài đặt</button><button type="button" class="nut-phu dang-nhap">Đăng nhập</button><button type="button" class="nut-phu thu">Thử kết nối</button><button type="button" class="nut-phu mo-terminal" title="Mở công cụ ở cửa sổ lệnh để cài/quản lý plugin, skill, MCP (/plugin, /mcp…)">Mở terminal</button></div>
         <div class="ket-qua-thu" hidden></div>
         <details class="nang-cao"><summary>Nâng cao</summary>
@@ -148,17 +149,59 @@
       veModel();
       q(".lenh").value = c.lenh || "";
       q(".tham-so").value = c.thamSoThem?.length ? JSON.stringify(c.thamSoThem) : "";
+      // Ultracode (chỉ Claude Code): ghi chú + hỏi Claude Code xem tài khoản/model này có bật được không (không tốn lượt).
+      let lanUc = 0;
+      let daCai = false;
+      const veUltracode = (hoiLai) => {
+        const o = q(".ghi-ultracode");
+        const bat = c.engine === "claude" && c.effort === "ultracode";
+        o.hidden = !bat;
+        if (!bat) {
+          lanUc++;
+          return;
+        }
+        if (!o.firstChild) o.innerHTML = `<div>🧩 ${maHoa(PCA.GHI_ULTRACODE)}</div><div class="uc-trang-thai chu-mo"></div>`;
+        if (!hoiLai || !daCai) return;
+        const so = ++lanUc;
+        const st = o.querySelector(".uc-trang-thai");
+        st.className = "uc-trang-thai chu-mo";
+        st.textContent = "Đang hỏi Claude Code xem tài khoản này dùng được Ultracode không…";
+        PCA.luuNgay()
+          .then(() => window.api.kiemTraUltracode(id))
+          .catch(() => null)
+          .then((kq) => {
+            if (so !== lanUc || !o.isConnected) return;
+            if (!kq?.text) {
+              st.textContent = "";
+              return;
+            }
+            st.className = `uc-trang-thai ${kq.hoTro === true ? "tot" : kq.hoTro === false ? "loi" : "chu-mo"}`;
+            st.textContent = `${kq.hoTro === true ? "✅" : kq.hoTro === false ? "⚠️" : "ℹ️"} ${kq.text}`;
+          });
+      };
       const kiemTra = async () => {
         const tt = q(".trang-thai");
         tt.textContent = "Đang kiểm tra…";
         tt.className = "trang-thai";
+        tt.title = "";
         const kq = await PCA.kiemTraAi(id);
-        tt.textContent = kq.daCai ? `Đã cài · ${kq.phienBan}` : `Chưa cài ${PCA.engine[c.engine]?.ten || ""} (hoặc lệnh không đúng)`;
+        const tenCc = PCA.engine[c.engine]?.ten || "";
+        daCai = !!kq.daCai;
+        tt.textContent = kq.daCai
+          ? `Đã cài · ${kq.phienBan}`
+          : c.lenh
+            ? `Không chạy được lệnh "${c.lenh}" — sửa ở Nâng cao, hoặc bấm Cài đặt rồi Thử kết nối`
+            : `Chưa thấy ${tenCc} trên máy — bấm Cài đặt, cài xong bấm Thử kết nối`;
+        if (kq.daCai && kq.duongDan) tt.title = `Đang dùng: ${kq.duongDan}`;
         tt.className = `trang-thai ${kq.daCai ? "tot" : "loi"}`;
+        veUltracode(true);
       };
       const luu = () => {
         PCA.luu();
-        for (const v of PCA.khung.values()) v.capNhat?.("dau");
+        for (const v of PCA.khung.values()) {
+          v.capNhat?.("dau");
+          v.veCongCu?.();
+        }
       };
       q(".bat").addEventListener("change", async (e) => {
         c.batDau = e.target.checked;
@@ -181,6 +224,7 @@
         await PCA.luuNgay();
         veModel();
         luu();
+        veUltracode(false);
         kiemTra();
       });
       q(".chon-model").addEventListener("change", (e) => {
@@ -188,15 +232,18 @@
         if (e.target.value !== "__khac") {
           c.model = e.target.value;
           luu();
+          veUltracode(true);
         }
       });
       q(".model-khac").addEventListener("change", (e) => {
         c.model = e.target.value.trim();
         luu();
+        veUltracode(true);
       });
       q(".chon-effort").addEventListener("change", (e) => {
         c.effort = e.target.value;
         luu();
+        veUltracode(true);
       });
       q(".cai").addEventListener("click", async () => {
         await PCA.luuNgay();
@@ -248,6 +295,7 @@
         PCA.moHopKetNoi(id);
       });
       nd.appendChild(the);
+      veUltracode(false);
       kiemTra();
     }
 
@@ -285,7 +333,9 @@
     nd.appendChild(chung);
     const h = PCA.moHop({
       tieuDe: "Kết nối AI",
-      moTa: "App dùng công cụ chính chủ của từng hãng, đăng nhập bằng <b>tài khoản gói tháng</b> — không cần API key. Bấm <b>Cài đặt</b> → <b>Đăng nhập</b> → <b>Thử kết nối</b>; cài xong hãy tắt hẳn app rồi mở lại.",
+      moTa: `App dùng công cụ chính chủ của từng hãng, đăng nhập bằng <b>tài khoản gói tháng</b> — không cần API key. Bấm <b>Cài đặt</b> → <b>Đăng nhập</b> → <b>Thử kết nối</b>; ${
+        window.api.nenTang === "win32" ? "cài xong không cần mở lại app — app tự tìm công cụ ở chỗ bộ cài đặt nó." : "cài xong nếu vẫn chưa thấy, hãy tắt hẳn app rồi mở lại."
+      }`,
       noiDung: nd,
       rong: 760,
     });

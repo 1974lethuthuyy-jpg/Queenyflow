@@ -460,7 +460,9 @@
     const eng = PCA.engine[cd.engine] || {};
     const m = (eng.models || []).find(([v]) => v === (cd.model || ""));
     const tenModel = cd.model ? (m ? m[1].split(" — ")[0] : cd.model) : "";
-    return [tenModel, cd.effort].filter(Boolean).join(" · ");
+    // "ultracode" không phải mức nỗ lực thường: hiện nhãn đầy đủ "Ultracode (nhiều agent)".
+    const effort = cd.effort === "ultracode" ? PCA.TEN_EFFORT?.ultracode || "Ultracode" : cd.effort;
+    return [tenModel, effort].filter(Boolean).join(" · ");
   };
 
   // ---------------------------------------------------------------- sự kiện từ tiến trình chính

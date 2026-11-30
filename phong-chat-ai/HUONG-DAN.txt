@@ -21,7 +21,9 @@ TÀI KHOẢN GÓI THÁNG của bạn (không cần API key):
 
 2. KẾT NỐI AI (nút "Kết nối AI" góc dưới trái)
 ----------------------------------------------
-Mỗi AI: Cài đặt -> Đăng nhập -> Thử kết nối, rồi bật công tắc. Cài xong một công cụ hãy TẮT HẲN app rồi mở lại.
+Mỗi AI: Cài đặt -> Đăng nhập -> Thử kết nối, rồi bật công tắc. Cài xong KHÔNG cần mở lại app: app tự tìm công cụ
+  ở chỗ bộ cài đặt nó (vd. Claude Code ở %USERPROFILE%\.local\bin, công cụ cài bằng npm ở %APPDATA%\npm) và đọc
+  PATH mới nhất của Windows. Rê chuột lên dòng "Đã cài" để xem app đang dùng file nào.
 - Gemini: chọn "Antigravity CLI" nếu bạn dùng gói Google AI Pro/Ultra cá nhân (Google đã chuyển gói cá nhân
   sang Antigravity từ 18/06/2026). App cho Gemini chạy lần lượt từng lượt vì Antigravity có lỗi khi chạy song song.
 - Nâng cao: tự đặt đường dẫn lệnh (ví dụ khi app không tìm thấy), thêm tham số dòng lệnh riêng.
@@ -34,6 +36,12 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
   hoặc "Khác…" để tự gõ tên model mới.
 - Mức nỗ lực (suy nghĩ): Thấp / Vừa / Cao / Rất cao / Tối đa… — càng cao càng thông minh nhưng chậm và tốn lượt.
   Lưu ý: Fable 5.2 của Claude tính vào "usage credits" (tốn thêm tiền ngoài gói).
+- 🧩 Ultracode (nhiều agent) — chỉ có ở Claude: nỗ lực Tối đa + Claude tự lập kế hoạch rồi chia việc cho nhiều
+  agent chạy song song (dynamic workflows của Claude Code). TỐN RẤT NHIỀU HẠN MỨC, hợp với việc lớn.
+  Chỉ chạy trong phòng có mức quyền từ 👁 Chỉ đọc trở lên (ở 💬 Chỉ trò chuyện, Claude không có công cụ nào nên
+  chạy ở mức Tối đa thường). Chọn Ultracode trong Kết nối AI, app sẽ hỏi Claude Code xem tài khoản/model của bạn
+  có dùng được không; nếu gói/tổ chức tắt dynamic workflows hoặc model không hỗ trợ, app báo một lần trong phòng và
+  Claude vẫn trả lời bình thường. Agent của workflow hiện trong "⚙ Tác vụ nền".
 
 
 4. THƯ MỤC LÀM VIỆC & MỨC QUYỀN (thanh ngay dưới đầu phòng)
@@ -96,4 +104,5 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
   App dùng "nối phiên": mỗi lượt chỉ gửi tin MỚI cho AI, đỡ tốn hơn gửi lại cả lịch sử.
 - Dữ liệu lưu trên máy: %APPDATA%\Xóm Trọ AI\ (du-lieu.json, thư mục mo-phong\).
   Máy đã dùng bản cũ "Phòng chat AI": app tự dùng tiếp %APPDATA%\Phòng chat AI\, phòng chat và cài đặt vẫn còn.
-- Lỗi "chưa cài" -> cài rồi tắt/mở lại app. "chưa đăng nhập" -> bấm Đăng nhập. "hết lượt" -> chờ hạn mức reset.
+- Lỗi "chưa cài" -> Kết nối AI -> Cài đặt, xong bấm Thử kết nối. "chưa đăng nhập" -> bấm Đăng nhập.
+  "hết lượt" -> chờ hạn mức reset.

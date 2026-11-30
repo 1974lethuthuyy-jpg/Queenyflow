@@ -11,9 +11,21 @@
     toan: "FULL ACCESS — the user has granted you full control of this computer: you may run any command, edit any file, install and use programs. Still double-check destructive or irreversible actions.",
   };
   const TEN_QUYEN = { chat: "💬 Chỉ trò chuyện", doc: "👁 Chỉ đọc", sua: "✏️ Sửa file trong thư mục", toan: "⚡ Toàn quyền" };
-  const TEN_EFFORT = { "": "Mặc định", low: "Thấp", medium: "Vừa", high: "Cao", xhigh: "Rất cao", max: "Tối đa", ultra: "Siêu cao" };
+  const TEN_EFFORT = { "": "Mặc định", low: "Thấp", medium: "Vừa", high: "Cao", xhigh: "Rất cao", max: "Tối đa", ultra: "Siêu cao", ultracode: "Ultracode (nhiều agent)" };
   PCA.TEN_QUYEN = TEN_QUYEN;
   PCA.TEN_EFFORT = TEN_EFFORT;
+  // Claude ở mức "Ultracode": nỗ lực tối đa + tự dựng dynamic workflow (nhiều agent). Chỉ chạy khi phòng có công cụ.
+  PCA.claudeUltracode = () => {
+    const c = PCA.duLieu.caiDat.ai.claude;
+    return c?.engine === "claude" && c.effort === "ultracode";
+  };
+  PCA.GHI_ULTRACODE = "Ultracode: Claude tự lập kế hoạch rồi chia việc cho nhiều agent chạy song song (dynamic workflows), nỗ lực Tối đa. Tốn rất nhiều hạn mức. Chỉ chạy trong phòng có mức quyền từ 👁 Chỉ đọc trở lên.";
+  // Nhãn mức nỗ lực trên tin nhắn: Ultracode không bật được (phòng chỉ trò chuyện / tài khoản không hỗ trợ) thì là max.
+  function nhanEffortTin(id, p, kq) {
+    const e = PCA.duLieu.caiDat.ai[id]?.effort || "";
+    if (e !== "ultracode") return e;
+    return (p.quyen || "chat") === "chat" || kq?.ultracode === false ? "max" : "ultracode";
+  }
 
   const GOI_Y_NHOM = [
     "@all Mỗi bạn tự giới thiệu ngắn gọn bản thân nhé",
@@ -224,10 +236,16 @@
           loi: !kq?.ok,
           buoc: gonBuoc(live?.buoc),
           agent: gonAgent(live?.agent),
-          model: kq?.model ? [kq.model, PCA.duLieu.caiDat.ai[id]?.effort].filter(Boolean).join(" · ") : live?.model || "",
+          model: kq?.model ? [kq.model, nhanEffortTin(id, p, kq)].filter(Boolean).join(" · ") : live?.model || "",
           thoiGian: live ? Math.round((Date.now() - live.batDauLuc) / 1000) : 0,
         };
         if (tin.loi) tin.thuLai = id;
+        // Thông báo của CLI (vd. Ultracode không bật được): hiện MỘT lần trong phòng, lượt sau giống hệt thì thôi.
+        p.thongBaoDaHien ??= {};
+        if (kq?.thongBao && p.thongBaoDaHien[id] !== kq.thongBao) {
+          tin.thongBao = kq.thongBao;
+          p.thongBaoDaHien[id] = kq.thongBao;
+        } else if (kq?.ultracode === true) delete p.thongBaoDaHien[id];
         p.tinNhan.push(tin);
         if (kq?.ok && kq.phien) p.phien[id] = { id: kq.phien, den: p.tinNhan.length, thuMuc: p.thuMuc || null };
         PCA.luu();
@@ -415,7 +433,8 @@
       hop.innerHTML = `<div class="pop-dau">${PCA.avatar(id)}<div><b>${AI[id].ten}</b><br><small>${maHoa(eng.ten || "")}</small></div></div>
         <label>Model<select class="pm-model">${eng.models.map(([v, t]) => `<option value="${maHoa(v)}">${maHoa(t)}</option>`).join("")}<option value="__khac">Khác… (tự gõ)</option></select></label>
         <input class="pm-model-khac" placeholder="Tên model, ví dụ claude-opus-5-5" ${coModel ? "hidden" : ""} value="${coModel ? "" : maHoa(cd.model || "")}">
-        <label>Mức nỗ lực (suy nghĩ)<select class="pm-effort">${(eng.efforts || [""]).map((v) => `<option value="${v}">${TEN_EFFORT[v] || v}${v ? ` (${v})` : ""}</option>`).join("")}</select></label>
+        <label>Mức nỗ lực (suy nghĩ)<select class="pm-effort">${(eng.efforts || [""]).map((v) => `<option value="${v}">${TEN_EFFORT[v] || v}${v && v !== "ultracode" ? ` (${v})` : ""}</option>`).join("")}</select></label>
+        <p class="pm-ghi pm-ultracode" hidden>🧩 ${maHoa(PCA.GHI_ULTRACODE)}</p>
         ${p && !p.rieng ? `<label class="hang-bat"><input type="checkbox" class="pm-co-mat" ${p.thanhVien?.[id] === false ? "" : "checked"}> Có mặt trong phòng này</label>` : ""}
         <p class="pm-ghi">${id === "claude" ? "Fable 5.2 tính vào usage credits (tốn thêm tiền)." : id === "gemini" && cd.engine === "agy" ? "Gemini chạy lần lượt từng lượt (tránh lỗi của Antigravity)." : ""}</p>
         <button type="button" class="nut-phu pm-nang-cao">Kết nối & cài đặt nâng cao…</button>`;
@@ -424,9 +443,14 @@
       chonModel.value = coModel ? cd.model || "" : "__khac";
       const chonEffort = hop.querySelector(".pm-effort");
       chonEffort.value = (eng.efforts || []).includes(cd.effort || "") ? cd.effort || "" : "";
+      const ghiUc = hop.querySelector(".pm-ultracode");
+      ghiUc.hidden = chonEffort.value !== "ultracode";
       const luu = () => {
         PCA.luu();
-        for (const v of PCA.khung.values()) v.capNhat?.("dau");
+        for (const v of PCA.khung.values()) {
+          v.capNhat?.("dau");
+          v.veCongCu?.();
+        }
       };
       chonModel.addEventListener("change", () => {
         oKhac.hidden = chonModel.value !== "__khac";
@@ -441,6 +465,7 @@
       });
       chonEffort.addEventListener("change", () => {
         cd.effort = chonEffort.value;
+        ghiUc.hidden = cd.effort !== "ultracode";
         luu();
       });
       hop.querySelector(".pm-co-mat")?.addEventListener("change", (e) => {
@@ -476,10 +501,13 @@
         o.closest("label").title = chat ? "Chọn mức quyền cao hơn 'Chỉ trò chuyện' để bật" : k === "trinhDuyet" ? "AI điều khiển trình duyệt Edge (cần Node.js)" : "AI điều khiển chuột, bàn phím, màn hình Windows (cần uv)";
       }
       const ca = this.e["bat-chia-agent"];
+      const ucClaude = PCA.claudeUltracode() && PCA.aiTrongPhong(p).includes("claude");
       ca.checked = !!p.chiaAgent;
       ca.disabled = chat;
       ca.closest("label").classList.toggle("mo", chat);
-      ca.closest("label").title = chat ? "Chọn mức quyền cao hơn 'Chỉ trò chuyện' để AI chia việc cho agent con" : "Cho phép AI chia việc ra nhiều agent con chạy song song (Claude Agent/Workflow, Codex spawn_agent, Antigravity subagent)";
+      ca.closest("label").title = chat
+        ? "Chọn mức quyền cao hơn 'Chỉ trò chuyện' để AI chia việc cho agent con"
+        : `Cho phép AI chia việc ra nhiều agent con chạy song song (Claude Agent/Workflow, Codex spawn_agent, Antigravity subagent)${ucClaude ? "\nClaude đang ở mức Ultracode: luôn được chia agent." : ""}`;
       const kn = this.e["bat-ket-noi"];
       const toan = p.quyen === "toan";
       kn.checked = toan || !!p.dungKetNoi;
@@ -496,6 +524,7 @@
       const khongHoTro = PCA.aiTrongPhong(p).filter((id) => PCA.engine[PCA.duLieu.caiDat.ai[id]?.engine]?.khongMayTinh);
       const ds = [];
       if (p.quyen === "toan") ds.push("⚡ Toàn quyền: AI có thể làm mọi thứ trên máy này.");
+      if (ucClaude && chat) ds.push("🧩 Ultracode cần mức quyền 👁 Chỉ đọc trở lên — ở mức Chỉ trò chuyện, Claude trả lời ở nỗ lực Tối đa, không chia agent.");
       if ((p.mayTinh?.trinhDuyet || p.mayTinh?.manHinh) && !chat && khongHoTro.length) ds.push(`${khongHoTro.map((x) => AI[x].ten).join(", ")} chưa hỗ trợ điều khiển máy tính.`);
       canhBao.textContent = ds.join(" ");
       canhBao.hidden = !ds.length;
@@ -646,7 +675,7 @@
             .map((x) => `<li class="ag ag-${x.trangThai}"><span class="ag-icon"></span><b>${maHoa(x.ten || "Agent con")}</b>${x.kieu ? ` <small>${maHoa(x.kieu)}</small>` : ""}<span class="ag-so">${[x.giay ? `${x.giay}s` : "", x.congCu ? `${x.congCu} công cụ` : "", x.tokens ? `${Math.round(x.tokens / 1000)}k token` : ""].filter(Boolean).join(" · ")}</span>${x.tomTat ? `<div class="ag-tt">${maHoa(x.tomTat)}</div>` : ""}</li>`)
             .join("")}</ul></details>`
         : "";
-      e.innerHTML = `${PCA.avatar(t.tu)}<div class="tin-than"><div class="tin-dau"><span class="tin-ten">${a.ten}</span><span class="tin-gio">${gio(t.luc)}${t.loi ? " · lỗi" : ""}</span>${t.model ? `<span class="tin-model">${maHoa(t.model)}</span>` : ""}</div>${buoc}${agent}<div class="tin-noi-dung">${window.markdown.render(t.text)}</div><div class="ban-dich" hidden></div><div class="tin-hanh-dong">${
+      e.innerHTML = `${PCA.avatar(t.tu)}<div class="tin-than"><div class="tin-dau"><span class="tin-ten">${a.ten}</span><span class="tin-gio">${gio(t.luc)}${t.loi ? " · lỗi" : ""}</span>${t.model ? `<span class="tin-model">${maHoa(t.model)}</span>` : ""}</div>${t.thongBao ? `<div class="tin-thong-bao">${maHoa(t.thongBao)}</div>` : ""}${buoc}${agent}<div class="tin-noi-dung">${window.markdown.render(t.text)}</div><div class="ban-dich" hidden></div><div class="tin-hanh-dong">${
         t.loi ? `<button type="button" data-hd="thu-lai">↻ Thử lại</button>` : `<button type="button" data-hd="dich">Dịch</button><button type="button" data-hd="tom-tat">Tóm tắt</button>`
       }<button type="button" data-hd="chep">Chép</button></div></div>`;
       if (t.moDich && t.dich?.[t.moDich]) {
@@ -775,7 +804,7 @@
           .join(" · ")}</div>${x.tomTat ? `<div class="ag-tt">${maHoa(x.tomTat)}</div>` : ""}</div></div>`;
       ngan.innerHTML = `<div class="ntv-dau"><b>Tác vụ nền</b><span class="chu-mo">${soDang ? `${soDang} đang chạy` : "không có agent đang chạy"}</span><button type="button" class="nut-nho ntv-dong" title="Đóng">✕</button></div>
         <label class="ntv-dong-hang">Tối đa <input type="number" min="1" max="16" class="ntv-so" value="${p.soAgentToiDa || 4}"> agent chạy song song</label>
-        ${!p.chiaAgent ? '<p class="pm-ghi">Bật "🧩 Chia agent" trên thanh công cụ để cho phép AI chia việc ra agent con.</p>' : ""}
+        ${!p.chiaAgent && !(PCA.claudeUltracode() && (p.quyen || "chat") !== "chat") ? '<p class="pm-ghi">Bật "🧩 Chia agent" trên thanh công cụ để cho phép AI chia việc ra agent con.</p>' : ""}
         ${
           dangChay.length
             ? `<div class="ntv-nhom"><div class="ntv-tieu-de">${PCA.avatar(run.live.id, "nho")} ${AI[run.live.id].ten} · lượt hiện tại</div>${dangChay.map((x) => dongAg(x, true)).join("")}</div>`

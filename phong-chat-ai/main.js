@@ -150,9 +150,10 @@ function luuDuLieu(d) {
 }
 
 // Mở cửa sổ dòng lệnh để người dùng tự cài đặt / đăng nhập (cần tương tác: trình duyệt, mã xác nhận…).
-function moCuaSoLenh(lenh, tieuDe) {
+// env: biến môi trường cho cửa sổ đó (Windows: kèm PATH mới nhất để gõ "claude"… chạy được dù cài sau khi mở app).
+function moCuaSoLenh(lenh, tieuDe, env) {
   if (process.platform === "win32") {
-    exec(`start "${tieuDe}" cmd /k ${lenh}`, { windowsHide: false });
+    exec(`start "${tieuDe}" cmd /k ${lenh}`, { windowsHide: false, ...(env ? { env } : {}) });
   } else if (process.platform === "darwin") {
     exec(`osascript -e 'tell app "Terminal" to do script "${lenh.replace(/"/g, '\\"')}"'`);
   } else {
@@ -306,15 +307,21 @@ ipcMain.handle("ai:dang-nhap", (_e, id) => {
   const cauHinh = docDuLieu().caiDat.ai[id];
   const eng = cli.engineCua(cauHinh);
   const lenh = (cauHinh?.lenh || "").trim();
-  moCuaSoLenh(lenh && lenh !== eng.lenh ? lenh : eng.dangNhap, `Dang nhap ${eng.ten}`);
+  moCuaSoLenh(lenh && lenh !== eng.lenh ? lenh : eng.dangNhap, `Dang nhap ${eng.ten}`, cli.moiTruongChoLenh(cli.lenhCua(cauHinh)));
   return true;
+});
+// Hỏi Claude Code tài khoản + model đang chọn có bật được Ultracode không (không tốn lượt).
+ipcMain.handle("ai:kiem-tra-ultracode", (_e, id) => {
+  const cauHinh = docDuLieu().caiDat.ai[id];
+  if (!cauHinh || cli.engineCua(cauHinh) !== cli.ENGINE.claude) return { hoTro: null, lyDo: "khong-ap-dung", model: "", text: "" };
+  return cli.kiemTraUltracode(cauHinh, { thuMucApp: thuMucApp() });
 });
 ipcMain.handle("ai:mac-dinh", (_e, id) => (cli.AI_MAC_DINH[id] ? structuredClone(cli.AI_MAC_DINH[id]) : null));
 // Mở công cụ ở chế độ tương tác (để tự cài/quản lý plugin, skill, MCP: /plugin, /mcp, /skills…).
 ipcMain.handle("ai:mo-terminal", (_e, id) => {
   const cauHinh = docDuLieu().caiDat.ai[id];
   if (!cauHinh) return false;
-  moCuaSoLenh(cli.lenhCua(cauHinh), `${cli.engineCua(cauHinh).ten}`);
+  moCuaSoLenh(cli.lenhCua(cauHinh), `${cli.engineCua(cauHinh).ten}`, cli.moiTruongChoLenh(cli.lenhCua(cauHinh)));
   return true;
 });
 

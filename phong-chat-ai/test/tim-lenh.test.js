@@ -1,0 +1,281 @@
+// Kiểm thử tìm lệnh trên Windows (PATH cũ của app, PATH mới trong registry, vị trí cài đặt chuẩn) bằng hệ thống file
+// và registry GIẢ tiêm vào giaiLenh — chạy được trên Linux/macOS, không cần Windows.
+const test = require("node:test");
+const assert = require("node:assert");
+const fs = require("node:fs");
+const path = require("node:path");
+const cli = require("../cli");
+
+const W = path.win32;
+
+// Hệ thống file giả: { "C:\\...\\file": "nội dung" } (không phân biệt hoa thường, như Windows).
+function fsGia(files = {}, thuMuc = {}) {
+  const f = new Map(Object.entries(files).map(([k, v]) => [k.toLowerCase(), v]));
+  const d = new Map(Object.entries(thuMuc).map(([k, v]) => [k.toLowerCase(), v]));
+  return {
+    laFile: (p) => f.has(p.toLowerCase()),
+    docChu: (p) => {
+      if (!f.has(p.toLowerCase())) throw Object.assign(new Error(`ENOENT ${p}`), { code: "ENOENT" });
+      return f.get(p.toLowerCase());
+    },
+    docDau: (p, n) => Buffer.from(String(f.get(p.toLowerCase()) ?? ""), "latin1").subarray(0, n),
+    dsThuMuc: (p) => d.get(p.toLowerCase()) || [],
+  };
+}
+
+// Kết quả "reg query <khóa>" (ASCII).
+const regQuery = (khoa, dong) => Buffer.from(`\r\nHKEY_${khoa}\r\n${dong.map(([ten, kieu, giaTri]) => `    ${ten}    ${kieu}    ${giaTri}`).join("\r\n")}\r\n\r\n`, "latin1");
+
+// File .reg của "reg export": UTF-16LE + BOM; hex(2) gói dòng bằng ",\" + 2 dấu cách như regedit.
+function hex2(ten, chuoi) {
+  const bytes = [...Buffer.from(`${chuoi}\0`, "utf16le")].map((b) => b.toString(16).padStart(2, "0"));
+  let dong = `"${ten}"=hex(2):`;
+  const ra = [];
+  bytes.forEach((b, i) => {
+    const phan = b + (i < bytes.length - 1 ? "," : "");
+    if (dong.length + phan.length > 77) {
+      ra.push(`${dong}\\`);
+      dong = "  ";
+    }
+    dong += phan;
+  });
+  ra.push(dong);
+  return ra.join("\r\n");
+}
+const fileReg = (dong) => Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`${dong.join("\r\n")}\r\n\r\n`, "utf16le")]);
+
+// Registry giả: query trả buffer cho HKLM/HKCU; export ghi file .reg (UTF-16) vào đúng đường dẫn app đưa.
+function regGia({ may = null, nguoiDung = null, xuat = {} } = {}) {
+  const goi = [];
+  const ham = (thamSo) => {
+    goi.push(thamSo);
+    const laMay = thamSo[1].startsWith("HKLM");
+    if (thamSo[0] === "query") return laMay ? may : nguoiDung;
+    if (thamSo[0] === "export") {
+      const buf = laMay ? xuat.may : xuat.nguoiDung;
+      if (!buf) return null;
+      fs.writeFileSync(thamSo[2], buf);
+      return Buffer.from("The operation completed successfully.\r\n");
+    }
+    return null;
+  };
+  ham.goi = goi;
+  return ham;
+}
+
+const NGUOI = "C:\\Users\\Nguyễn Văn A";
+const envGoc = (them = {}) => ({
+  USERPROFILE: NGUOI,
+  APPDATA: `${NGUOI}\\AppData\\Roaming`,
+  LOCALAPPDATA: `${NGUOI}\\AppData\\Local`,
+  SystemRoot: "C:\\Windows",
+  ProgramFiles: "C:\\Program Files",
+  PATHEXT: ".COM;.EXE;.BAT;.CMD;.VBS;.JS",
+  Path: "C:\\Windows\\system32;C:\\Windows",
+  ...them,
+});
+const tim = (lenh, { env = envGoc(), files = {}, thuMuc = {}, reg = regGia() } = {}) => cli.giaiLenh(lenh, { nenTang: "win32", env, chayReg: reg, ...fsGia(files, thuMuc) });
+
+// Shim .cmd do cmd-shim của npm sinh ra.
+const shimExe = (dich) => `@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n"%dp0%\\${dich}"   %*\r\n`;
+const shimJs = (dich) =>
+  `@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\nIF EXIST "%dp0%\\node.exe" (\r\n  SET "_prog=%dp0%\\node.exe"\r\n) ELSE (\r\n  SET "_prog=node"\r\n  SET PATHEXT=%PATHEXT:;.JS;=;%\r\n)\r\n\r\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\${dich}" %*\r\n`;
+
+test("Linux/macOS: giữ nguyên tên lệnh, không dò thêm gì", () => {
+  const cam = () => {
+    throw new Error("không được dò file trên Linux/macOS");
+  };
+  assert.deepEqual(cli.giaiLenh("claude --x", { nenTang: "linux", laFile: cam, chayReg: cam }), { file: "claude", thamSoDau: ["--x"], shell: false });
+  assert.deepEqual(cli.giaiLenh("claude", { nenTang: "darwin", laFile: cam, chayReg: cam }), { file: "claude", thamSoDau: [], shell: false });
+  if (process.platform !== "win32") assert.deepEqual(cli.giaiLenh("claude"), { file: "claude", thamSoDau: [], shell: false });
+});
+
+test("Claude Code cài bằng bộ cài gốc (%USERPROFILE%\\.local\\bin) mà không có trong PATH: vẫn tìm thấy", () => {
+  const exe = `${NGUOI}\\.local\\bin\\claude.exe`;
+  const g = tim("claude", { files: { [exe]: "MZ\x90\0" } });
+  assert.equal(g.file, exe);
+  assert.equal(g.shell, false);
+  assert.ok(!g.khongThay);
+  const dsPath = g.pathMoi.split(";");
+  assert.equal(dsPath[0], `${NGUOI}\\.local\\bin`, "thư mục của lệnh đứng đầu PATH của tiến trình con");
+  assert.ok(dsPath.includes("C:\\Windows\\system32"), "giữ PATH cũ");
+});
+
+test("Có trong PATH hiện tại thì dùng luôn, không đọc registry", () => {
+  const reg = regGia();
+  const g = tim("claude", { env: envGoc({ Path: `C:\\Windows\\system32;${NGUOI}\\.local\\bin` }), files: { [`${NGUOI}\\.local\\bin\\claude.exe`]: "MZ" }, reg });
+  assert.equal(g.file, `${NGUOI}\\.local\\bin\\claude.exe`);
+  assert.equal(g.pathMoi, undefined);
+  assert.equal(reg.goi.length, 0);
+});
+
+test("Không nhận nhầm claude.exe của Claude Desktop (WindowsApps); không thấy ở đâu thì báo chưa cài, không qua cmd.exe", () => {
+  const winApps = `${NGUOI}\\AppData\\Local\\Microsoft\\WindowsApps`;
+  const env = envGoc({ Path: `C:\\Windows\\system32;${winApps}` });
+  const chiDesktop = tim("claude", { env, files: { [`${winApps}\\claude.exe`]: "" } });
+  assert.equal(chiDesktop.khongThay, true);
+  assert.throws(() => cli.chayTienTrinh(chiDesktop, ["--version"]), (e) => e.code === "ENOENT" && /ENOENT/.test(e.message));
+  const exe = `${NGUOI}\\.local\\bin\\claude.exe`;
+  const coCa = tim("claude", { env, files: { [`${winApps}\\claude.exe`]: "", [exe]: "MZ" } });
+  assert.equal(coCa.file, exe);
+  // Lệnh khác (vd. python) trong WindowsApps vẫn dùng được.
+  assert.equal(tim("python", { env, files: { [`${winApps}\\python.exe`]: "" } }).file, `${winApps}\\python.exe`);
+});
+
+test("PATH mới trong registry (REG_EXPAND_SZ, cài sau khi mở app): shim npm trỏ tới claude.exe chạy thẳng", () => {
+  const thuMuc = "C:\\Users\\an\\tools\\npm-global";
+  const exe = `${thuMuc}\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe`;
+  const reg = regGia({
+    may: regQuery("LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", [["Path", "REG_EXPAND_SZ", "%SystemRoot%\\system32;%SystemRoot%"]]),
+    nguoiDung: regQuery("CURRENT_USER\\Environment", [
+      ["Path", "REG_EXPAND_SZ", "%USERPROFILE%\\tools\\npm-global;%TOOLS_MOI%\\bin"],
+      ["TOOLS_MOI", "REG_SZ", "D:\\cong-cu"],
+    ]),
+  });
+  const env = envGoc({ USERPROFILE: "C:\\Users\\an", APPDATA: "C:\\Users\\an\\AppData\\Roaming", LOCALAPPDATA: "C:\\Users\\an\\AppData\\Local" });
+  const g = tim("claude", { env, reg, files: { [`${thuMuc}\\claude.cmd`]: shimExe("node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"), [exe]: "MZ\x90\0" } });
+  assert.equal(g.file, exe);
+  assert.equal(g.shell, false, "không chạy qua cmd.exe");
+  const dsPath = g.pathMoi.split(";");
+  assert.ok(dsPath.includes(thuMuc));
+  assert.ok(dsPath.includes("D:\\cong-cu\\bin"), "biến mới tạo trong registry cũng được mở rộng");
+  assert.deepEqual(
+    reg.goi.map((t) => t[0]),
+    ["query", "query"],
+    "chỉ ASCII: không cần reg export",
+  );
+  assert.ok(
+    reg.goi.every((t) => t.length === 2 && ["HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", "HKCU\\Environment"].includes(t[1])),
+    "tham số reg.exe cố định, không lấy từ dữ liệu ngoài",
+  );
+});
+
+test("Tên người dùng có dấu: đọc registry qua reg export (UTF-16), shim .js chạy bằng node.exe tìm trong PATH mới", () => {
+  const npm = `${NGUOI}\\Công cụ\\npm`;
+  const js = `${npm}\\node_modules\\@google\\gemini-cli\\bundle\\gemini.js`;
+  const oem = Buffer.concat([Buffer.from("\r\nHKEY_CURRENT_USER\\Environment\r\n    Path    REG_EXPAND_SZ    C:\\Users\\Nguy", "latin1"), Buffer.from([0xd2]), Buffer.from("n\r\n", "latin1")]);
+  const reg = regGia({
+    may: regQuery("LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", [["Path", "REG_EXPAND_SZ", "%SystemRoot%\\system32;C:\\Program Files\\nodejs\\"]]),
+    nguoiDung: oem,
+    xuat: {
+      nguoiDung: fileReg([
+        "Windows Registry Editor Version 5.00",
+        "",
+        "[HKEY_CURRENT_USER\\Environment]",
+        '"OneDrive"="C:\\\\Users\\\\Nguyễn Văn A\\\\OneDrive"',
+        hex2("Path", "%USERPROFILE%\\Công cụ\\npm;%USERPROFILE%\\AppData\\Local\\Microsoft\\WindowsApps"),
+        "",
+        "[HKEY_CURRENT_USER\\Environment\\Con]",
+        '"Path"="C:\\\\khong-duoc-doc"',
+      ]),
+    },
+  });
+  const g = tim("gemini", {
+    env: envGoc({ ProgramFiles: "D:\\Apps" }),
+    reg,
+    files: { [`${npm}\\gemini.cmd`]: shimJs("node_modules\\@google\\gemini-cli\\bundle\\gemini.js"), [js]: "// gemini", "C:\\Program Files\\nodejs\\node.exe": "MZ" },
+  });
+  assert.equal(g.file, "C:\\Program Files\\nodejs\\node.exe");
+  assert.deepEqual(g.thamSoDau, [js]);
+  assert.equal(g.shell, false);
+  assert.ok(reg.goi.some((t) => t[0] === "export" && t[1] === "HKCU\\Environment" && t[3] === "/y"), "có dùng reg export … /y");
+  const dsPath = g.pathMoi.split(";");
+  assert.ok(dsPath.includes(npm));
+  assert.ok(dsPath.some((d) => d.replace(/\\$/, "") === "C:\\Program Files\\nodejs"), "thư mục node.exe (từ PATH máy trong registry)");
+  assert.ok(!dsPath.includes("C:\\khong-duoc-doc"), "bỏ khóa con");
+  const tep = reg.goi.find((t) => t[0] === "export")[2];
+  assert.equal(fs.existsSync(tep), false, "file .reg tạm phải được xóa");
+});
+
+test("Shim npm trỏ tới file giữ chỗ (npm bỏ qua postinstall, không phải .exe thật): chạy qua shim như cũ", () => {
+  const npm = `${NGUOI}\\AppData\\Roaming\\npm`;
+  const g = tim("claude", {
+    env: envGoc({ Path: `C:\\Windows\\system32;${npm}` }),
+    files: { [`${npm}\\claude.cmd`]: shimExe("node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"), [`${npm}\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe`]: "placeholder: run npm rebuild" },
+  });
+  assert.equal(g.file, `${npm}\\claude.cmd`);
+  assert.equal(g.shell, true);
+});
+
+test("Antigravity: bỏ qua launcher của IDE nếu có agy.exe của CLI (%LOCALAPPDATA%\\agy\\bin)", () => {
+  const ide = `${NGUOI}\\AppData\\Local\\Programs\\Antigravity\\bin`;
+  const cliAgy = `${NGUOI}\\AppData\\Local\\agy\\bin\\agy.exe`;
+  const env = envGoc({ Path: `C:\\Windows\\system32;${ide}` });
+  const g = tim("agy", { env, files: { [`${ide}\\agy.exe`]: "MZ", [cliAgy]: "MZ" } });
+  assert.equal(g.file, cliAgy);
+  assert.ok(g.pathMoi.startsWith(`${NGUOI}\\AppData\\Local\\agy\\bin;`));
+  const chiIde = tim("agy", { env, files: { [`${ide}\\agy.exe`]: "MZ" } });
+  assert.equal(chiIde.file, `${ide}\\agy.exe`, "không còn chỗ nào khác thì vẫn dùng");
+});
+
+test("npm -g với prefix tự đặt trong .npmrc (${APPDATA}) và node.exe cạnh shim", () => {
+  const prefix = `${NGUOI}\\AppData\\Roaming\\npm-moi`;
+  const g = tim("codex", {
+    files: {
+      [`${NGUOI}\\.npmrc`]: "registry=https://registry.npmjs.org/\r\nprefix=${APPDATA}\\npm-moi\r\n",
+      [`${prefix}\\codex.cmd`]: shimJs("node_modules\\@openai\\codex\\bin\\codex.js"),
+      [`${prefix}\\node_modules\\@openai\\codex\\bin\\codex.js`]: "//",
+      [`${prefix}\\node.exe`]: "MZ",
+    },
+  });
+  assert.equal(g.file, `${prefix}\\node.exe`);
+  assert.deepEqual(g.thamSoDau, [`${prefix}\\node_modules\\@openai\\codex\\bin\\codex.js`]);
+});
+
+test("Vị trí cài đặt chuẩn của từng công cụ", () => {
+  const goiWinget = `${NGUOI}\\AppData\\Local\\Microsoft\\WinGet\\Packages`;
+  const tc = { env: envGoc(), ...fsGia({}, { [goiWinget]: ["Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe", "Khac.Goi_1"] }) };
+  const claude = cli.thuMucBietTruoc("claude", tc);
+  for (const d of [
+    `${NGUOI}\\.local\\bin`,
+    `${goiWinget}\\Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe`,
+    `${NGUOI}\\AppData\\Roaming\\npm`,
+    `${NGUOI}\\AppData\\Local\\Microsoft\\WinGet\\Links`,
+  ])
+    assert.ok(claude.includes(d), d);
+  assert.ok(!claude.some((d) => /WindowsApps|Khac\.Goi/.test(d)));
+  assert.ok(claude.indexOf(`${NGUOI}\\.local\\bin`) < claude.indexOf(`${NGUOI}\\AppData\\Roaming\\npm`), "bộ cài gốc trước npm");
+  assert.ok(cli.thuMucBietTruoc("agy", tc).includes(`${NGUOI}\\AppData\\Local\\agy\\bin`));
+  assert.ok(cli.thuMucBietTruoc("codex", tc).includes(`${NGUOI}\\AppData\\Local\\Programs\\OpenAI\\Codex\\bin`));
+  assert.ok(cli.thuMucBietTruoc("uvx", tc).includes(`${NGUOI}\\.cargo\\bin`));
+  assert.ok(cli.thuMucBietTruoc("gemini", tc).every((d) => W.isAbsolute(d)));
+});
+
+test("Đọc registry: reg query ASCII, file .reg UTF-16; dựng PATH như Windows (máy trước, người dùng sau)", () => {
+  const q = cli.phanTichRegQuery(regQuery("CURRENT_USER\\Environment", [["Path", "REG_EXPAND_SZ", "%USERPROFILE%\\x;C:\\y"], ["Rong", "REG_SZ", ""], ["So", "REG_DWORD", "0x1"]]));
+  assert.equal(q.get("path").giaTri, "%USERPROFILE%\\x;C:\\y");
+  assert.equal(q.get("rong").giaTri, "");
+  assert.equal(q.has("so"), false);
+  assert.equal(cli.phanTichRegQuery(Buffer.from([0x20, 0xd2, 0x0d, 0x0a])), null, "có byte ngoài ASCII → phải dùng reg export");
+  const r = cli.phanTichFileReg(fileReg(["Windows Registry Editor Version 5.00", "", "[HKEY_CURRENT_USER\\Environment]", '"Co \\"ngoac\\""="x"', hex2("Path", "%USERPROFILE%\\Công cụ")]));
+  assert.equal(r.get('co "ngoac"').giaTri, "x");
+  assert.deepEqual(r.get("path"), { ten: "Path", kieu: "REG_EXPAND_SZ", giaTri: "%USERPROFILE%\\Công cụ" });
+  const may = new Map([["path", { ten: "Path", kieu: "REG_EXPAND_SZ", giaTri: '%SystemRoot%\\system32;;.;"C:\\Program Files\\Git\\cmd"' }]]);
+  const nd = new Map([
+    ["path", { ten: "Path", kieu: "REG_SZ", giaTri: "%USERPROFILE%\\khong-mo-rong;C:\\PROGRAM FILES\\GIT\\CMD\\;C:\\moi" }],
+  ]);
+  assert.deepEqual(cli.dungPathTuRegistry(may, nd, { SystemRoot: "C:\\Windows", USERPROFILE: "C:\\Users\\a" }), ["C:\\Windows\\system32", "C:\\Program Files\\Git\\cmd", "C:\\moi"]);
+});
+
+test("PATH cho tiến trình con: giữ PATH cũ, nối thêm thư mục mới trong registry; reg.exe lỗi thì giữ nguyên", () => {
+  const reg = regGia({
+    may: regQuery("LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", [["Path", "REG_EXPAND_SZ", "%SystemRoot%\\system32;C:\\Program Files\\Git\\cmd"]]),
+    nguoiDung: regQuery("CURRENT_USER\\Environment", [["Path", "REG_SZ", "C:\\Users\\an\\.local\\bin"]]),
+  });
+  const env = cli.ghepPathRegistry({ Path: "D:\\rieng;C:\\Windows\\System32", SystemRoot: "C:\\Windows" }, { nenTang: "win32", chayReg: reg });
+  assert.equal(env.Path, "D:\\rieng;C:\\Windows\\System32;C:\\Program Files\\Git\\cmd;C:\\Users\\an\\.local\\bin");
+  const loi = cli.ghepPathRegistry({ Path: "D:\\rieng" }, { nenTang: "win32", chayReg: () => null });
+  assert.deepEqual(loi, { Path: "D:\\rieng" });
+});
+
+test("Tiến trình con nhận PATH mới; không có hai biến Path/PATH trùng nhau", async () => {
+  const env = cli.datPath({ Path: "cu", PATH: "cu2", khac: "1" }, "moi", "win32");
+  assert.deepEqual(Object.keys(env).sort(), ["Path", "khac"]);
+  assert.equal(env.Path, "moi");
+  const pathMoi = ["/khong/co/day", path.dirname(process.execPath)].join(path.delimiter);
+  const child = cli.chayTienTrinh({ file: process.execPath, thamSoDau: ["-e", "process.stdout.write(process.env.PATH || '')"], shell: false, pathMoi }, [], { env: { ...process.env } });
+  let ra = "";
+  child.stdout.on("data", (d) => (ra += d));
+  await new Promise((r) => child.on("close", r));
+  assert.equal(ra, pathMoi);
+});

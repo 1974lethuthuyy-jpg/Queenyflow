@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld("api", {
   dangNhap: goi("ai:dang-nhap"),
   macDinh: goi("ai:mac-dinh"),
   moTerminal: goi("ai:mo-terminal"),
+  kiemTraUltracode: goi("ai:kiem-tra-ultracode"),
   onSuKienAi: (cb) => nghe("ai:su-kien", cb),
 
   // hạn mức gói (5 giờ / tuần)
