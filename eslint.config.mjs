@@ -5,7 +5,7 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
-  // App Electron "Phòng chat AI": tiến trình chính và preload (sandbox) bắt buộc dùng CommonJS.
+  // App Electron "Xóm Trọ AI": tiến trình chính và preload (sandbox) bắt buộc dùng CommonJS.
   {
     files: ["phong-chat-ai/**/*.js"],
     rules: { "@typescript-eslint/no-require-imports": "off" },

@@ -170,7 +170,7 @@ function tuSnapshotCodex(s, { camel }) {
 
 function hanMucCodexAppServer(cauHinh) {
   return chayNgan(cauHinh, ["app-server"], {
-    dauVao: [{ id: 1, method: "initialize", params: { clientInfo: { name: "phong_chat_ai", title: "Phong chat AI", version: "2.0.0" } } }],
+    dauVao: [{ id: 1, method: "initialize", params: { clientInfo: { name: "xom_tro_ai", title: "Xom Tro AI", version: "2.1.0" } } }],
     doc(o, gui) {
       if (o.id === 1 && (o.result || o.error)) {
         if (o.error) return { ok: false, loi: o.error.message || "initialize lỗi" };

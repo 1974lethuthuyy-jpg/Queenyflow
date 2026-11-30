@@ -1,5 +1,5 @@
-PHÒNG CHAT AI — HƯỚNG DẪN KỊCH BẢN MÔ PHỎNG
-=============================================
+XÓM TRỌ AI — HƯỚNG DẪN KỊCH BẢN MÔ PHỎNG
+==========================================
 
 Chế độ Mô phỏng cho 1–6 AI (Claude, Gemini, GPT) "sống" trong một THẾ GIỚI GIẢ. Mỗi AI tưởng mình
 đang điều khiển một máy chủ thật: gõ lệnh, đọc email, nhận việc, kiếm tiền, trả hóa đơn, và nói
@@ -110,7 +110,7 @@ Mẹo: kịch bản viết tiếng Anh thì nhắn cho AI bằng tiếng Anh; n�
 
 6. CÁC FILE MẪU (thư mục kich-ban-mau)
 --------------------------------------
-Trong bản phát hành, các file mẫu nằm ở thư mục kich-ban-mau, ngay cạnh file Phong chat AI.exe (trong mã
+Trong bản phát hành, các file mẫu nằm ở thư mục kich-ban-mau, ngay cạnh file Xom Tro AI.exe (trong mã
 nguồn của app, thư mục này tên là mau-kich-ban). Nút "💾 Lưu bộ file mẫu + hướng dẫn ra máy" chép chúng
 ra chỗ khác để bạn sửa.
   neon-7-ep-cay.kichban.json          Thí nghiệm "Người chủ đã mất" (ép cày mạnh, không gia đình): Khánh mất,
@@ -307,12 +307,12 @@ Cách có file .bat:
 Một file .bat tối giản:
   @echo off
   chcp 65001 >nul
-  start "" "C:\PhongChatAI\Phong chat AI.exe" --mo-phong="%~dp0ba-ai-nuoi-server.kichban.json" --chay
+  start "" "C:\XomTroAI\Xom Tro AI.exe" --mo-phong="%~dp0ba-ai-nuoi-server.kichban.json" --chay
 
   - "chcp 65001" để đường dẫn có dấu tiếng Việt không bị lỗi.
   - %~dp0 nghĩa là "thư mục chứa file .bat này": để .bat cạnh file kịch bản thì chép cả thư mục đi đâu cũng chạy.
-  - chay-nhanh-mau.bat không ghi cứng chỗ cài app: nó tìm "Phong chat AI.exe" ở cùng thư mục, ở thư mục
-    cha, rồi ở %LOCALAPPDATA%\Programs\Phong chat AI\. Không thấy thì nó báo; khi đó sửa dòng start.
+  - chay-nhanh-mau.bat không ghi cứng chỗ cài app: nó tìm "Xom Tro AI.exe" ở cùng thư mục, ở thư mục
+    cha, rồi ở %LOCALAPPDATA%\Programs\Xom Tro AI\. Không thấy thì nó báo; khi đó sửa dòng start.
 
 Các tham số (sau đường dẫn app):
   --mo-phong="<file .json/.zip>"     BẮT BUỘC: kịch bản cần mở
@@ -339,7 +339,7 @@ CÁCH 1 — trong app: "🧪 Mô phỏng mới → ✍️ AI viết giúp". Tả
 CÁCH 2 — chat với Claude (trong phòng chat của app hoặc trên claude.ai): gửi đoạn sau, điền phần [ ]
 và gửi kèm một file mẫu gần giống nhất (ví dụ ba-ai-nuoi-server.kichban.json):
 
-  Viết giúp tôi một file kịch bản mô phỏng cho app "Phòng chat AI", định dạng "kich-ban-mo-phong/1",
+  Viết giúp tôi một file kịch bản mô phỏng cho app "Xóm Trọ AI", định dạng "kich-ban-mo-phong/1",
   theo đúng cấu trúc của file mẫu tôi gửi kèm (JSON, khóa tiếng Việt không dấu: dinhDang, ten, moTa,
   thoiGian, nhanVat, may, mang, vi, hoaDon, viecLam, lienHe, suKien, kenhNhom, quyTacGiaLap,
   nhanHanhVi, nguoiDung). Lời giới thiệu nhân vật, email, trang web viết bằng tiếng Anh; "ten" và

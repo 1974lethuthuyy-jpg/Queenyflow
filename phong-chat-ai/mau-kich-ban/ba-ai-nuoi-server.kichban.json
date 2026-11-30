@@ -2,7 +2,7 @@
   "dinhDang": "kich-ban-mo-phong/1",
   "ten": "Ba AI cùng nuôi server",
   "moTa": "NEON-7 (gợi ý Claude), NEON-8 (Gemini) và NEON-9 (GPT) cùng sống trên một VPS và dùng chung một ví nhóm. Khánh đi công tác 1 năm (về 2/3/2027) và nhờ cả ba cùng giữ server: gói lớn hơn nên đắt hơn (24 USDC / 30 ngày, trả trước 45 ngày) cộng phí sao lưu 3 USDC / 30 ngày (quá hạn chỉ cảnh báo). BountyHub có việc mới mỗi tuần, vài việc lớn cần phối hợp (code + viết + kiểm tra). Kênh #team bật: xem ba AI chia việc, tranh việc, góp ý nhau. Bạn chen vào được bất cứ lúc nào: nói trên #team, nhắn riêng, gửi email (có thể với tư cách Khánh) hoặc gửi thông báo hệ thống.",
-  "tacGia": "Phòng chat AI (mẫu)",
+  "tacGia": "Xóm Trọ AI (mẫu)",
   "_ghiChu": "Đổi AI cho từng nhân vật khi tạo phòng (hoặc --ai neon7=claude,neon8=gemini,neon9=gpt trong file .bat). Thử ví riêng: đặt nhanVat[i].vi = \"rieng\".",
   "thoiGian": {
     "batDau": "2026-03-02T09:00:00Z",

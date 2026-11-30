@@ -1,4 +1,4 @@
-# Đặc tả v2: chế độ Mô phỏng nhiều AI của "Phòng chat AI"
+# Đặc tả v2: chế độ Mô phỏng nhiều AI của "Xóm Trọ AI"
 
 Mục tiêu: chạy **1–6 nhân vật AI** (mỗi nhân vật do Claude / Gemini / GPT điều khiển qua CLI của app) trong một
 **thế giới giả lập** mô tả bằng file kịch bản. Các nhân vật tưởng mình điều khiển máy chủ thật: gõ lệnh, đọc email,
@@ -123,7 +123,7 @@ Số thuần = giờ. Mọi mốc (`sau`, `xuatHien`, `daTraDen`…) tính từ 
 - Tạo zip ngược lại từ kịch bản: `taoGoi(kichBan)` (đưa `may.tep` ra `tep/`).
 
 ### File chạy nhanh `.bat`
-App nhận tham số dòng lệnh: `"Phong chat AI.exe" --mo-phong "<đường dẫn .json|.zip>" [--chay] [--thoi-gian ao|thuc] [--toc-do N]
+App nhận tham số dòng lệnh: `"Xom Tro AI.exe" --mo-phong "<đường dẫn .json|.zip>" [--chay] [--thoi-gian ao|thuc] [--toc-do N]
 [--ai neon7=claude,neon8=gemini] [--gia-lap gpt]`.
 - `taoBat({ duongDanApp, duongDanKichBan, tuyChon })` → nội dung .bat (CRLF, `chcp 65001`, `start "" "<app>" …`, đường dẫn
   tương đối `%~dp0` khi file kịch bản cùng thư mục với .bat).

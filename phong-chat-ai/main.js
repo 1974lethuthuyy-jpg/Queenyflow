@@ -2,6 +2,28 @@ const { app, BrowserWindow, ipcMain, shell, nativeTheme, dialog, Menu } = requir
 const { exec } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
+
+// App đổi tên "Phòng chat AI" → "Xóm Trọ AI": thư mục dữ liệu mặc định đi theo tên app (%APPDATA%\Xóm Trọ AI).
+// Máy đã dùng bản cũ thì dùng tiếp thư mục cũ để giữ phòng chat, cài đặt, mô phỏng. Phải chạy trước mọi
+// app.getPath("userData") và trước requestSingleInstanceLock (khóa một bản app nằm trong thư mục này).
+(() => {
+  try {
+    const moi = app.getPath("userData");
+    if (fs.existsSync(path.join(moi, "du-lieu.json"))) return;
+    for (const ten of ["Phòng chat AI", "Phong chat AI"]) {
+      const cu = path.join(app.getPath("appData"), ten);
+      if (path.resolve(cu) !== path.resolve(moi) && fs.existsSync(path.join(cu, "du-lieu.json"))) {
+        app.setPath("userData", cu);
+        return;
+      }
+    }
+    // Linux với bảng mã "C" bỏ mất tên có dấu → userData thành chính thư mục cấu hình gốc: dùng tên không dấu.
+    if (path.resolve(moi) === path.resolve(app.getPath("appData"))) app.setPath("userData", path.join(app.getPath("appData"), "Xom Tro AI"));
+  } catch {
+    // không đọc được đường dẫn: dùng thư mục mặc định
+  }
+})();
+
 const cli = require("./cli");
 const moPhong = require("./main-mo-phong");
 
@@ -121,7 +143,7 @@ function taoCuaSo() {
     height: 860,
     minWidth: 860,
     minHeight: 580,
-    title: "Phòng chat AI",
+    title: "Xóm Trọ AI",
     backgroundColor: toi ? "#0b0d14" : "#f6f7fb",
     titleBarStyle: "hidden",
     titleBarOverlay: { color: "#00000000", symbolColor: toi ? "#c9cede" : "#3a3f52", height: 40 },
@@ -359,7 +381,7 @@ ipcMain.handle("dich:huy", (_e, ma) => {
 // ---------------------------------------------------------------- mô phỏng
 moPhong.dangKy({ ipcMain, dialog, shell, app, cli, docDuLieu, thuMucApp, guiLen, layCuaSo: () => cuaSoChinh });
 
-// File .bat chạy nhanh: "Phong chat AI.exe" --mo-phong "<kịch bản>" [--chay] … — chỉ một bản app chạy.
+// File .bat chạy nhanh: "Xom Tro AI.exe" --mo-phong "<kịch bản>" [--chay] … — chỉ một bản app chạy.
 let thamSoCho = moPhong.thamSoKhoiDong(process.argv, process.cwd());
 let giaoDienSanSang = false;
 ipcMain.handle("khoi-dong:tham-so", () => {

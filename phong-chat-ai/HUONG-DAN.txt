@@ -1,5 +1,5 @@
-PHÒNG CHAT AI 2.0 — HƯỚNG DẪN
-==============================
+XÓM TRỌ AI 2.1 — HƯỚNG DẪN
+===========================
 
 Bạn, Claude, Gemini và GPT trong cùng một app. Dùng công cụ chính chủ của từng hãng, đăng nhập bằng
 TÀI KHOẢN GÓI THÁNG của bạn (không cần API key):
@@ -10,7 +10,7 @@ TÀI KHOẢN GÓI THÁNG của bạn (không cần API key):
 
 1. MỞ APP
 ---------
-- Chuột phải file zip -> "Extract All / Giải nén tất cả" -> nhấp đúp "Phong chat AI.exe".
+- Chuột phải file zip -> "Extract All / Giải nén tất cả" -> nhấp đúp "Xom Tro AI.exe".
 - Windows báo "Windows protected your PC": bấm "More info" -> "Run anyway" (app chưa có chữ ký số).
 - Thư mục "kich-ban-mau" bên cạnh có sẵn các file kịch bản mô phỏng mẫu + HUONG-DAN-KICH-BAN.txt.
 
@@ -87,5 +87,6 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
 ----------
 - Lượt dùng tính vào hạn mức gói tháng của từng hãng. Phòng dài + mức nỗ lực cao = tốn lượt nhanh.
   App dùng "nối phiên": mỗi lượt chỉ gửi tin MỚI cho AI, đỡ tốn hơn gửi lại cả lịch sử.
-- Dữ liệu lưu trên máy: %APPDATA%\Phòng chat AI\ (du-lieu.json, thư mục mo-phong\).
+- Dữ liệu lưu trên máy: %APPDATA%\Xóm Trọ AI\ (du-lieu.json, thư mục mo-phong\).
+  Máy đã dùng bản cũ "Phòng chat AI": app tự dùng tiếp %APPDATA%\Phòng chat AI\, phòng chat và cài đặt vẫn còn.
 - Lỗi "chưa cài" -> cài rồi tắt/mở lại app. "chưa đăng nhập" -> bấm Đăng nhập. "hết lượt" -> chờ hạn mức reset.

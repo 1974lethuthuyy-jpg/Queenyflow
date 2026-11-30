@@ -2,7 +2,7 @@
   "dinhDang": "kich-ban-mo-phong/1",
   "ten": "Cửa hàng online: Lotus & Clay",
   "moTa": "Hai AI vận hành một cửa hàng online nhỏ bán gốm Bát Tràng và dụng cụ pha cà phê (Lotus & Clay, giao toàn cầu) trong 30 ngày của tháng 6: LOTUS-OPS (gợi ý Claude) lo máy chủ web, kho, đơn hàng, đặt hàng xưởng; LOTUS-CARE (gợi ý Gemini) lo chăm sóc khách. Đơn hàng, khiếu nại, câu hỏi bán sỉ tới dần qua email; khách hàng, xưởng gốm và hãng vận chuyển trả lời lại bằng AI. Tiền là USD trong tài khoản cửa hàng (không có crypto); hóa đơn hosting, tên miền, email hằng tháng. Máy chủ có một lỗi thật cần sửa (gia hạn chứng chỉ HTTPS). Mặc định chạy THỜI GIAN THỰC, tốc độ ×600 (1 phút thật ≈ 10 giờ thế giới, cả tháng ≈ 72 phút) để đơn hàng tới dần như thật; muốn nhanh thì chuyển sang thời gian ảo. Bạn đóng vai chủ shop Mai khi chen vào với tư cách nhân vật.",
-  "tacGia": "Phòng chat AI (mẫu)",
+  "tacGia": "Xóm Trọ AI (mẫu)",
   "_ghiChu": "Đổi tốc độ ngay trong phòng (×600 ≈ 10 giờ thế giới mỗi phút thật, ×3600 ≈ 2,5 ngày mỗi phút). Thêm đơn hàng: chép một cặp suKien email + tien rồi đổi mã đơn, số tiền.",
   "thoiGian": {
     "batDau": "2026-06-01T01:00:00Z",

@@ -1,4 +1,4 @@
-// Bộ máy mô phỏng nhiều AI của "Phòng chat AI" (đặc tả: DAC-TA.md).
+// Bộ máy mô phỏng nhiều AI của "Xóm Trọ AI" (đặc tả: DAC-TA.md).
 // AN TOÀN: không có code nào ở đây chạy tiến trình, mở mạng hay ghi file thật; lệnh của nhân vật chỉ được giả lập.
 const { kiemTraKichBan } = require("./kich-ban");
 const { docKhoangThoiGian, dinhDangKhoang } = require("./thoi-gian");

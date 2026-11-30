@@ -1,7 +1,7 @@
 {
   "name": "phong-chat-ai",
-  "productName": "Phòng chat AI",
-  "version": "2.0.0",
+  "productName": "Xóm Trọ AI",
+  "version": "2.1.0",
   "description": "Phòng chat chung giữa bạn, Claude, Gemini và GPT — dùng tài khoản gói tháng qua công cụ chính chủ, không cần API key.",
   "main": "main.js",
   "private": true,
@@ -17,9 +17,9 @@
     "electron-builder": "26.18.0"
   },
   "build": {
-    "appId": "vn.queenyflow.phongchatai",
-    "productName": "Phong chat AI",
-    "executableName": "Phong chat AI",
+    "appId": "vn.queenyflow.xomtroai",
+    "productName": "Xom Tro AI",
+    "executableName": "Xom Tro AI",
     "directories": {
       "output": "dist"
     },

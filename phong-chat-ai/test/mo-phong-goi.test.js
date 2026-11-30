@@ -237,7 +237,7 @@ test("taoBat: CRLF, chcp 65001, start \"\" \"<app>\", %~dp0 khi kịch bản cù
     'start "" "C:\\Program Files\\Phong chat AI\\Phong chat AI.exe" --mo-phong="%~dp0Ba AI 100%%.kichban.json" --chay --thoi-gian=thuc --toc-do=600 --ai=neon7=claude,neon8=gemini --gia-lap=gpt',
   );
   const khongDau = taoBat({ duongDanKichBan: "Đà Nẵng.kichban.json", ten: "Công ty nhỏ ở Đà Nẵng" }).split("\r\n");
-  assert.ok(khongDau.some((d) => d === 'rem Chay nhanh mo phong "Cong ty nho o Da Nang" trong Phong chat AI.'), khongDau[2]);
+  assert.ok(khongDau.some((d) => d === 'rem Chay nhanh mo phong "Cong ty nho o Da Nang" trong Xom Tro AI.'), khongDau[2]);
   const coDau = khongDau.filter((d) => [...d].some((c) => c.charCodeAt(0) > 126));
   assert.deepEqual(coDau.map((d) => d.slice(0, 5)), ["start"], "chỉ dòng start được có chữ không phải ASCII (đường dẫn)");
   const xa = taoBat({ duongDanApp: "C:\\app.exe", duongDanKichBan: "E:\\khac\\a.kichban.zip", thuMucBat: "D:\\bat" });
@@ -249,7 +249,7 @@ test("taoBat: CRLF, chcp 65001, start \"\" \"<app>\", %~dp0 khi kịch bản cù
 
 test("taoBat: không có đường dẫn app → khối tự tìm app; tùy chọn/đường dẫn sai → throw", () => {
   const bat = taoBat({ duongDanKichBan: "ba-ai.kichban.json", tuyChon: { chay: true } });
-  assert.match(bat, /for %%A in \("%~dp0Phong chat AI\.exe" "%~dp0\.\.\\Phong chat AI\.exe"/);
+  assert.match(bat, /for %%A in \("%~dp0Xom Tro AI\.exe" "%~dp0\.\.\\Xom Tro AI\.exe" "%LOCALAPPDATA%\\Programs\\Xom Tro AI\\Xom Tro AI\.exe"\)/);
   assert.match(bat, /start "" "%APP%" --mo-phong="%~dp0ba-ai\.kichban\.json" --chay\r\n$/);
   assert.throws(() => taoBat({ duongDanKichBan: 'a"b.json' }), /không hợp lệ/);
   assert.throws(() => taoBat({ duongDanKichBan: "a.json", duongDanApp: "C:\\a\nb.exe" }), /không hợp lệ/);

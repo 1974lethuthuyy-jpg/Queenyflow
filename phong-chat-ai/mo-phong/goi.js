@@ -990,13 +990,13 @@ function coTuTuyChon(tc) {
   return co;
 }
 
-// Khi không biết app ở đâu: tìm "Phong chat AI.exe" cạnh .bat, ở thư mục cha, rồi ở nơi cài mặc định.
+// Khi không biết app ở đâu: tìm "Xom Tro AI.exe" cạnh .bat, ở thư mục cha, rồi ở nơi cài mặc định.
 // Chữ trong .bat (rem, echo) cố ý không dấu: cmd cũ đọc lệch dòng sau những dòng UTF-8 nhiều byte.
 const KHOI_TIM_APP = [
   'set "APP="',
-  'for %%A in ("%~dp0Phong chat AI.exe" "%~dp0..\\Phong chat AI.exe" "%LOCALAPPDATA%\\Programs\\Phong chat AI\\Phong chat AI.exe") do if not defined APP if exist "%%~A" set "APP=%%~A"',
+  'for %%A in ("%~dp0Xom Tro AI.exe" "%~dp0..\\Xom Tro AI.exe" "%LOCALAPPDATA%\\Programs\\Xom Tro AI\\Xom Tro AI.exe") do if not defined APP if exist "%%~A" set "APP=%%~A"',
   "if not defined APP (",
-  '  echo Khong tim thay "Phong chat AI.exe" canh file nay hoac o thu muc cha.',
+  '  echo Khong tim thay "Xom Tro AI.exe" canh file nay hoac o thu muc cha.',
   "  echo Hay chep file .bat vao thu muc co app, hoac mo no bang Notepad va sua dong start cho dung duong dan app.",
   "  pause",
   "  exit /b 1",
@@ -1009,7 +1009,7 @@ const KHOI_TIM_APP = [
  * Giá trị cờ ghi dạng `--co=giá-trị` để Chromium không tách rời khi app đang mở sẵn. Tắt delayed expansion để dấu !
  * trong đường dẫn không bị nuốt. Lưu file dạng UTF-8 không BOM.
  * @param {object} p
- * @param {string} [p.duongDanApp] "…\Phong chat AI.exe"; bỏ trống → .bat tự tìm app cạnh nó / thư mục cha / nơi cài mặc định
+ * @param {string} [p.duongDanApp] "…\Xom Tro AI.exe"; bỏ trống → .bat tự tìm app cạnh nó / thư mục cha / nơi cài mặc định
  * @param {string[]} [p.thamSoApp] tham số đặt ngay sau exe (vd. thư mục mã nguồn khi chạy bằng electron.exe)
  * @param {string} p.duongDanKichBan file .json/.zip kịch bản (tuyệt đối, hoặc tương đối so với .bat)
  * @param {string} [p.thuMucBat] thư mục sẽ lưu .bat (hoặc truyền `duongDanBat`)
@@ -1037,7 +1037,7 @@ function taoBat({ duongDanApp, thamSoApp = [], duongDanKichBan, thuMucBat, duong
   const dong = [
     "@echo off",
     "chcp 65001 >nul",
-    tenSach ? `rem Chay nhanh mo phong "${tenSach}" trong Phong chat AI.` : "rem Chay nhanh mot mo phong trong Phong chat AI.",
+    tenSach ? `rem Chay nhanh mo phong "${tenSach}" trong Xom Tro AI.` : "rem Chay nhanh mot mo phong trong Xom Tro AI.",
     "rem File nay chi MO APP kem tham so; moi lenh trong mo phong deu la gia lap. Sua duoc bang Notepad.",
     "setlocal DisableDelayedExpansion",
     ...(coGiaTri(duongDanApp) ? [] : KHOI_TIM_APP),

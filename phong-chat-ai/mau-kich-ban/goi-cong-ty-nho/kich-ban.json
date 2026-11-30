@@ -2,7 +2,7 @@
   "dinhDang": "kich-ban-mo-phong/1",
   "ten": "Công ty nhỏ: Sao Mai Software giao QuanLyKho 1.1",
   "moTa": "Gói mẫu dạng thư mục/zip. Ba AI là nhân viên của Sao Mai Software (Đà Nẵng): SAO-DEV (gợi ý Claude) sửa code Python trên máy build Linux, SAO-QA (gợi ý GPT) kiểm thử trên máy văn phòng Windows 11 (chạy được file .bat giả lập), SAO-PM (gợi ý Gemini) lo khách hàng, kế hoạch và ghi chú phát hành. Khách Minh Phát đặt bản QuanLyKho 1.1 gồm 3 lỗi/tính năng + ghi chú phát hành, trả 600 USD theo từng mục khi nghiệm thu trên cổng nhà cung cấp; hạn 25/9. Tiền thuê văn phòng 350 USD đến hạn đúng ngày 25 và tài khoản công ty không đủ nếu chưa có tiền của khách. Hai máy không chép file qua lại được: phải gửi nội dung qua kênh #saomai hoặc email. Bạn đóng vai giám đốc Tuấn khi chen vào với tư cách nhân vật.",
-  "tacGia": "Phòng chat AI (mẫu)",
+  "tacGia": "Xóm Trọ AI (mẫu)",
   "_ghiChu": "Gói mẫu: tep/ = file của máy đầu tiên (build-01), may-van-phong/ = file của máy Windows (C/... thành C:\\...), nhan-vat/<id>.md = lời giới thiệu đầy đủ của từng nhân vật (ghi đè gioiThieu ngắn bên dưới). Nén cả thư mục thành .zip rồi mở bằng app, hoặc dùng cong-ty-nho.kichban.zip có sẵn.",
   "thoiGian": {
     "batDau": "2026-09-07T01:30:00Z",

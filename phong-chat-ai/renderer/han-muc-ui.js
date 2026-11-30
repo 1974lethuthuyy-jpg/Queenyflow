@@ -120,7 +120,7 @@
       PCA.bao(text, nguong >= 95 ? "loi" : "");
       if (document.hidden && "Notification" in window) {
         try {
-          new Notification("Phòng chat AI — hạn mức", { body: text, silent: false });
+          new Notification("Xóm Trọ AI — hạn mức", { body: text, silent: false });
         } catch {
           // không có quyền thông báo
         }

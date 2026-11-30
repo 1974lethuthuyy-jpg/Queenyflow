@@ -68,7 +68,7 @@
     const tenNguoi = cd.tenNguoiDung || "User";
     const quyen = p.quyen || "chat";
     const ais = PCA.aiTrongPhong(p).map((x) => AI[x].ten);
-    const dong = [`You are ${AI[id].ten}, an AI assistant inside the desktop app "Phong chat AI" running on the user's computer (${window.api.nenTang === "win32" ? "Windows" : window.api.nenTang}).`];
+    const dong = [`You are ${AI[id].ten}, an AI assistant inside the desktop app "Xóm Trọ AI" running on the user's computer (${window.api.nenTang === "win32" ? "Windows" : window.api.nenTang}).`];
     if (p.rieng) dong.push(`This is a private one-on-one chat between you and the user (${tenNguoi}).`);
     else dong.push(`This is a group chat. Participants: the human user (${tenNguoi}) and these AIs: ${ais.join(", ")}.`);
     dong.push(`What you may do in this room: ${MO_TA_QUYEN[quyen]}`);
