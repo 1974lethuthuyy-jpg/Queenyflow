@@ -2983,9 +2983,31 @@ label.hang-bat {
   color: var(--chu-phu);
 }
 
-.ntv-dong-hang input {
-  width: 56px;
+.ntv-cai-dat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.ntv-dong-hang .ntv-so {
+  width: 9ch;
+  min-width: 56px;
   padding: 2px 6px;
+}
+
+.ntv-dong-hang .ntv-so:disabled {
+  opacity: 0.5;
+}
+
+.ntv-dong-hang input[type="checkbox"] {
+  margin: 0;
+}
+
+.ntv-ds {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .ntv-nhom {

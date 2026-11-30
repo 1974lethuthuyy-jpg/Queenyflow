@@ -262,7 +262,8 @@ ipcMain.handle("han-muc:lam-moi", (_e, id) => (id ? lamMoiHanMuc(id) : lamMoiTat
 let henCodex = null;
 
 // ---------------------------------------------------------------- AI
-// phong: { id, thuMuc, thuMucThem, quyen, mayTinh, chiaAgent, phien } do giao diện gửi lên.
+// phong: { id, thuMuc, thuMucThem, quyen, mayTinh, chiaAgent, soAgentToiDa, agentKhongGioiHan, agentDaDat, dungKetNoi, phien }
+// do giao diện gửi lên.
 ipcMain.handle("ai:hoi", async (_e, { id, maYeuCau, phong, promptDayDu, promptTiep }) => {
   const cauHinh = docDuLieu().caiDat.ai[id];
   if (!cauHinh) return { ok: false, text: `Không biết AI "${id}".` };

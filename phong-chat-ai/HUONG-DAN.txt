@@ -10,7 +10,7 @@ TÀI KHOẢN GÓI THÁNG của bạn (không cần API key):
 
 1. CÀI ĐẶT & MỞ APP
 -------------------
-- Nhấp đúp "Xom-Tro-AI-Setup-2.2.0.exe": app tự cài (không cần quyền quản trị), tạo biểu tượng "Xóm Trọ AI"
+- Nhấp đúp "Xom-Tro-AI-Setup-2.2.1.exe": app tự cài (không cần quyền quản trị), tạo biểu tượng "Xóm Trọ AI"
   ngoài Desktop và trong menu Start, cài xong tự mở. Lần sau mở bằng biểu tượng đó.
 - Windows báo "Windows protected your PC": bấm "More info" -> "Run anyway" (app chưa có chữ ký số).
 - App cài vào %LOCALAPPDATA%\Programs\xom-tro-ai\. Thư mục "kich-ban-mau" trong đó có sẵn các file kịch bản
@@ -41,7 +41,8 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
   Chỉ chạy trong phòng có mức quyền từ 👁 Chỉ đọc trở lên (ở 💬 Chỉ trò chuyện, Claude không có công cụ nào nên
   chạy ở mức Tối đa thường). Chọn Ultracode trong Kết nối AI, app sẽ hỏi Claude Code xem tài khoản/model của bạn
   có dùng được không; nếu gói/tổ chức tắt dynamic workflows hoặc model không hỗ trợ, app báo một lần trong phòng và
-  Claude vẫn trả lời bình thường. Agent của workflow hiện trong "⚙ Tác vụ nền".
+  Claude vẫn trả lời bình thường. Agent của workflow hiện trong "⚙ Tác vụ nền" (số agent chạy cùng lúc đặt ở đó,
+  xem mục 4).
   Ở các phòng đó Claude luôn được chia agent kể cả khi ô "🧩 Chia agent" tắt (ô hiện gạch ngang = bật một phần, chỉ
   cho Claude). Workflow bị ngắt giữa chừng (Claude Code thoát, quá giờ) thì tin trả lời ghi rõ là "chưa xong".
 
@@ -58,6 +59,19 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
 - 🖥 Màn hình: AI điều khiển chuột, bàn phím, chụp màn hình, mở app (cần "uv" — app có nút Cài uv).
   Dưới mức Toàn quyền, công cụ màn hình bị khóa PowerShell/Registry/FileSystem.
   (Antigravity/Gemini chưa nhận công cụ điều khiển máy tính qua app.)
+- 🧩 Chia agent (từ 👁 Chỉ đọc trở lên): cho AI chia việc ra nhiều agent con chạy song song. Tắt thì AI vẫn làm như
+  thường lệ. Ở 💬 Chỉ trò chuyện app tắt hẳn agent con (Claude, Gemini CLI, Codex 0.145 trở lên; Antigravity chưa
+  có công tắc này).
+- ⚙ Tác vụ nền: xem agent con đang chạy / đã chạy, và đặt "Tối đa N agent chạy song song" — gõ số nguyên dương
+  bất kỳ (8, 32, 1.000…; không có trần; gõ sai thì ô tự trả lại số cũ) hoặc tick "Không giới hạn".
+  Chưa tự đặt thì công cụ giữ giới hạn sẵn có của nó (Claude Code tự chia theo máy, Codex 6), AI chỉ được nhắc
+  tối đa 4. Đã đặt số (hoặc Không giới hạn) và phòng bật Chia agent (hoặc Claude ở mức Ultracode) thì app đưa
+  thẳng vào công cụ:
+    Claude Code — trần agent con chạy cùng lúc + số agent chạy cùng lúc trong một workflow;
+    Codex       — agents.max_threads (cần Codex 0.145 trở lên; bản cũ hơn app báo một lần trong phòng);
+    Gemini      — không có nút giới hạn, con số chỉ nằm trong lời nhắn cho AI.
+  Giới hạn cứng không đổi được: workflow của Claude tối đa 256 agent cùng lúc và 1000 agent mỗi lần chạy.
+  Tài khoản tổ chức có thể bị chính sách công ty đặt trần riêng. Nhiều agent = tốn hạn mức gói tháng rất nhanh.
 - Khi AI làm việc, bong bóng "đang làm…" hiện TRỰC TIẾP từng bước (đọc file nào, chạy lệnh gì) + chữ đang viết.
   Xong thì bấm "⚙️ N bước đã làm" để xem lại. Nút "Dừng" cắt ngang bất cứ lúc nào.
 - Kéo file từ máy vào khung chat để chèn đường dẫn cho AI đọc.

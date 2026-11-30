@@ -3,6 +3,7 @@
 (function () {
   const PCA = window.PCA;
   const { AI, el, maHoa, maMoi, gio, $ } = PCA;
+  const gioiHanAgent = window.gioiHanAgent; // gioi-han-agent.js: số agent con chạy song song của phòng
 
   const MO_TA_QUYEN = {
     chat: "chat only — tools are disabled in this room; just reply with text.",
@@ -46,7 +47,12 @@
     p.mayTinh ??= { trinhDuyet: false, manHinh: false };
     p.phien ??= {};
     p.chiaAgent ??= false;
-    p.soAgentToiDa ??= 4;
+    // Số agent con chạy song song: số nguyên dương bất kỳ (không có trần; thiếu hoặc hỏng → 4) hoặc "Không giới hạn".
+    p.soAgentToiDa = gioiHanAgent.docSoAgent(p.soAgentToiDa) ?? gioiHanAgent.MAC_DINH;
+    p.agentKhongGioiHan = p.agentKhongGioiHan === true;
+    // Người dùng đã tự đặt (số hoặc Không giới hạn) chưa — chưa thì app chỉ nhắc AI, không ép xuống công cụ. Phòng cũ
+    // đã đổi số khác mặc định ở bản trước coi như đã tự đặt.
+    p.agentDaDat = p.agentDaDat === true || p.agentKhongGioiHan || p.soAgentToiDa !== gioiHanAgent.MAC_DINH;
     return p;
   }
   PCA.chuanHoaPhong = chuanHoaPhong;
@@ -97,7 +103,7 @@
         );
       if (p.chiaAgent)
         dong.push(
-          `The user has explicitly opted in to multi-agent work in this room: when a task has independent parts, split them across parallel sub-agents (Claude: the Agent tool, or the Workflow tool for larger orchestrations; Codex: spawn_agent; Antigravity: subagents), give each a clear self-contained brief, then merge and double-check their results before answering. Run at most ${p.soAgentToiDa || 4} sub-agents at once and don't start swarm modes. Small or sequential tasks: just do them yourself.`,
+          `The user has explicitly opted in to multi-agent work in this room: when a task has independent parts, split them across parallel sub-agents (Claude: the Agent tool, or the Workflow tool for larger orchestrations; Codex: spawn_agent; Antigravity: subagents), give each a clear self-contained brief, then merge and double-check their results before answering. ${gioiHanAgent.cauNhacAgent(gioiHanAgent.gioiHanPhong(p))} Small or sequential tasks: just do them yourself.`,
         );
     }
     dong.push("Rules:");
@@ -131,11 +137,13 @@
         const cuoi = p.tinNhan.filter((t) => !t.loi).slice(-3);
         ds.push(...cuoi.map((t) => dongLichSu(t, tenNguoi)));
       }
+      // Phiên nối tiếp vẫn nhớ số agent lúc mở phiên: nhắc lại con số hiện tại (có thể vừa đổi trong ⚙ Tác vụ nền).
+      const chia = p.chiaAgent && (p.quyen || "chat") !== "chat" ? ` Multi-agent work stays allowed: ${gioiHanAgent.cauNhacAgent(gioiHanAgent.gioiHanPhong(p))}` : "";
       return [
         "New messages in this chat since your last reply (oldest first):",
         ds.join("\n\n"),
         "",
-        `(Room settings now — ${dong.slice(2, 4).join(" ")})`,
+        `(Room settings now — ${dong.slice(2, 4).join(" ")}${chia})`,
         `Now write ${AI[id].ten}'s next message.`,
       ].join("\n");
     }
@@ -203,7 +211,20 @@
       return await window.api.hoi({
         id,
         maYeuCau: run.ma,
-        phong: { id: p.id, thuMuc: p.thuMuc, thuMucThem: p.thuMucThem || [], quyen: p.quyen || "chat", mayTinh: p.mayTinh || {}, chiaAgent: !!p.chiaAgent, dungKetNoi: !!p.dungKetNoi, phien: coPhien ? phien.id : null },
+        phong: {
+          id: p.id,
+          thuMuc: p.thuMuc,
+          thuMucThem: p.thuMucThem || [],
+          quyen: p.quyen || "chat",
+          mayTinh: p.mayTinh || {},
+          chiaAgent: !!p.chiaAgent,
+          // Số agent con chạy song song (app truyền xuống công cụ khi phòng cho chạy agent con, không bao giờ ở Chỉ trò chuyện).
+          soAgentToiDa: p.soAgentToiDa,
+          agentKhongGioiHan: !!p.agentKhongGioiHan,
+          agentDaDat: !!p.agentDaDat,
+          dungKetNoi: !!p.dungKetNoi,
+          phien: coPhien ? phien.id : null,
+        },
         promptDayDu: taoPrompt(p, id, "day-du"),
         promptTiep: coPhien ? taoPrompt(p, id, "tiep", phien.den) : null,
       });
@@ -517,8 +538,8 @@
       ca.closest("label").title = chat
         ? "Chọn mức quyền cao hơn 'Chỉ trò chuyện' để AI chia việc cho agent con"
         : ca.indeterminate
-          ? "Claude đang ở mức Ultracode nên trong phòng này Claude LUÔN được chia việc cho nhiều agent (Workflow), kể cả khi ô này tắt.\nĐổi nỗ lực của Claude khỏi Ultracode nếu không muốn. Bật ô này để GPT / Gemini cũng được chia agent."
-          : `Cho phép AI chia việc ra nhiều agent con chạy song song (Claude Agent/Workflow, Codex spawn_agent, Antigravity subagent)${ucClaude ? "\nClaude đang ở mức Ultracode: luôn được chia agent." : ""}`;
+          ? "Claude đang ở mức Ultracode nên trong phòng này Claude LUÔN được chia việc cho nhiều agent (Workflow), kể cả khi ô này tắt.\nĐổi nỗ lực của Claude khỏi Ultracode nếu không muốn. Bật ô này để GPT / Gemini cũng được chia agent.\nSố agent chạy cùng lúc: đặt trong ⚙ Tác vụ nền."
+          : `Cho phép AI chia việc ra nhiều agent con chạy song song (Claude Agent/Workflow, Codex spawn_agent, Antigravity subagent)\nSố agent chạy cùng lúc: đặt trong ⚙ Tác vụ nền.${ucClaude ? "\nClaude đang ở mức Ultracode: luôn được chia agent." : ""}`;
       const kn = this.e["bat-ket-noi"];
       const toan = p.quyen === "toan";
       kn.checked = toan || !!p.dungKetNoi;
@@ -539,6 +560,7 @@
       if ((p.mayTinh?.trinhDuyet || p.mayTinh?.manHinh) && !chat && khongHoTro.length) ds.push(`${khongHoTro.map((x) => AI[x].ten).join(", ")} chưa hỗ trợ điều khiển máy tính.`);
       canhBao.textContent = ds.join(" ");
       canhBao.hidden = !ds.length;
+      this.veCaiDatAgent(); // ghi chú trong ngăn Tác vụ nền phụ thuộc mức quyền, Chia agent, Ultracode
     }
 
     async moChonThuMuc(neo) {
@@ -790,6 +812,77 @@
       this.veTacVu();
     }
 
+    // Khung cố định của ngăn (dựng một lần): đầu, cài đặt số agent, ghi chú, danh sách. Cập nhật trực tiếp chỉ vẽ lại
+    // danh sách, nên ô số không bị dựng lại giữa lúc người dùng đang gõ.
+    dungNganTacVu() {
+      const ngan = this.e["ngan-tac-vu"];
+      ngan.innerHTML = `<div class="ntv-dau"><b>Tác vụ nền</b><span class="chu-mo ntv-dem"></span><button type="button" class="nut-nho ntv-dong" title="Đóng">✕</button></div>
+        <div class="ntv-cai-dat">
+          <label class="ntv-dong-hang">Tối đa <input type="text" inputmode="numeric" autocomplete="off" spellcheck="false" class="ntv-so" title="Số nguyên dương bất kỳ, ví dụ 8, 32 hoặc 1.000"> agent chạy song song</label>
+          <label class="ntv-dong-hang"><input type="checkbox" class="ntv-vo-han"> Không giới hạn</label>
+        </div>
+        <p class="pm-ghi ntv-ghi-agent" hidden></p>
+        <p class="pm-ghi ntv-tran" hidden></p>
+        <div class="ntv-ds"></div>`;
+      this.htmlTacVu = null;
+      ngan.querySelector(".ntv-dong").addEventListener("click", () => this.moTacVu(false));
+      const o = ngan.querySelector(".ntv-so");
+      // Số nguyên dương bất kỳ; gõ sai (trống, 0, âm, chữ…) thì trả lại số đang dùng.
+      const luuSo = () => {
+        const p = this.phong;
+        if (!p) return;
+        const so = gioiHanAgent.docSoAgent(o.value);
+        if (so !== null && (so !== p.soAgentToiDa || !p.agentDaDat)) {
+          p.soAgentToiDa = so;
+          p.agentDaDat = true;
+          PCA.luu();
+          this.veCaiDatAgent();
+        }
+        o.value = String(p.soAgentToiDa);
+      };
+      o.addEventListener("change", luuSo);
+      o.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          luuSo();
+        }
+      });
+      ngan.querySelector(".ntv-vo-han").addEventListener("change", (ev) => {
+        const p = this.phong;
+        if (!p) return;
+        p.agentKhongGioiHan = ev.target.checked;
+        p.agentDaDat = true;
+        PCA.luu();
+        this.veCaiDatAgent();
+      });
+    }
+
+    // Ô số, "Không giới hạn" và các ghi chú theo cài đặt hiện tại của phòng (không đụng ô số khi đang gõ).
+    veCaiDatAgent() {
+      const p = this.phong;
+      const ngan = this.e["ngan-tac-vu"];
+      const o = ngan.querySelector(".ntv-so");
+      if (!p || !o) return;
+      const voHan = !!p.agentKhongGioiHan;
+      if (document.activeElement !== o) o.value = String(p.soAgentToiDa);
+      o.disabled = voHan;
+      ngan.querySelector(".ntv-vo-han").checked = voHan;
+      const chat = (p.quyen || "chat") === "chat";
+      const ucClaude = PCA.claudeUltracode() && PCA.aiTrongPhong(p).includes("claude");
+      const ghi = ngan.querySelector(".ntv-ghi-agent");
+      ghi.textContent = chat
+        ? "💬 Chỉ trò chuyện: AI không được chạy agent con. Chọn mức quyền cao hơn rồi bật 🧩 Chia agent."
+        : !p.chiaAgent && !ucClaude
+          ? 'Bật "🧩 Chia agent" trên thanh công cụ để cho phép AI chia việc ra agent con.'
+          : !p.agentDaDat
+            ? "Chưa đặt số: công cụ giữ giới hạn sẵn có (Claude Code tự chia theo máy, Codex 6), AI chỉ được nhắc tối đa 4. Gõ số hoặc tick Không giới hạn để app đặt thẳng vào công cụ."
+            : "";
+      ghi.hidden = !ghi.textContent;
+      const tran = ngan.querySelector(".ntv-tran");
+      tran.textContent = gioiHanAgent.ghiChuGioiHanCung(PCA.aiTrongPhong(p).map((id) => PCA.duLieu.caiDat.ai[id]?.engine));
+      tran.hidden = !tran.textContent;
+    }
+
     veTacVu() {
       const p = this.phong;
       if (!p) return;
@@ -800,6 +893,9 @@
       this.e["nut-tac-vu"].classList.toggle("co-dang", soDang > 0);
       const ngan = this.e["ngan-tac-vu"];
       if (ngan.hidden) return;
+      if (!ngan.querySelector(".ntv-ds")) this.dungNganTacVu();
+      ngan.querySelector(".ntv-dem").textContent = soDang ? `${soDang} đang chạy` : "không có agent đang chạy";
+      this.veCaiDatAgent();
       const ganDay = p.tinNhan
         .filter((t) => t.agent?.length)
         .slice(-12)
@@ -813,14 +909,11 @@
         ]
           .filter(Boolean)
           .join(" · ")}</div>${x.tomTat ? `<div class="ag-tt">${maHoa(x.tomTat)}</div>` : ""}</div></div>`;
-      ngan.innerHTML = `<div class="ntv-dau"><b>Tác vụ nền</b><span class="chu-mo">${soDang ? `${soDang} đang chạy` : "không có agent đang chạy"}</span><button type="button" class="nut-nho ntv-dong" title="Đóng">✕</button></div>
-        <label class="ntv-dong-hang">Tối đa <input type="number" min="1" max="16" class="ntv-so" value="${p.soAgentToiDa || 4}"> agent chạy song song</label>
-        ${!p.chiaAgent && !(PCA.claudeUltracode() && (p.quyen || "chat") !== "chat") ? '<p class="pm-ghi">Bật "🧩 Chia agent" trên thanh công cụ để cho phép AI chia việc ra agent con.</p>' : ""}
-        ${
-          dangChay.length
-            ? `<div class="ntv-nhom"><div class="ntv-tieu-de">${PCA.avatar(run.live.id, "nho")} ${AI[run.live.id].ten} · lượt hiện tại</div>${dangChay.map((x) => dongAg(x, true)).join("")}</div>`
-            : ""
-        }
+      const html = `${
+        dangChay.length
+          ? `<div class="ntv-nhom"><div class="ntv-tieu-de">${PCA.avatar(run.live.id, "nho")} ${AI[run.live.id].ten} · lượt hiện tại</div>${dangChay.map((x) => dongAg(x, true)).join("")}</div>`
+          : ""
+      }
         ${ganDay
           .map(
             (t) =>
@@ -828,11 +921,11 @@
           )
           .join("")}
         ${!dangChay.length && !ganDay.length ? '<p class="chu-mo">Chưa có agent con nào trong phòng này.</p>' : ""}`;
-      ngan.querySelector(".ntv-dong").addEventListener("click", () => this.moTacVu(false));
-      ngan.querySelector(".ntv-so").addEventListener("change", (ev) => {
-        p.soAgentToiDa = Math.max(1, Math.min(16, Number(ev.target.value) || 4));
-        PCA.luu();
-      });
+      // Chỉ vẽ lại khi nội dung đổi (chữ AI đang viết cũng gọi tới đây): mục đang mở không bị gập lại vô cớ.
+      if (html !== this.htmlTacVu) {
+        ngan.querySelector(".ntv-ds").innerHTML = html;
+        this.htmlTacVu = html;
+      }
     }
 
     cuonXuong() {

@@ -6,6 +6,8 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+// Đọc/chuẩn hóa số agent con của phòng — dùng chung với giao diện.
+const gioiHanAgent = require("./renderer/gioi-han-agent");
 
 const LA_WINDOWS = process.platform === "win32";
 
@@ -771,6 +773,124 @@ function ketQuaUltracode(r, dsModel, modelChon, taiKhoan) {
   return { hoTro: false, lyDo, model, text: `${chu[0].toUpperCase()}${chu.slice(1)}.` };
 }
 
+// ---------------------------------------------------------------- số agent con chạy song song
+// Phòng đặt "Tối đa N agent chạy song song" (số nguyên dương bất kỳ) hoặc "Không giới hạn" trong "⚙ Tác vụ nền".
+// App chỉ truyền xuống công cụ khi phòng thật sự cho chạy agent con (bật 🧩 Chia agent, hoặc Claude ở mức Ultracode),
+// KHÔNG BAO GIỜ ở Chỉ trò chuyện; phòng chưa đặt gì thì giữ mặc định của công cụ.
+//  - Claude Code: khối env của file --settings (lớp cờ: thắng env trong ~/.claude/settings.json; chính sách của tổ chức
+//    vẫn thắng tất cả). CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS = trần của công cụ Agent (chỉ nhận dãy chữ số ≥ 1, không có
+//    mức tối đa; Ultracode bỏ qua trần này). CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS = agent() chạy cùng lúc trong MỘT
+//    workflow (chỉ nhận 1..256 — lớn hơn là bị BỎ QUA và quay về mặc định theo số CPU, nên app kẹp ở 256).
+//    workflowSizeGuideline chỉ là lời khuyên cỡ workflow và CHỈ nhận 4 giá trị: sai một giá trị là Claude Code lặng lẽ
+//    bỏ CẢ file --settings (mất luôn Ultracode và env).
+//  - Codex CLI ≥ 0.145: -c agents.max_threads=N (bộ agent V1) và
+//    -c features.multi_agent_v2.max_concurrent_threads_per_session=N+1 (bộ V2 mà GPT-6.x tự chọn, tính cả agent gốc).
+//    Codex không có giá trị "vô hạn": dùng 1000.
+//  - Gemini CLI / Antigravity: không có nút giới hạn — con số chỉ nằm trong lời nhắn.
+const CLAUDE_AGENT_VO_HAN = "1000000";
+const CODEX_AGENT_VO_HAN = 1000;
+// Codex 0.145 mới có agents.enabled và mới áp agents.max_threads cho cả bộ V2. Bản ≤ 0.144 coi khóa lạ trong [agents]
+// là tên một "vai" agent → lỗi cấu hình, codex thoát trước khi chạy lượt nào: với bản cũ hoặc chưa rõ bản, không truyền.
+const CODEX_BAN_AGENT = [0, 145, 0];
+
+function envGioiHanClaude(gh) {
+  const tran = gioiHanAgent.CLAUDE_WORKFLOW_TOI_DA;
+  return gh.khongGioiHan
+    ? { CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: CLAUDE_AGENT_VO_HAN, CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS: String(tran) }
+    : { CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: String(gh.so), CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS: String(Math.min(gh.so, tran)) };
+}
+
+// Cỡ workflow Claude nên nhắm tới ("small" < 5, "medium" < 10, "large" < 50 agent mỗi workflow, "unrestricted" = không
+// khuyên gì): chỉ NÂNG lên cho khớp số người dùng cho phép, không bao giờ hạ. null = để mặc định của Claude Code.
+function coWorkflowClaude(gh) {
+  if (gh.khongGioiHan || gh.so >= 50) return "unrestricted";
+  if (gh.so >= 10) return "large";
+  if (gh.so >= 5) return "medium";
+  return null;
+}
+
+function thamSoGioiHanCodex(gh) {
+  const so = gh.khongGioiHan ? CODEX_AGENT_VO_HAN : gh.so;
+  return ["-c", `agents.max_threads=${so}`, "-c", `features.multi_agent_v2.max_concurrent_threads_per_session=${so + 1}`];
+}
+
+// ---------------------------------------------------------------- phiên bản công cụ
+// Cờ mới chỉ được truyền khi biết chắc bản trên máy hiểu nó. Đọc "<lệnh> --version" một lần cho mỗi file thật rồi lưu
+// đệm; "Thử kết nối" (kiemTra) cũng ghi vào đây. Không đọc được → null (chưa rõ bản: không truyền cờ mới).
+const HAN_PHIEN_BAN_MS = 10 * 60_000;
+const HAN_PHIEN_BAN_LOI_MS = 60_000;
+const QUA_GIO_PHIEN_BAN_MS = 10_000;
+// Lượt chat chờ đọc phiên bản tối đa chừng này; quá thì chạy luôn như chưa rõ bản (việc đọc vẫn chạy tiếp để lần sau dùng).
+const CHO_PHIEN_BAN_MS = 5_000;
+const boNhoPhienBan = new Map(); // khóa lệnh → { hetHan, hua: Promise<[chính, phụ, vá] | null> }
+
+function soPhienBan(chu) {
+  const m = /(\d+)\.(\d+)\.(\d+)/.exec(String(chu || ""));
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+// pb ≥ toiThieu? Chưa rõ bản (null) → false.
+function duPhienBan(pb, toiThieu) {
+  if (!pb) return false;
+  for (let i = 0; i < 3; i++) if (pb[i] !== toiThieu[i]) return pb[i] > toiThieu[i];
+  return true;
+}
+
+function khoaPhienBan(giai) {
+  return JSON.stringify([giai.file, ...giai.thamSoDau]);
+}
+
+function ghiPhienBan(giai, pb) {
+  boNhoPhienBan.set(khoaPhienBan(giai), { hetHan: Date.now() + (pb ? HAN_PHIEN_BAN_MS : HAN_PHIEN_BAN_LOI_MS), hua: Promise.resolve(pb) });
+}
+
+// "<lệnh> --version": số phiên bản ở dòng đầu (dòng đầu không có số = không phải câu trả lời của --version).
+// Có kết quả là dừng tiến trình nếu nó chưa tự thoát.
+function chayPhienBan(giai, cwd) {
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = chayTienTrinh(giai, ["--version"], { cwd, env: moiTruongSach() });
+    } catch {
+      return resolve(null);
+    }
+    let ra = "";
+    let xong = false;
+    const ket = (pb) => {
+      if (xong) return;
+      xong = true;
+      clearTimeout(hen);
+      if (child.exitCode === null && child.signalCode === null) dungTienTrinh(child);
+      resolve(pb);
+    };
+    const hen = setTimeout(() => ket(null), QUA_GIO_PHIEN_BAN_MS);
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (d) => {
+      ra += String(d);
+      const i = ra.indexOf("\n");
+      if (i >= 0) ket(soPhienBan(ra.slice(0, i)));
+    });
+    child.on("error", () => ket(null));
+    child.on("close", () => ket(soPhienBan(ra)));
+    child.stdin.on("error", () => {});
+    child.stdin.end();
+  });
+}
+
+// Phiên bản của lệnh (đã giải): lấy từ bộ đệm, hoặc dùng chung lần đọc đang chạy, hoặc đọc mới.
+function phienBanLenh(giai, cwd) {
+  const khoa = khoaPhienBan(giai);
+  const cu = boNhoPhienBan.get(khoa);
+  if (cu && Date.now() < cu.hetHan) return cu.hua;
+  const muc = { hetHan: Infinity, hua: null };
+  muc.hua = chayPhienBan(giai, cwd).then((pb) => {
+    if (boNhoPhienBan.get(khoa) === muc) muc.hetHan = Date.now() + (pb ? HAN_PHIEN_BAN_MS : HAN_PHIEN_BAN_LOI_MS);
+    return pb;
+  });
+  boNhoPhienBan.set(khoa, muc);
+  return muc.hua;
+}
+
 // ---------------------------------------------------------------- các engine
 
 const ENGINE = {
@@ -816,11 +936,22 @@ const ENGINE = {
       } else {
         t.push("--permission-mode", "bypassPermissions");
       }
-      if (chonUltracode) {
-        // Lớp cài đặt từ cờ chỉ áp dụng cho phiên này và đè lên settings.json của người dùng. enableWorkflows: gói Pro mặc
-        // định tắt dynamic workflows; chính sách của tổ chức (managed settings) vẫn thắng. Chỉ trò chuyện: tắt hẳn.
+      // Lớp cài đặt từ cờ (--settings <file>: một file riêng cho mỗi lần chạy, xóa khi xong) chỉ áp dụng cho phiên này và
+      // đè lên settings.json của người dùng; chính sách của tổ chức (managed settings) vẫn thắng.
+      const caiDat = {};
+      // Ultracode — enableWorkflows: gói Pro mặc định tắt dynamic workflows. Chỉ trò chuyện: tắt hẳn.
+      if (chonUltracode) Object.assign(caiDat, ctx.ultracode ? { ultracode: true, enableWorkflows: true } : { ultracode: false });
+      // Số agent con chạy song song của phòng (xem phần "số agent con" ở trên). "Chia agent" còn bật từ lúc phòng ở mức
+      // cao hơn thì ở Chỉ trò chuyện vẫn không truyền gì.
+      const gh = ctx.quyen !== "chat" && chiaAgent ? ctx.gioiHanAgent : null;
+      if (gh) {
+        caiDat.env = envGioiHanClaude(gh);
+        const co = coWorkflowClaude(gh);
+        if (co) caiDat.workflowSizeGuideline = co;
+      }
+      if (Object.keys(caiDat).length) {
         const file = fileTamChay(ctx, "cai-dat", ".json");
-        fs.writeFileSync(file, JSON.stringify(ctx.ultracode ? { ultracode: true, enableWorkflows: true } : { ultracode: false }));
+        fs.writeFileSync(file, JSON.stringify(caiDat));
         t.push("--settings", file);
       }
       if (ctx.quyen !== "toan") for (const ten of mcp) choPhep.push(`mcp__${ten}__*`);
@@ -961,13 +1092,19 @@ const ENGINE = {
       ["gpt-5.5", "GPT-5.5 — đời cũ"],
     ],
     efforts: ["", "low", "medium", "high", "xhigh", "max", "ultra"],
+    // Cần biết bản Codex trên máy trước khi dựng lệnh: Chỉ trò chuyện (agents.enabled) và phòng đã đặt số agent con.
+    canPhienBan: (phong) => !QUYEN.includes(phong.quyen) || phong.quyen === "chat" || (!!phong.chiaAgent && !!gioiHanAgent.gioiHanCongCu(phong)),
     xay(ctx) {
       const t = ["exec", "--json", "--skip-git-repo-check", "-C", ctx.cwd];
       for (const d of ctx.thuMucThem) t.push("--add-dir", d);
+      const banMoi = duPhienBan(ctx.phienBan, CODEX_BAN_AGENT);
       if (ctx.quyen === "chat") {
         // Chỉ trò chuyện: bỏ cấu hình người dùng (MCP, plugin, profile) và tắt mọi tính năng có công cụ.
         t.push("--ignore-user-config", "-s", "read-only", "-c", 'web_search="disabled"');
         for (const f of ["shell_tool", "unified_exec", "js_repl", "apps", "plugins", "browser_use", "computer_use", "image_generation", "multi_agent"]) t.push("-c", `features.${f}=false`);
+        // features.multi_agent=false không tắt được bộ agent V2 mà GPT-6.x tự chọn: agents.enabled=false mới tắt hẳn agent
+        // con. Chỉ thêm khi biết chắc bản ≥ 0.145 (bản cũ không hiểu khóa này và không chạy được lượt nào).
+        if (banMoi) t.push("-c", "agents.enabled=false");
       }
       else if (ctx.quyen === "doc") t.push("-s", "read-only", "-c", 'web_search="live"');
       else if (ctx.quyen === "sua") {
@@ -980,7 +1117,19 @@ const ENGINE = {
       if (ctx.model) t.push("-m", ctx.model);
       if (ctx.effort) t.push("-c", `model_reasoning_effort=${tomlChuoi(ctx.effort)}`);
       t.push("-c", 'model_reasoning_summary="auto"');
-      if (ctx.chiaAgent && ctx.quyen !== "chat") t.push("-c", "features.multi_agent=true");
+      const choAgent = ctx.chiaAgent && ctx.quyen !== "chat";
+      const datSoAgent = choAgent && !!ctx.gioiHanAgent;
+      if (choAgent) {
+        t.push("-c", "features.multi_agent=true");
+        // Số agent con chạy song song của phòng: cả hai khóa, vì bộ V2 bỏ qua agents.max_threads khi config.toml của người
+        // dùng có khóa riêng của V2.
+        if (datSoAgent && banMoi) t.push(...thamSoGioiHanCodex(ctx.gioiHanAgent));
+      }
+      if ((ctx.quyen === "chat" || datSoAgent) && ctx.phienBan && !banMoi) {
+        ctx.thongBao = `⚠️ Codex CLI trên máy là bản cũ (${ctx.phienBan.join(".")}) nên ${
+          ctx.quyen === "chat" ? "app chưa tắt hẳn được agent con của nó ở 💬 Chỉ trò chuyện" : "chưa nhận số agent chạy song song của phòng"
+        } (cần bản 0.145 trở lên). Vào Kết nối AI, bấm Cài đặt để cập nhật.`;
+      }
       for (const [ten, v] of Object.entries(ctx.mcp)) {
         t.push("-c", `mcp_servers.${ten}.command=${tomlChuoi(v.command)}`);
         t.push("-c", `mcp_servers.${ten}.args=[${v.args.map(tomlChuoi).join(",")}]`);
@@ -1065,7 +1214,12 @@ const ENGINE = {
         const ids = ["auto", "pro", "flash", "gemini-3-pro-preview", "gemini-3.1-pro-preview", "gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.8-flash"];
         caiDat.modelConfigs = { overrides: ids.map((m) => ({ match: { model: m }, modelConfig: { generateContentConfig: { thinkingConfig: { thinkingLevel: muc } } } })) };
       }
-      if (ctx.quyen === "chat") caiDat.tools = { core: [] };
+      if (ctx.quyen === "chat") {
+        caiDat.tools = { core: [] };
+        // Agent con (invoke_agent) tắt hẳn ở Chỉ trò chuyện. Gemini CLI không có nút giới hạn số agent chạy song song —
+        // ở các mức khác giữ mặc định, con số của phòng chỉ nằm trong lời nhắn.
+        caiDat.experimental = { enableAgents: false };
+      }
       const mcp = Object.entries(ctx.mcp);
       if (mcp.length) {
         caiDat.mcpServers = Object.fromEntries(mcp.map(([k, v]) => [k, { ...v, trust: true, timeout: 120000 }]));
@@ -1236,8 +1390,9 @@ const dangChay = new Map();
 /**
  * Hỏi một AI.
  * cauHinh: { engine, lenh, model, effort, thamSoThem }
- * phong:   { id, thuMuc, thuMucThem, quyen, mayTinh: { trinhDuyet, manHinh } }
- * Trả về { ok, text, phien, daDung?, loiPhien?, model? }
+ * phong:   { id, thuMuc, thuMucThem, quyen, mayTinh: { trinhDuyet, manHinh }, chiaAgent, dungKetNoi,
+ *            soAgentToiDa, agentKhongGioiHan }
+ * Trả về { ok, text, phien, daDung?, loiPhien?, model?, thongBao?, ultracode? }
  */
 // Engine có cờ xepHang (agy) chạy lần lượt từng yêu cầu; yêu cầu đang chờ vẫn hủy được bằng dung().
 const hangCho = new Map();
@@ -1286,7 +1441,41 @@ function xepHangEngine(eng, viec) {
   return p;
 }
 
-function hoiNgay({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp, maYeuCau, thoiGianToiDaMs, motLan = false, onSuKien = () => {} }) {
+// Engine cần biết phiên bản công cụ (canPhienBan) thì đọc trước — chờ tối đa CHO_PHIEN_BAN_MS. Trong lúc chờ, yêu cầu
+// nằm trong choTrongHang nên "Dừng" trả lời ngay.
+function hoiNgay(thamSo) {
+  const eng = engineCua(thamSo.cauHinh);
+  const ma = String(thamSo.maYeuCau || "").replace(/[^\w-]/g, "");
+  if (!eng.canPhienBan?.(thamSo.phong || {}) || (ma && huyTruoc.has(ma))) return hoiNgayThat(thamSo);
+  let giai = null;
+  try {
+    giai = giaiLenh(lenhCua(thamSo.cauHinh));
+  } catch {
+    giai = null;
+  }
+  if (!giai || giai.khongThay) return hoiNgayThat(thamSo);
+  const thuMucTam = path.join(thamSo.thuMucApp || os.tmpdir(), "tam");
+  try {
+    fs.mkdirSync(thuMucTam, { recursive: true });
+  } catch {
+    // hoiNgayThat sẽ báo lỗi thư mục
+  }
+  return new Promise((resolve, reject) => {
+    const muc = { huy: false, traLoi: resolve };
+    if (ma) choTrongHang.set(ma, muc);
+    let henCho = null;
+    new Promise((xong) => {
+      henCho = setTimeout(() => xong(null), CHO_PHIEN_BAN_MS);
+      phienBanLenh(giai, thuMucTam).then(xong, () => xong(null));
+    }).then((phienBan) => {
+      clearTimeout(henCho);
+      if (ma && choTrongHang.get(ma) === muc) choTrongHang.delete(ma);
+      if (!muc.huy) hoiNgayThat(thamSo, phienBan).then(resolve, reject);
+    });
+  });
+}
+
+function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp, maYeuCau, thoiGianToiDaMs, motLan = false, onSuKien = () => {} }, phienBan = null) {
   return new Promise((resolve) => {
     const maSach = String(maYeuCau || "").replace(/[^\w-]/g, "");
     if (maSach && huyTruoc.delete(maSach)) {
@@ -1314,6 +1503,10 @@ function hoiNgay({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp, maY
       thuMucThem: (phong.thuMucThem || []).filter((d) => d && fs.existsSync(d)),
       mayTinh: phong.mayTinh || {},
       chiaAgent: !!phong.chiaAgent,
+      // { khongGioiHan, so } — số agent con chạy song song người dùng đã tự đặt cho phòng; null = chưa đặt (giữ mặc định
+      // của công cụ).
+      gioiHanAgent: gioiHanAgent.gioiHanCongCu(phong),
+      phienBan, // [chính, phụ, vá] của công cụ nếu engine cần (canPhienBan) và đọc được; null = chưa rõ
       dungKetNoi: !!phong.dungKetNoi,
       model: (cauHinh.model || "").trim(),
       effort: (cauHinh.effort || "").trim(),
@@ -1351,7 +1544,7 @@ function hoiNgay({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp, maY
       return;
     }
 
-    const tt = { phien: null, nhap: "", daXong: "", sauCongCu: "", cuoi: null, loi: null, xong: false, model: null, dongStdin: null, ultracode: !!ctx.ultracode };
+    const tt = { phien: null, nhap: "", daXong: "", sauCongCu: "", cuoi: null, loi: null, xong: false, model: null, dongStdin: null, ultracode: !!ctx.ultracode, thongBao: ctx.thongBao || null };
     let stdoutThuan = "";
     let stderr = "";
     let dem = "";
@@ -1558,8 +1751,12 @@ function kiemTra(cauHinh) {
     });
     child.on("close", (ma) => {
       clearTimeout(hen);
+      const daCai = ma === 0 && !!ra.trim();
+      const phienBan = ra.trim().split(/\r?\n/)[0].slice(0, 80);
+      // Ghi luôn vào bộ đệm phiên bản (vd. vừa cập nhật Codex rồi bấm Thử kết nối: lượt sau dùng ngay bản mới).
+      ghiPhienBan(giai, daCai ? soPhienBan(phienBan) : null);
       // duongDan: file thật đang dùng (cho người dùng biết app tìm thấy công cụ ở đâu khi nó không nằm trong PATH).
-      resolve({ daCai: ma === 0 && !!ra.trim(), phienBan: ra.trim().split(/\r?\n/)[0].slice(0, 80), duongDan: giai.file, ngoaiPath: !!giai.pathMoi });
+      resolve({ daCai, phienBan, duongDan: giai.file, ngoaiPath: !!giai.pathMoi });
     });
   });
 }
@@ -1689,4 +1886,10 @@ module.exports = {
   thuMucBietTruoc,
   datPath,
   ghepPathRegistry,
+  // số agent con chạy song song & phiên bản công cụ (xuất ra để kiểm thử)
+  envGioiHanClaude,
+  coWorkflowClaude,
+  thamSoGioiHanCodex,
+  soPhienBan,
+  duPhienBan,
 };
