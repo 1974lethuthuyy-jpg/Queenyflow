@@ -358,13 +358,13 @@ process.stdin.once("data", () => {
 });
 
 test("Claude Code chết hoặc quá giờ khi workflow còn chạy nền: không coi câu trả lời tạm là câu trả lời xong", async () => {
-  const than = (chet) => String.raw`
+  const than = (chet, loiDau = false) => String.raw`
 process.stdin.once("data", () => {
   init();
   out({ type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "w1", task_type: "local_workflow", description: "wf" }] });
   out({ type: "system", subtype: "task_started", task_id: "w1", task_type: "local_workflow", workflow_name: "uc", description: "wf" });
   out({ type: "system", subtype: "task_progress", task_id: "w1", workflow_progress: [{ type: "workflow_agent", index: 1, label: "a1", agentId: "x1", state: "start" }] });
-  noi("Mình đã khởi chạy workflow, sẽ báo kết quả khi xong.");
+  ${loiDau ? 'out({ type: "assistant", message: { content: [{ type: "text", text: "API Error: 529 overloaded" }] } }); out({ type: "result", subtype: "success", is_error: true, session_id: sid, result: "API Error: 529 overloaded" });' : 'noi("Mình đã khởi chạy workflow, sẽ báo kết quả khi xong.");'}
   ${chet ? 'setTimeout(() => { process.stderr.write("FATAL: out of memory\\n"); process.exit(134); }, 300);' : ""}
   setInterval(() => {}, 1000);
 });
@@ -377,6 +377,12 @@ process.stdin.once("data", () => {
   assert.equal(quaGio.chuaXong, true, quaGio.text);
   assert.match(quaGio.text, /chưa xong/);
   assert.match(quaGio.text, /quá/);
+  // Chỉ có result lỗi (vd. API lỗi) mà workflow vẫn chạy rồi CLI chết: vẫn là lỗi, kèm lý do, không thành "trả lời tạm".
+  const loi = await hoi({ lenh: lenhGia("gia-loi-roi-chet", than(true, true)), quyen: "doc", ms: 20_000 });
+  assert.equal(loi.ok, false, loi.text);
+  assert.equal(loi.chuaXong, true);
+  assert.match(loi.text, /529 overloaded/);
+  assert.match(loi.text, /chưa xong/);
 });
 
 test("Nhiều agent nền xong ở các thời điểm khác nhau: câu trả lời giữ kết quả của MỌI lượt tự chạy tiếp", async () => {

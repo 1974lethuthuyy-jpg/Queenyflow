@@ -426,17 +426,20 @@ function chonUngVien(ds, ten, thamSoDau, tc, xepSau = false) {
   return /\.(exe|com)$/i.test(f) ? { file: f, thamSoDau, shell: false, thuMuc: [path.win32.dirname(f)] } : giaiShim(f, thamSoDau, tc);
 }
 
-// Đặt các thư mục của lệnh đã chọn vào danh sách PATH sao cho tìm `ten` theo PATH (như cmd.exe) ra đúng lệnh đó: chen
-// ngay trước thư mục ĐẦU TIÊN có file trùng tên khác (claude.exe của Claude Desktop, launcher của Antigravity IDE…),
-// không có thì nối vào cuối. Không đẩy lên đầu PATH: System32 và các thư mục đứng trước giữ nguyên thứ tự, nên file lạ
-// trong thư mục công cụ không che được lệnh hệ thống.
+// Đặt các thư mục của lệnh đã chọn vào danh sách PATH sao cho tìm `ten` theo PATH (như cmd.exe) ra đúng lệnh đó: thư
+// mục chưa có thì nối vào cuối; chỉ khi một file trùng tên KHÁC đứng trước (claude.exe của Claude Desktop, launcher của
+// Antigravity IDE…) mới chuyển thư mục của lệnh lên ngay trước thư mục đó. Không đẩy lên đầu PATH: System32 và các thư
+// mục đứng trước giữ nguyên thứ tự, nên file lạ trong thư mục công cụ không che được lệnh hệ thống.
 function chenThuMucLenh(dsPath, thuMuc, ten, tc) {
   const k = (d) => khoaSoSanh(String(d).replace(/^"|"$/g, ""));
   const cua = new Set(thuMuc.map(k));
-  const khac = dsPath.filter((d) => !cua.has(k(d)));
-  const truoc = timTrongPath(ten, { ...tc, pathChuoi: khac.join(";") }).find((f) => /\.(exe|com|cmd|bat)$/i.test(f));
-  const i = truoc ? khac.findIndex((d) => k(d) === k(path.win32.dirname(truoc))) : -1;
-  return i < 0 ? [...khac, ...thuMuc] : [...khac.slice(0, i), ...thuMuc, ...khac.slice(i)];
+  const coSan = new Set(dsPath.map(k));
+  const ds = [...dsPath, ...thuMuc.filter((d) => !coSan.has(k(d)))];
+  const dau = timTrongPath(ten, { ...tc, pathChuoi: ds.join(";") }).find((f) => /\.(exe|com|cmd|bat)$/i.test(f));
+  if (!dau || cua.has(k(path.win32.dirname(dau)))) return ds;
+  const khac = ds.filter((d) => !cua.has(k(d)));
+  const i = khac.findIndex((d) => k(d) === k(path.win32.dirname(dau)));
+  return i < 0 ? ds : [...khac.slice(0, i), ...thuMuc, ...khac.slice(i)];
 }
 
 // Tìm file thực thi thật cho một lệnh. Linux/macOS: giữ nguyên tên lệnh (hệ điều hành tự tìm theo PATH).
@@ -1380,10 +1383,12 @@ function hoiNgay({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp, maY
     // Claude Code: đã có câu trả lời tạm mà workflow / agent nền chưa xong (hoặc xong rồi nhưng CLI chưa trả lời tiếp).
     const viecNenDo = () => !!tt.daCoKetQua && !!(tt.viecNen?.size || tt.choKetQuaCuoi);
     // Lượt kết thúc giữa chừng khi việc nền chưa xong: phần đã có chỉ là trả lời tạm — ghi rõ, không coi là câu trả lời xong.
+    // Chưa có câu trả lời thành công nào (result chỉ toàn lỗi): vẫn là lỗi, kèm lý do.
     const ketQuaDoDang = (lyDo) => {
-      const tam = String(tt.cuoi ?? "").trim() || tt.daXong.trim();
-      const ghi = `⚠️ Workflow / agent nền chưa xong: ${lyDo}. Phần trên chỉ là trả lời tạm, chưa phải kết quả cuối.`;
-      return tam ? { ok: true, text: `${tam}\n\n${ghi}` } : { ok: false, text: ghi };
+      const ghi = `⚠️ Workflow / agent nền chưa xong: ${lyDo}.`;
+      const tam = String(tt.cuoi ?? "").trim() || (tt.loi ? "" : tt.daXong.trim());
+      if (tam) return { ok: true, text: `${tam}\n\n${ghi} Phần trên chỉ là trả lời tạm, chưa phải kết quả cuối.` };
+      return { ok: false, text: tt.loi ? `${giaiThichLoi(tenAi, tt.loi, -1)}\n\n${ghi}` : ghi };
     };
     // Lượt CLI tự chạy tiếp (sau khi việc nền xong) bị lỗi mà trước đó đã có câu trả lời thành công: giữ câu trả lời đó kèm
     // lỗi, vẫn ok để phòng lưu phiên (đã chứa kết quả của workflow) — hỏi tiếp không phải chạy lại cả workflow.
@@ -1406,7 +1411,7 @@ function hoiNgay({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp, maY
     };
     const hen = setTimeout(() => {
       dungTienTrinh(child);
-      const quaGio = `quá ${Math.round(thoiGian / 60000)} phút`;
+      const quaGio = thoiGian >= 60_000 ? `quá ${Math.round(thoiGian / 60000)} phút` : `quá ${Math.round(thoiGian / 1000)} giây`;
       const daNhan = tt.xong || tt.daCoKetQua ? ketQuaDaNhan(`${tenAi} làm ${quaGio} nên app đã dừng`) : null;
       ketThuc(daNhan || { ok: false, text: `${tenAi} làm quá lâu (${quaGio}) nên app đã dừng.` });
     }, thoiGian);

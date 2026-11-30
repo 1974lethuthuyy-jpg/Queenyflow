@@ -379,6 +379,10 @@ test("Đăng nhập / Mở terminal: cửa sổ lệnh chạy đúng file app đ
     assert.equal(cli.timTrongPath("claude", { ...tc, pathChuoi: cs.env.Path })[0], `${local}\\claude.exe`, `${loai}: ${cs.env.Path}`);
     assert.equal(dsPathCua(cs.env)[0], "C:\\Windows\\system32", "System32 vẫn đứng đầu");
   }
+  // Không có file trùng tên nào đứng trước: PATH của cửa sổ giữ nguyên thứ tự (không dời thư mục của công cụ).
+  const envThuong = envGoc({ Path: `C:\\Windows\\system32;${local};D:\\Khac` });
+  const cs2 = cli.cuaSoLenh("terminal", { engine: "claude" }, { nenTang: "win32", env: envThuong, chayReg: regGia(), ...fsGia({ [`${local}\\claude.exe`]: "MZ", "D:\\Khac\\uv.exe": "MZ" }) });
+  assert.equal(cs2.env.Path, envThuong.Path);
 });
 
 test("Lệnh tự đặt có %BIẾN% (vd. %USERPROFILE%\\.local\\bin\\claude.exe): mở rộng như cmd.exe rồi mới tìm", () => {

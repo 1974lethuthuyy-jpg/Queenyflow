@@ -42,6 +42,8 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
   chạy ở mức Tối đa thường). Chọn Ultracode trong Kết nối AI, app sẽ hỏi Claude Code xem tài khoản/model của bạn
   có dùng được không; nếu gói/tổ chức tắt dynamic workflows hoặc model không hỗ trợ, app báo một lần trong phòng và
   Claude vẫn trả lời bình thường. Agent của workflow hiện trong "⚙ Tác vụ nền".
+  Ở các phòng đó Claude luôn được chia agent kể cả khi ô "🧩 Chia agent" tắt (ô hiện gạch ngang = bật một phần, chỉ
+  cho Claude). Workflow bị ngắt giữa chừng (Claude Code thoát, quá giờ) thì tin trả lời ghi rõ là "chưa xong".
 
 
 4. THƯ MỤC LÀM VIỆC & MỨC QUYỀN (thanh ngay dưới đầu phòng)
