@@ -47,6 +47,7 @@ contextBridge.exposeInMainWorld("api", {
     }
   },
 
+  datChuDe: goi("giao-dien:chu-de"),
   // dịch & tóm tắt trên máy
   dich: {
     kiemTra: goi("dich:kiem-tra"),

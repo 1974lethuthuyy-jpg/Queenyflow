@@ -74,21 +74,70 @@
     hong: ["#ec4899", "#a855f7", "#db2777", "#c026d3"],
   };
   PCA.MAU_NHAN = MAU_NHAN;
+  // Màu nền cho từng chủ đề: mẫu có sẵn + tự chọn. Phần nền phụ (khung, thẻ) pha từ màu nền chính.
+  PCA.NEN_TOI = [
+    ["#0b0d14", "Đen"],
+    ["#141518", "Than chì"],
+    ["#0b1324", "Xanh đêm"],
+    ["#140f22", "Tím than"],
+    ["#0d1a16", "Rêu đêm"],
+  ];
+  PCA.NEN_SANG = [
+    ["#f4f5fa", "Xám nhạt"],
+    ["#ffffff", "Trắng"],
+    ["#f8f5ee", "Kem"],
+    ["#eef4ff", "Xanh nhạt"],
+    ["#fbf1f4", "Hồng nhạt"],
+  ];
+  const HEX = /^#[0-9a-f]{6}$/i;
+  const heThongSang = window.matchMedia("(prefers-color-scheme: light)");
+  // Độ sáng tương đối (0 = đen, 1 = trắng): chặn nền "tối" quá sáng / nền "sáng" quá tối làm chữ khó đọc.
+  PCA.doSangMau = (hex) => {
+    const k = (i) => {
+      const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    return 0.2126 * k(1) + 0.7152 * k(3) + 0.0722 * k(5);
+  };
+  PCA.chuDeHienTai = () => {
+    const c = PCA.duLieu.caiDat.giaoDien?.chuDe;
+    return c === "toi" || c === "sang" ? c : heThongSang.matches ? "sang" : "toi";
+  };
   PCA.apDungGiaoDien = () => {
     const g = PCA.duLieu.caiDat.giaoDien || {};
     const r = document.documentElement;
     if (g.chuDe === "toi" || g.chuDe === "sang") r.dataset.chuDe = g.chuDe;
     else delete r.dataset.chuDe;
-    const m = MAU_NHAN[g.mauNhan] || MAU_NHAN.tim;
-    r.style.setProperty("--nhan", m[0]);
-    r.style.setProperty("--nhan-2", m[1]);
-    r.style.setProperty("--nguoi-a", m[2]);
-    r.style.setProperty("--nguoi-b", m[3]);
+    if (g.mauNhan === "tu-chon" && HEX.test(g.mauNhanTuChon || "")) {
+      const c = g.mauNhanTuChon;
+      r.style.setProperty("--nhan", c);
+      r.style.setProperty("--nhan-2", `color-mix(in srgb, ${c} 62%, #ffffff)`);
+      r.style.setProperty("--nguoi-a", `color-mix(in srgb, ${c} 88%, #000000)`);
+      r.style.setProperty("--nguoi-b", `color-mix(in srgb, ${c} 72%, #000000)`);
+    } else {
+      const m = MAU_NHAN[g.mauNhan] || MAU_NHAN.tim;
+      r.style.setProperty("--nhan", m[0]);
+      r.style.setProperty("--nhan-2", m[1]);
+      r.style.setProperty("--nguoi-a", m[2]);
+      r.style.setProperty("--nguoi-b", m[3]);
+    }
+    const sang = PCA.chuDeHienTai() === "sang";
+    const nen = (sang ? g.nenSang : g.nenToi) || "";
+    if (HEX.test(nen) && nen.toLowerCase() !== (sang ? PCA.NEN_SANG : PCA.NEN_TOI)[0][0]) {
+      r.style.setProperty("--nen", nen);
+      r.style.setProperty("--nen-2", sang ? `color-mix(in srgb, ${nen} 30%, #ffffff)` : `color-mix(in srgb, ${nen} 95%, #ffffff)`);
+      r.style.setProperty("--nen-3", sang ? `color-mix(in srgb, ${nen} 96%, #000000)` : `color-mix(in srgb, ${nen} 90%, #ffffff)`);
+    } else {
+      for (const k of ["--nen", "--nen-2", "--nen-3"]) r.style.removeProperty(k);
+    }
+    window.api.datChuDe?.({ chuDe: g.chuDe, nen: HEX.test(nen) ? nen : undefined })?.catch?.(() => {});
     r.style.setProperty("--co-chu", `${Math.min(19, Math.max(12, Number(g.coChu) || 15))}px`);
     r.dataset.matDo = g.matDo === "gon" ? "gon" : "thoang";
     r.dataset.kieuTin = g.kieuTin === "phang" ? "phang" : "bong-bong";
     document.body.classList.toggle("an-thanh-ben", g.thanhBen === false);
   };
+  // "Theo Windows": Windows đổi sáng/tối thì đổi luôn màu nền đã chọn cho chủ đề tương ứng.
+  heThongSang.addEventListener("change", () => PCA.duLieu && PCA.apDungGiaoDien());
 
   // ---------------------------------------------------------------- phòng
   PCA.phong = (id) => PCA.duLieu.phong.find((p) => p.id === id);

@@ -249,7 +249,7 @@ test("taoBat: CRLF, chcp 65001, start \"\" \"<app>\", %~dp0 khi kịch bản cù
 
 test("taoBat: không có đường dẫn app → khối tự tìm app; tùy chọn/đường dẫn sai → throw", () => {
   const bat = taoBat({ duongDanKichBan: "ba-ai.kichban.json", tuyChon: { chay: true } });
-  assert.match(bat, /for %%A in \("%~dp0Xom Tro AI\.exe" "%~dp0\.\.\\Xom Tro AI\.exe" "%LOCALAPPDATA%\\Programs\\Xom Tro AI\\Xom Tro AI\.exe"\)/);
+  assert.match(bat, /for %%A in \("%~dp0Xom Tro AI\.exe" "%~dp0\.\.\\Xom Tro AI\.exe" "%LOCALAPPDATA%\\Programs\\xom-tro-ai\\Xom Tro AI\.exe"\)/);
   assert.match(bat, /start "" "%APP%" --mo-phong="%~dp0ba-ai\.kichban\.json" --chay\r\n$/);
   assert.throws(() => taoBat({ duongDanKichBan: 'a"b.json' }), /không hợp lệ/);
   assert.throws(() => taoBat({ duongDanKichBan: "a.json", duongDanApp: "C:\\a\nb.exe" }), /không hợp lệ/);

@@ -46,9 +46,35 @@ const DU_LIEU_MAC_DINH = {
     soLuotTuDongToiDa: 4,
     tenNguoiDung: "Bạn",
     dich: { nguon: "ollama", diaChi: "http://127.0.0.1:11434", model: "qwen3:8b", ai: "claude", modelAi: "", dichTrongCode: false, tuDong: false },
-    giaoDien: { chuDe: "he-thong", mauNhan: "tim", coChu: 15, matDo: "thoang", kieuTin: "bong-bong", thanhBen: true },
+    giaoDien: { chuDe: "toi", mauNhan: "tim", mauNhanTuChon: "#8b7bff", nenToi: "#0b0d14", nenSang: "#f4f5fa", coChu: 15, matDo: "thoang", kieuTin: "bong-bong", thanhBen: true, banMau: 2 },
   },
 };
+
+const HEX_MAU = /^#[0-9a-f]{6}$/i;
+
+function chuanHoaGiaoDien(cu) {
+  const co = cu && typeof cu === "object" ? cu : null;
+  const g = { ...DU_LIEU_MAC_DINH.caiDat.giaoDien, ...(co || {}) };
+  // Bản 2.1 mặc định chủ đề tối, nền đen #0b0d14. Dữ liệu cũ còn để "Theo Windows" (mặc định cũ) thì chuyển một lần;
+  // ai đã chọn Sáng/Tối giữ nguyên, và từ giờ chọn "Theo Windows" cũng được giữ (đã có banMau).
+  if (co && !co.banMau && g.chuDe === "he-thong") g.chuDe = "toi";
+  if (!["he-thong", "toi", "sang"].includes(g.chuDe)) g.chuDe = "toi";
+  g.banMau = 2;
+  for (const [k, macDinh] of [
+    ["nenToi", "#0b0d14"],
+    ["nenSang", "#f4f5fa"],
+    ["mauNhanTuChon", "#8b7bff"],
+  ]) {
+    g[k] = typeof g[k] === "string" && HEX_MAU.test(g[k]) ? g[k].toLowerCase() : macDinh;
+  }
+  return g;
+}
+
+// Chủ đề của app quyết định cả phần do Windows vẽ (nút thu nhỏ/đóng, thanh cuộn, hộp chọn màu…).
+function apChuDeHeThong(chuDe) {
+  nativeTheme.themeSource = chuDe === "toi" ? "dark" : chuDe === "sang" ? "light" : "system";
+  return nativeTheme.shouldUseDarkColors;
+}
 
 function chuanHoaAi(id, cu) {
   const macDinh = { ...structuredClone(cli.AI_MAC_DINH[id]), batDau: id === "claude" };
@@ -79,7 +105,7 @@ function docDuLieu() {
       ...DU_LIEU_MAC_DINH.caiDat,
       ...d.caiDat,
       dich: { ...DU_LIEU_MAC_DINH.caiDat.dich, ...(d.caiDat?.dich || {}) },
-      giaoDien: { ...DU_LIEU_MAC_DINH.caiDat.giaoDien, ...(d.caiDat?.giaoDien || {}) },
+      giaoDien: chuanHoaGiaoDien(d.caiDat?.giaoDien),
       ai: {},
     };
     for (const id of Object.keys(cli.AI_MAC_DINH)) caiDat.ai[id] = chuanHoaAi(id, d.caiDat?.ai?.[id]);
@@ -137,7 +163,8 @@ function moCuaSoLenh(lenh, tieuDe) {
 let cuaSoChinh = null;
 
 function taoCuaSo() {
-  const toi = nativeTheme.shouldUseDarkColors;
+  const gd = docDuLieu().caiDat.giaoDien;
+  const toi = apChuDeHeThong(gd.chuDe);
   const win = new BrowserWindow({
     width: 1280,
     height: 860,
@@ -145,7 +172,7 @@ function taoCuaSo() {
     minHeight: 580,
     title: "Xóm Trọ AI",
     icon: path.join(__dirname, "renderer", "icon.png"),
-    backgroundColor: toi ? "#0b0d14" : "#f6f7fb",
+    backgroundColor: toi ? gd.nenToi : gd.nenSang,
     titleBarStyle: "hidden",
     titleBarOverlay: { color: "#00000000", symbolColor: toi ? "#c9cede" : "#3a3f52", height: 40 },
     autoHideMenuBar: true,
@@ -313,6 +340,19 @@ ipcMain.handle("may-tinh:cai", (_e, loai) => {
     shell.openExternal("https://nodejs.org/");
   }
   return true;
+});
+
+// ---------------------------------------------------------------- giao diện
+ipcMain.handle("giao-dien:chu-de", (e, { chuDe, nen } = {}) => {
+  const toi = apChuDeHeThong(chuDe);
+  const win = BrowserWindow.fromWebContents(e.sender);
+  try {
+    win?.setTitleBarOverlay({ color: "#00000000", symbolColor: toi ? "#c9cede" : "#3a3f52", height: 40 });
+  } catch {
+    // nền tảng không có thanh tiêu đề vẽ đè
+  }
+  if (typeof nen === "string" && HEX_MAU.test(nen)) win?.setBackgroundColor(nen);
+  return toi;
 });
 
 // ---------------------------------------------------------------- dịch & tóm tắt trên máy

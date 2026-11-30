@@ -1,5 +1,5 @@
 {
-  "name": "phong-chat-ai",
+  "name": "xom-tro-ai",
   "productName": "Xóm Trọ AI",
   "version": "2.1.0",
   "description": "Phòng chat chung giữa bạn, Claude, Gemini và GPT — dùng tài khoản gói tháng qua công cụ chính chủ, không cần API key.",
@@ -82,7 +82,8 @@
         "vi_VN"
       ],
       "artifactName": "Xom-Tro-AI-Setup-${version}.${ext}"
-    }
+    },
+    "publish": null
   },
   "dependencies": {
     "fflate": "0.8.2"

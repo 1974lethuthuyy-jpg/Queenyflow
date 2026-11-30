@@ -324,9 +324,19 @@
       ]
         .map(([v, t]) => `<button type="button" class="chon-gd ${g.chuDe === v ? "chon" : ""}" data-k="chuDe" data-v="${v}">${t}</button>`)
         .join("")}</div></div>
+        ${["toi", "sang"]
+          .map((cd) => {
+            const k = cd === "toi" ? "nenToi" : "nenSang";
+            const ds = cd === "toi" ? PCA.NEN_TOI : PCA.NEN_SANG;
+            const tuChon = !ds.some(([v]) => v === g[k]);
+            return `<div class="nhom-gd"><div class="nhan-gd">Màu nền khi ${cd === "toi" ? "🌙 tối" : "☀️ sáng"}${PCA.chuDeHienTai() === cd ? " <span class=\"chu-mo\">(đang dùng)</span>" : ""}</div><div class="hang-chon">${ds
+              .map(([v, t]) => `<button type="button" class="mau-gd mau-nen ${g[k] === v ? "chon" : ""}" data-k="${k}" data-v="${v}" style="background:${v}" title="${t} ${v}"></button>`)
+              .join("")}<label class="mau-gd mau-nen mau-tu-chon ${tuChon ? "chon" : ""}" title="Tự chọn màu nền" ${tuChon ? `style="background:${g[k]}"` : ""}><span>🎨</span><input type="color" data-k="${k}" value="${g[k]}"></label></div></div>`;
+          })
+          .join("")}
         <div class="nhom-gd"><div class="nhan-gd">Màu nhấn</div><div class="hang-chon">${Object.entries(PCA.MAU_NHAN)
           .map(([k, m]) => `<button type="button" class="mau-gd ${g.mauNhan === k ? "chon" : ""}" data-k="mauNhan" data-v="${k}" style="background:linear-gradient(135deg,${m[0]},${m[1]})" title="${k}"></button>`)
-          .join("")}</div></div>
+          .join("")}<label class="mau-gd mau-tu-chon ${g.mauNhan === "tu-chon" ? "chon" : ""}" title="Tự chọn màu nhấn" ${g.mauNhan === "tu-chon" ? `style="background:${g.mauNhanTuChon}"` : ""}><span>🎨</span><input type="color" data-k="mauNhanTuChon" value="${g.mauNhanTuChon || "#8b7bff"}"></label></div></div>
         <div class="nhom-gd"><div class="nhan-gd">Cỡ chữ: <b>${g.coChu}px</b></div><input type="range" min="12" max="19" step="0.5" value="${g.coChu}" class="gd-co-chu"></div>
         <div class="nhom-gd"><div class="nhan-gd">Mật độ</div><div class="hang-chon">${[
           ["thoang", "Thoáng"],
@@ -356,8 +366,24 @@
       PCA.luu();
       ve();
     });
+    // Bảng màu tự chọn: "input" áp ngay khi kéo chọn, "change" (đóng bảng màu) mới vẽ lại hộp.
+    const loiMau = (k, v) => {
+      if (k === "nenToi" && PCA.doSangMau(v) > 0.08) return "Màu này quá sáng để làm nền tối, chữ sẽ khó đọc. Hãy chọn màu tối hơn.";
+      if (k === "nenSang" && PCA.doSangMau(v) < 0.6) return "Màu này quá tối để làm nền sáng, chữ sẽ khó đọc. Hãy chọn màu sáng hơn.";
+      return "";
+    };
+    const apMau = (o) => {
+      const k = o.dataset.k;
+      const v = String(o.value || "").toLowerCase();
+      if (!/^#[0-9a-f]{6}$/.test(v) || loiMau(k, v)) return;
+      if (k === "mauNhanTuChon") g.mauNhan = "tu-chon";
+      g[k] = v;
+      PCA.apDungGiaoDien();
+      PCA.luu();
+    };
     nd.addEventListener("input", (e) => {
-      if (e.target.classList.contains("gd-co-chu")) {
+      if (e.target.type === "color") apMau(e.target);
+      else if (e.target.classList.contains("gd-co-chu")) {
         g.coChu = Number(e.target.value);
         PCA.apDungGiaoDien();
         PCA.luu();
@@ -365,7 +391,12 @@
       }
     });
     nd.addEventListener("change", (e) => {
-      if (e.target.classList.contains("gd-thanh-ben")) {
+      if (e.target.type === "color") {
+        const loi = loiMau(e.target.dataset.k, String(e.target.value || "").toLowerCase());
+        if (loi) PCA.bao(loi, "loi");
+        else apMau(e.target);
+        ve();
+      } else if (e.target.classList.contains("gd-thanh-ben")) {
         g.thanhBen = e.target.checked;
         PCA.apDungGiaoDien();
         PCA.luu();

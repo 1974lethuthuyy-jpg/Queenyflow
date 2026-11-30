@@ -13,7 +13,7 @@ TÀI KHOẢN GÓI THÁNG của bạn (không cần API key):
 - Nhấp đúp "Xom-Tro-AI-Setup-2.1.0.exe": app tự cài (không cần quyền quản trị), tạo biểu tượng "Xóm Trọ AI"
   ngoài Desktop và trong menu Start, cài xong tự mở. Lần sau mở bằng biểu tượng đó.
 - Windows báo "Windows protected your PC": bấm "More info" -> "Run anyway" (app chưa có chữ ký số).
-- App cài vào %LOCALAPPDATA%\Programs\Xom Tro AI\. Thư mục "kich-ban-mau" trong đó có sẵn các file kịch bản
+- App cài vào %LOCALAPPDATA%\Programs\xom-tro-ai\. Thư mục "kich-ban-mau" trong đó có sẵn các file kịch bản
   mô phỏng mẫu + HUONG-DAN-KICH-BAN.txt (nút "💾 Lưu bộ file mẫu + hướng dẫn ra máy" chép chúng ra chỗ dễ tìm).
 - Cài bản mới: chạy file Setup mới, app tự cập nhật, giữ nguyên dữ liệu.
 - Gỡ app: Settings -> Apps -> "Xóm Trọ AI" -> Uninstall. Phòng chat và cài đặt vẫn được giữ lại trên máy.
@@ -60,6 +60,9 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
 - Chia khung (tối đa 4): kéo một phòng từ thanh bên vào CẠNH TRÁI/PHẢI của khung, hoặc bấm ⧉, hoặc Ctrl+\.
   Kéo đường chia giữa các khung để đổi độ rộng (nhấp đúp để chia đều). Mỗi khung chạy độc lập.
 - Phím tắt: Ctrl+N phòng mới · Ctrl+B ẩn/hiện thanh bên · Ctrl+\ chia khung · Ctrl+W đóng khung · Esc đóng hộp thoại.
+- Giao diện (nút 🎨 góc dưới trái): chủ đề Tối (mặc định, nền đen #0b0d14) / Sáng / Theo Windows; màu nền riêng cho
+  chủ đề tối và sáng (chọn mẫu hoặc 🎨 tự chọn bằng bảng màu); màu nhấn (mẫu hoặc tự chọn); cỡ chữ, mật độ, kiểu tin.
+  App chặn màu nền làm chữ khó đọc (nền tối quá sáng, nền sáng quá tối).
 
 
 6. DỊCH & TÓM TẮT TRÊN MÁY (nút "文A Dịch")

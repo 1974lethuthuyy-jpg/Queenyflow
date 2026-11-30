@@ -312,7 +312,8 @@ Một file .bat tối giản:
   - "chcp 65001" để đường dẫn có dấu tiếng Việt không bị lỗi.
   - %~dp0 nghĩa là "thư mục chứa file .bat này": để .bat cạnh file kịch bản thì chép cả thư mục đi đâu cũng chạy.
   - chay-nhanh-mau.bat không ghi cứng chỗ cài app: nó tìm "Xom Tro AI.exe" ở cùng thư mục, ở thư mục
-    cha, rồi ở %LOCALAPPDATA%\Programs\Xom Tro AI\. Không thấy thì nó báo; khi đó sửa dòng start.
+    cha, rồi ở %LOCALAPPDATA%\Programs\xom-tro-ai\ (nơi bộ cài đặt app). Không thấy thì nó báo; khi đó
+    sửa dòng start.
 
 Các tham số (sau đường dẫn app):
   --mo-phong="<file .json/.zip>"     BẮT BUỘC: kịch bản cần mở
