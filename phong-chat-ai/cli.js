@@ -783,6 +783,15 @@ function tenMayChu(ten) {
 
 // ---------------------------------------------------------------- điều khiển máy tính (MCP)
 
+// Endpoint CDP của trình duyệt riêng do tiến trình chính mở cho phòng (trinh-duyet.js, gán vào phong.trinhDuyetCdp sau
+// khi bỏ mọi giá trị giao diện gửi lên). Kiểm lại ở đây: chỉ đúng cổng cục bộ của một trình duyệt, không gì khác.
+const DIA_CHI_CDP = /^ws:\/\/127\.0\.0\.1:\d{1,5}\/devtools\/browser\/[0-9a-f-]{36}$/;
+function diaChiCdpHopLe(s) {
+  if (typeof s !== "string" || !DIA_CHI_CDP.test(s)) return null;
+  const cong = Number(/:(\d+)\//.exec(s)[1]);
+  return cong >= 1 && cong <= 65535 ? s : null;
+}
+
 // Hai máy chủ MCP dùng chung cho mọi AI: Playwright (trình duyệt) và Windows-MCP (chuột, bàn phím, màn hình).
 // tuyChon (cho kiểm thử): { nenTang, env }.
 function mayChuMcp(ctx, thuMucApp, tuyChon) {
@@ -799,10 +808,17 @@ function mayChuMcp(ctx, thuMucApp, tuyChon) {
     // File tự đặt tên (ảnh chụp, nhật ký) ghi vào dữ liệu app, không rải ".playwright-mcp" vào thư mục dự án — kể cả ở
     // 👁 Chỉ đọc.
     const ra = `${hoSo}-ra`;
-    fs.mkdirSync(hoSo, { recursive: true });
     fs.mkdirSync(ra, { recursive: true });
+    // Có trình duyệt riêng của phòng (app tự mở, xem được trong app): MCP chỉ gắn vào qua CDP — không tự mở trình duyệt,
+    // không đụng hồ sơ; thoát thì chỉ ngắt kết nối, trình duyệt và tab còn nguyên cho lượt sau.
+    // Không có (mở không được): kiểu cũ — MCP tự mở Edge trên hồ sơ của phòng. Không bao giờ cả hai trên một hồ sơ.
+    const cdp = diaChiCdpHopLe(ctx.trinhDuyetCdp);
+    if (!cdp) fs.mkdirSync(hoSo, { recursive: true });
+    const thamSo = cdp
+      ? ["-y", "@playwright/mcp@0.0.86", "--cdp-endpoint", cdp, "--cdp-timeout", "15000", "--output-dir", ra]
+      : ["-y", "@playwright/mcp@0.0.86", "--browser", win ? "msedge" : "chromium", "--user-data-dir", hoSo, "--output-dir", ra];
     ds["trinh-duyet"] = {
-      ...qua("npx", ["-y", "@playwright/mcp@0.0.86", "--browser", win ? "msedge" : "chromium", "--user-data-dir", hoSo, "--output-dir", ra]),
+      ...qua("npx", thamSo),
       env: win ? { NoDefaultCurrentDirectoryInExePath: "1" } : {},
     };
   }
@@ -1890,6 +1906,8 @@ function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp,
       cwd,
       thuMucThem: (phong.thuMucThem || []).filter((d) => d && fs.existsSync(d)),
       mayTinh: phong.mayTinh || {},
+      // Endpoint CDP của trình duyệt riêng (chỉ tiến trình chính gán; mayChuMcp kiểm lại dạng).
+      trinhDuyetCdp: phong.trinhDuyetCdp,
       chiaAgent: !!phong.chiaAgent,
       // { khongGioiHan, so } — số agent con chạy song song người dùng đã tự đặt cho phòng; null = chưa đặt (giữ mặc định
       // của công cụ).
