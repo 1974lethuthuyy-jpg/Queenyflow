@@ -1,7 +1,12 @@
-const { app, BrowserWindow, ipcMain, shell, nativeTheme, dialog, Menu } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, nativeTheme, dialog, Menu, Tray, Notification, nativeImage } = require("electron");
 const { exec } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
+const chayNgam = require("./renderer/chay-ngam"); // chạy ngầm ở khay hệ thống (logic thuần, có kiểm thử)
+
+// Thông báo Windows (toast) cần AppUserModelId trùng lối tắt Start/Desktop do bộ cài tạo (= build.appId); đặt thật sớm,
+// trước khi có cửa sổ / thông báo nào.
+if (process.platform === "win32") app.setAppUserModelId(chayNgam.APP_USER_MODEL_ID);
 
 // App đổi tên "Phòng chat AI" → "Xóm Trọ AI": thư mục dữ liệu mặc định đi theo tên app (%APPDATA%\Xóm Trọ AI).
 // Máy đã dùng bản cũ thì dùng tiếp thư mục cũ để giữ phòng chat, cài đặt, mô phỏng. Phải chạy trước mọi
@@ -47,6 +52,8 @@ const DU_LIEU_MAC_DINH = {
     tenNguoiDung: "Bạn",
     dich: { nguon: "ollama", diaChi: "http://127.0.0.1:11434", model: "qwen3:8b", ai: "claude", modelAi: "", dichTrongCode: false, tuDong: false },
     giaoDien: { chuDe: "toi", mauNhan: "tim", mauNhanTuChon: "#8b7bff", nenToi: "#0b0d14", nenSang: "#f4f5fa", coChu: 15, matDo: "thoang", kieuTin: "bong-bong", thanhBen: true, banMau: 2 },
+    // Chạy ngầm: chayNgam, thongBaoKhiAn, moCungWindows, daBaoChayNgam (tiến trình chính giữ bản gốc, xem "chạy ngầm").
+    ...chayNgam.MAC_DINH,
   },
 };
 
@@ -106,6 +113,8 @@ function docDuLieu() {
       ...d.caiDat,
       dich: { ...DU_LIEU_MAC_DINH.caiDat.dich, ...(d.caiDat?.dich || {}) },
       giaoDien: chuanHoaGiaoDien(d.caiDat?.giaoDien),
+      // Dữ liệu cũ chưa có (hoặc hỏng): chạy ngầm bật, thông báo bật, mở cùng Windows tắt.
+      ...chayNgam.chuanHoaCaiDat(d.caiDat),
       ai: {},
     };
     for (const id of Object.keys(cli.AI_MAC_DINH)) caiDat.ai[id] = chuanHoaAi(id, d.caiDat?.ai?.[id]);
@@ -163,14 +172,16 @@ function moCuaSoLenh(lenh, tieuDe, env) {
 
 let cuaSoChinh = null;
 
-function taoCuaSo() {
-  const gd = docDuLieu().caiDat.giaoDien;
+// an: tạo cửa sổ ẩn (mở cùng Windows với "--an": chỉ có biểu tượng ở khay).
+function taoCuaSo({ an = false, giaoDien = null } = {}) {
+  const gd = giaoDien || docDuLieu().caiDat.giaoDien;
   const toi = apChuDeHeThong(gd.chuDe);
   const win = new BrowserWindow({
     width: 1280,
     height: 860,
     minWidth: 860,
     minHeight: 580,
+    show: !an,
     title: "Xóm Trọ AI",
     icon: path.join(__dirname, "renderer", "icon.png"),
     backgroundColor: toi ? gd.nenToi : gd.nenSang,
@@ -183,6 +194,9 @@ function taoCuaSo() {
       nodeIntegration: false,
       sandbox: true,
       spellcheck: false,
+      // Giao diện điều phối chat nhóm (AI gọi nhau), lưu dữ liệu và tiến độ trực tiếp: không được bị hãm khi cửa sổ
+      // ẩn xuống khay / thu nhỏ. (Kéo theo: document.hidden luôn false — trạng thái ẩn lấy từ "chay-ngam:cua-so".)
+      backgroundThrottling: false,
     },
   });
   win.loadFile(path.join(__dirname, "renderer", "index.html"));
@@ -192,6 +206,7 @@ function taoCuaSo() {
   });
   win.webContents.on("will-navigate", (e) => e.preventDefault());
   cuaSoChinh = win;
+  ganChayNgamChoCuaSo(win);
   win.on("closed", () => {
     if (cuaSoChinh === win) cuaSoChinh = null;
   });
@@ -201,9 +216,363 @@ const guiLen = (kenh, duLieu) => {
   if (cuaSoChinh && !cuaSoChinh.isDestroyed()) cuaSoChinh.webContents.send(kenh, duLieu);
 };
 
+// ---------------------------------------------------------------- chạy ngầm (khay hệ thống)
+// Bấm ✕ chỉ ẩn cửa sổ: lượt AI, mô phỏng, dịch, tải model vẫn chạy; biểu tượng ở khay để mở lại / Thoát hẳn.
+// Mọi đường thoát thật (Thoát hẳn, app.quit, Windows tắt máy / khởi động lại / đăng xuất, bộ cài đóng app để cập nhật)
+// đi qua cờ dangThoat nên không bao giờ bị ẩn hay bị hỏi lại. Dọn dẹp (dừng mô phỏng, dừng CLI) chỉ khi thoát thật.
+const TEN_APP = chayNgam.TEN_APP;
+let caiDatCN = chayNgam.chuanHoaCaiDat(null); // bản gốc của caiDat.chayNgam/thongBaoKhiAn/moCungWindows/daBaoChayNgam
+let khay = null;
+// Đang thoát thật: chỉ đặt khi chắc chắn thoát (before-quit, session-end, powerMonitor "shutdown", Thoát hẳn, chương
+// trình khác đóng app). KHÔNG đặt ở "query-session-end": Windows chỉ hỏi, việc tắt máy còn có thể bị hủy (app khác
+// chặn, người dùng bấm Cancel) — khi đó bấm ✕ vẫn phải ẩn như thường, không được thoát giết lượt AI đang chạy.
+let dangThoat = false;
+const boNhanDong = chayNgam.taoBoNhanDong();
+const boHanCheThongBao = chayNgam.taoBoHanChe();
+const hopThoaiDangMo = new Set(); // AbortController của các hộp thoại hỏi: đóng hết khi thoát thật
+const dangThoatApp = () => dangThoat;
+const coKhay = () => !!khay && !khay.isDestroyed();
+
+// Việc đang chạy: lượt AI (ai:hoi, kể cả lượt hỏi lại khi mất phiên), tải model, dịch; mô phỏng + AI viết kịch bản
+// do main-mo-phong.js đếm.
+const viecDangChay = { luotAi: 0, taiModel: 0, dich: 0 };
+// Phòng chat đang chạy chuỗi lượt (giao diện điều phối chat nhóm, báo qua "chay-ngam:phong-chay"): giữa hai lượt —
+// giao diện lưu dữ liệu rồi mới gọi AI kế — không có ai:hoi nào đang chạy nhưng phòng vẫn đang làm, nên vẫn tính.
+let soPhongChat = 0;
+function demViec() {
+  const mp = moPhong.demViec();
+  return { luotAi: Math.max(viecDangChay.luotAi, soPhongChat) + mp.vietKichBan, moPhong: mp.moPhong, taiModel: viecDangChay.taiModel, dich: viecDangChay.dich };
+}
+async function demTrong(loai, viec) {
+  viecDangChay[loai]++;
+  baoDoiViec();
+  try {
+    return await viec();
+  } finally {
+    viecDangChay[loai]--;
+    baoDoiViec();
+  }
+}
+let henKhay = null;
+function baoDoiViec() {
+  if (henKhay) return;
+  henKhay = setTimeout(() => {
+    henKhay = null;
+    capNhatKhay();
+  }, 120);
+}
+
+// Windows: file .ico nhiều cỡ (Windows tự chọn cỡ theo DPI). macOS / Linux: ảnh PNG nhỏ lấy từ chính file .ico.
+function taoAnhKhay() {
+  const fileIco = path.join(__dirname, "renderer", "icon.ico");
+  if (process.platform === "win32") return nativeImage.createFromPath(fileIco);
+  try {
+    const [mot, hai] = process.platform === "darwin" ? [16, 32] : [32, 64];
+    const ico = fs.readFileSync(fileIco);
+    const anh = nativeImage.createFromBuffer(Buffer.from(chayNgam.anhTuIco(ico, mot)), { scaleFactor: 1 });
+    const lon = chayNgam.anhTuIco(ico, hai);
+    if (lon) anh.addRepresentation({ scaleFactor: 2, buffer: Buffer.from(lon) });
+    if (!anh.isEmpty()) return anh;
+  } catch {
+    // .ico hỏng: dùng ảnh PNG lớn thu nhỏ
+  }
+  return nativeImage.createFromPath(path.join(__dirname, "renderer", "icon.png")).resize({ width: 32, height: 32 });
+}
+let anhKhayDem = null;
+const anhKhay = () => (anhKhayDem ??= taoAnhKhay());
+let anhThongBaoDem = null;
+const anhThongBao = () => (anhThongBaoDem ??= nativeImage.createFromPath(path.join(__dirname, "renderer", "icon.png")));
+
+function taoKhay() {
+  try {
+    const anh = anhKhay();
+    if (anh.isEmpty()) throw new Error("không đọc được biểu tượng");
+    khay = new Tray(anh);
+    khay.on("click", () => hienCuaSo());
+    khay.on("double-click", () => hienCuaSo());
+    khay.on("balloon-click", () => {
+      const f = khiBamBongKhay;
+      khiBamBongKhay = null;
+      (f || hienCuaSo)();
+    });
+    capNhatKhay();
+  } catch {
+    // Không có khay hệ thống (vd. Linux không có vùng thông báo): bấm ✕ sẽ không ẩn mà hỏi / thu nhỏ.
+    khay = null;
+  }
+}
+
+let kyKhay = "";
+function capNhatKhay() {
+  if (!coKhay()) return;
+  const dem = demViec();
+  const chuThich = chayNgam.chuChuThich(dem);
+  const trangThai = chayNgam.dongTrangThai(dem);
+  const ky = `${chuThich}|${trangThai}|${caiDatCN.chayNgam}`;
+  if (ky === kyKhay) return;
+  kyKhay = ky;
+  khay.setToolTip(chuThich);
+  khay.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: `Mở ${TEN_APP}`, click: () => hienCuaSo() },
+      { type: "separator" },
+      { label: trangThai, enabled: false },
+      { type: "separator" },
+      { label: "Bấm ✕ thì chạy ngầm", type: "checkbox", checked: caiDatCN.chayNgam, click: (muc) => datCaiDatCN({ chayNgam: muc.checked }) },
+      { type: "separator" },
+      { label: "Thoát hẳn", click: () => thoatHanCoHoi() },
+    ]),
+  );
+}
+
+function hienCuaSo() {
+  if (dangThoat) return;
+  if (!cuaSoChinh || cuaSoChinh.isDestroyed()) {
+    if (app.isReady()) taoCuaSo();
+    return;
+  }
+  if (cuaSoChinh.isMinimized()) cuaSoChinh.restore();
+  if (!cuaSoChinh.isVisible()) cuaSoChinh.show();
+  cuaSoChinh.focus();
+}
+
+// Ẩn xuống khay (không có khay thì thu nhỏ — không bao giờ ẩn vào hư không). Không dừng việc gì.
+function anCuaSo() {
+  const win = cuaSoChinh;
+  if (!win || win.isDestroyed()) return;
+  if (!coKhay()) {
+    win.minimize();
+    return;
+  }
+  win.hide();
+  if (!caiDatCN.daBaoChayNgam && baoLanDau()) datCaiDatCN({ daBaoChayNgam: true });
+}
+
+const dangXemCuaSo = () => !!cuaSoChinh && !cuaSoChinh.isDestroyed() && cuaSoChinh.isVisible() && !cuaSoChinh.isMinimized() && cuaSoChinh.isFocused();
+function trangThaiCuaSo() {
+  const win = cuaSoChinh;
+  if (!win || win.isDestroyed()) return { an: true, focus: false };
+  return { an: !win.isVisible() || win.isMinimized(), focus: win.isFocused() };
+}
+const baoTrangThaiCuaSo = () => guiLen("chay-ngam:cua-so", trangThaiCuaSo());
+
+// Hộp thoại gốc của hệ điều hành. Cửa sổ đang ẩn / thu nhỏ thì hiện hộp riêng (không gắn vào cửa sổ không nhìn thấy);
+// thoát thật thì tự đóng.
+async function hopThoai(tuyChon) {
+  const bo = new AbortController();
+  hopThoaiDangMo.add(bo);
+  try {
+    const cha = cuaSoChinh && !cuaSoChinh.isDestroyed() && cuaSoChinh.isVisible() && !cuaSoChinh.isMinimized() ? cuaSoChinh : null;
+    const opts = { title: TEN_APP, noLink: true, ...tuyChon, signal: bo.signal };
+    return cha ? await dialog.showMessageBox(cha, opts) : await dialog.showMessageBox(opts);
+  } finally {
+    hopThoaiDangMo.delete(bo);
+  }
+}
+const dongHopThoai = () => {
+  for (const bo of hopThoaiDangMo) bo.abort();
+};
+
+// Bấm ✕ khi tắt chạy ngầm (hoặc không có khay) mà đang có việc: Chạy ngầm / Thoát hẳn / Hủy.
+let dangHoiDong = false;
+async function hoiTruocKhiDong() {
+  if (dangHoiDong) return;
+  dangHoiDong = true;
+  try {
+    const h = chayNgam.cauHoiDong(demViec(), { coKhay: coKhay(), nenTang: process.platform });
+    const { response } = await hopThoai({ type: "warning", message: h.message, detail: h.detail, buttons: h.buttons, defaultId: h.defaultId, cancelId: h.cancelId });
+    if (dangThoatApp()) return;
+    if (response === 0) anCuaSo();
+    else if (response === 1) thoatHan();
+  } catch {
+    // hộp thoại lỗi: giữ nguyên cửa sổ
+  } finally {
+    dangHoiDong = false;
+  }
+}
+
+function thoatHan() {
+  dangThoat = true;
+  dongHopThoai();
+  app.quit();
+}
+
+// "Thoát hẳn" ở khay: đang có việc thì xác nhận trước.
+let dangHoiThoat = false;
+async function thoatHanCoHoi() {
+  if (dangThoat || dangHoiThoat) return;
+  const dem = demViec();
+  if (chayNgam.tongViec(dem) > 0) {
+    const h = chayNgam.cauHoiThoat(dem);
+    let response = h.cancelId;
+    dangHoiThoat = true;
+    try {
+      ({ response } = await hopThoai({ type: "warning", message: h.message, detail: h.detail, buttons: h.buttons, defaultId: h.defaultId, cancelId: h.cancelId }));
+    } catch {
+      return;
+    } finally {
+      dangHoiThoat = false;
+    }
+    if (response !== 0 || dangThoat) return;
+  }
+  thoatHan();
+}
+
+// Thông báo của hệ điều hành; bấm vào thì chạy khiBam. Windows: thông báo toast hỏng (vd. thiếu lối tắt có
+// AppUserModelId) thì dùng bóng thông báo của biểu tượng khay.
+let khiBamBongKhay = null;
+const thongBaoDangGiu = []; // giữ tham chiếu để còn nhận được "click" khi thông báo đã vào Trung tâm thông báo
+function hienThongBao({ title, body, khiBam = null }) {
+  const quaKhay = () => {
+    if (process.platform !== "win32" || !coKhay()) return false;
+    try {
+      khiBamBongKhay = khiBam;
+      khay.displayBalloon({ title: chayNgam.catKyTu(title, chayNgam.TOI_DA_TIEU_DE), content: chayNgam.catKyTu(body, chayNgam.TOI_DA_NOI_DUNG), iconType: "custom", icon: anhKhay() });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  let hoTro = false;
+  try {
+    hoTro = Notification.isSupported();
+  } catch {
+    hoTro = false;
+  }
+  if (!hoTro) return quaKhay();
+  try {
+    const n = new Notification({ title, body, icon: anhThongBao() });
+    n.on("click", () => khiBam?.());
+    n.on("failed", () => quaKhay());
+    thongBaoDangGiu.push(n);
+    if (thongBaoDangGiu.length > 20) thongBaoDangGiu.shift();
+    n.show();
+    return true;
+  } catch {
+    return quaKhay();
+  }
+}
+
+// Lần đầu bấm ✕ ẩn app: báo app vẫn chạy ở khay. Windows dùng bóng thông báo của chính biểu tượng khay (chỉ đúng chỗ,
+// không cần lối tắt); nơi khác dùng thông báo thường.
+function baoLanDau() {
+  const { title, body } = chayNgam.thongBaoLanDau(process.platform);
+  if (process.platform === "win32" && coKhay()) {
+    try {
+      khiBamBongKhay = hienCuaSo;
+      khay.displayBalloon({ title, content: body, iconType: "custom", icon: anhKhay() });
+      return true;
+    } catch {
+      // thử thông báo thường
+    }
+  }
+  return hienThongBao({ title, body, khiBam: hienCuaSo });
+}
+
+// Lượt AI xong / mô phỏng kết thúc mà người dùng không xem cửa sổ: báo một lần, mỗi phòng tối đa một lần mỗi ~10 giây.
+// Bấm vào thông báo: hiện cửa sổ và mở đúng phòng.
+function thongBaoKhiAn(tt) {
+  if (dangThoatApp() || !caiDatCN.thongBaoKhiAn || dangXemCuaSo()) return false;
+  if (!boHanCheThongBao.duoc(String(tt.phongId))) return false;
+  const { title, body } = chayNgam.noiDungThongBao(tt);
+  return hienThongBao({
+    title,
+    body,
+    khiBam: () => {
+      hienCuaSo();
+      guiLen("chay-ngam:mo-phong", { phongId: tt.phongId });
+    },
+  });
+}
+
+function trangThaiChayNgam() {
+  return { ...caiDatCN, coKhay: coKhay(), nenTang: process.platform, moCungMayDuoc: process.platform === "win32", cuaSo: trangThaiCuaSo() };
+}
+
+// Đổi cài đặt chạy ngầm (từ hộp thoại hoặc từ khay): tiến trình chính giữ bản gốc, mọi lần lưu du-lieu.json đều mang
+// theo bản này, giao diện được báo để cập nhật + lưu ngay.
+function datCaiDatCN(moi = {}) {
+  const truoc = caiDatCN;
+  const tron = { ...caiDatCN };
+  for (const k of Object.keys(chayNgam.MAC_DINH)) if (typeof moi?.[k] === "boolean") tron[k] = moi[k];
+  caiDatCN = chayNgam.chuanHoaCaiDat(tron);
+  if (caiDatCN.moCungWindows !== truoc.moCungWindows) apDungMoCungMay();
+  capNhatKhay();
+  guiLen("chay-ngam:cai-dat", { ...caiDatCN });
+  return trangThaiChayNgam();
+}
+
+// Mở cùng Windows (chỉ Windows): khóa Run của người dùng chạy "Xom Tro AI.exe --an".
+const thamSoMoCung = () => chayNgam.thamSoMoCungMay({ daDongGoi: app.isPackaged, duongDanApp: app.getAppPath() });
+function apDungMoCungMay() {
+  if (process.platform !== "win32") return;
+  try {
+    app.setLoginItemSettings({ openAtLogin: !!caiDatCN.moCungWindows, args: thamSoMoCung() });
+  } catch {
+    // không ghi được registry: bỏ qua
+  }
+}
+// Lúc mở app: khóa Run khác cài đặt (mất, hoặc app đổi chỗ cài) thì ghi lại; đã có đúng thì để yên (người dùng có thể
+// đã tắt nó trong Task Manager — không tự bật lại).
+function dongBoMoCungMay() {
+  if (process.platform !== "win32") return;
+  try {
+    if (!!app.getLoginItemSettings({ args: thamSoMoCung() }).openAtLogin !== !!caiDatCN.moCungWindows) apDungMoCungMay();
+  } catch {
+    // bỏ qua
+  }
+}
+
+// Gắn vào cửa sổ chính: bấm ✕, Windows tắt máy / đăng xuất, báo trạng thái ẩn/hiện cho giao diện.
+function ganChayNgamChoCuaSo(win) {
+  // Windows: nút ✕ của app không đi qua thông điệp nào; Alt+F4 / thanh tác vụ có SC_CLOSE trước WM_CLOSE. WM_CLOSE
+  // không kèm SC_CLOSE = chương trình khác đóng app (bộ cài/gỡ app khi cập nhật, taskkill, Task Manager): thoát thật.
+  if (process.platform === "win32" && typeof win.hookWindowMessage === "function") {
+    try {
+      win.hookWindowMessage(chayNgam.WM_SYSCOMMAND, (wParam) => {
+        if (chayNgam.laLenhDong(wParam)) boNhanDong.lenhDong();
+      });
+      win.hookWindowMessage(chayNgam.WM_CLOSE, () => boNhanDong.wmClose());
+    } catch {
+      // bỏ qua: chỉ mất khả năng phân biệt
+    }
+  }
+  win.on("close", (e) => {
+    if (dangThoatApp()) return;
+    if (boNhanDong.dongTuNgoai()) {
+      dangThoat = true; // đóng cửa sổ → window-all-closed → thoát, có dọn dẹp
+      return;
+    }
+    const qd = chayNgam.quyetDinhDong({ chayNgam: caiDatCN.chayNgam, dangThoat: false, soViec: chayNgam.tongViec(demViec()), coKhay: coKhay() });
+    if (qd === "thoat") return;
+    e.preventDefault();
+    if (qd === "an") anCuaSo();
+    else hoiTruocKhiDong();
+  });
+  // Windows tắt máy / khởi động lại / đăng xuất: không bao giờ chặn ("query-session-end" không được gọi preventDefault,
+  // cũng không coi là đang thoát vì còn có thể bị hủy). "session-end" là chắc chắn: dọn dẹp ngay (Windows sẽ đóng app
+  // ngay sau đó).
+  win.on("session-end", () => {
+    dangThoat = true;
+    dongHopThoai();
+    moPhong.dungTatCa();
+    cli.dungTatCa();
+    app.quit();
+  });
+  for (const ten of ["show", "hide", "minimize", "restore", "focus", "blur"]) win.on(ten, baoTrangThaiCuaSo);
+  win.webContents.on("did-finish-load", baoTrangThaiCuaSo);
+  // Giao diện tải lại / sập / bị hủy: các chuỗi lượt nó điều phối không còn nữa.
+  const boPhongChat = () => {
+    soPhongChat = 0;
+    baoDoiViec();
+  };
+  for (const ten of ["did-navigate", "render-process-gone", "destroyed"]) win.webContents.on(ten, boPhongChat);
+}
+
 // ---------------------------------------------------------------- dữ liệu
 ipcMain.handle("du-lieu:doc", () => {
   const d = docDuLieu();
+  Object.assign(d.caiDat, caiDatCN);
   if (canhBaoDuLieu) {
     d.canhBaoDuLieu = canhBaoDuLieu;
     canhBaoDuLieu = null;
@@ -211,8 +580,23 @@ ipcMain.handle("du-lieu:doc", () => {
   return d;
 });
 ipcMain.handle("du-lieu:luu", (_e, d) => {
+  // Cài đặt chạy ngầm: bản của tiến trình chính là bản đúng (có thể vừa đổi ở khay mà giao diện chưa kịp nhận).
+  if (d?.caiDat && typeof d.caiDat === "object") Object.assign(d.caiDat, caiDatCN);
   luuDuLieu(d);
   return true;
+});
+
+// ---------------------------------------------------------------- chạy ngầm
+ipcMain.handle("chay-ngam:doc", () => trangThaiChayNgam());
+ipcMain.handle("chay-ngam:dat", (_e, moi) => datCaiDatCN(moi));
+ipcMain.handle("chay-ngam:hien", () => {
+  hienCuaSo();
+  return true;
+});
+ipcMain.on("chay-ngam:phong-chay", (e, n) => {
+  if (!cuaSoChinh || cuaSoChinh.isDestroyed() || e.sender !== cuaSoChinh.webContents) return;
+  soPhongChat = Math.max(0, Math.floor(Number(n)) || 0);
+  baoDoiViec();
 });
 
 // ---------------------------------------------------------------- hạn mức gói (5 giờ / tuần)
@@ -262,9 +646,18 @@ ipcMain.handle("han-muc:lam-moi", (_e, id) => (id ? lamMoiHanMuc(id) : lamMoiTat
 let henCodex = null;
 
 // ---------------------------------------------------------------- AI
-// phong: { id, thuMuc, thuMucThem, quyen, mayTinh, chiaAgent, soAgentToiDa, agentKhongGioiHan, agentDaDat, dungKetNoi, phien }
-// do giao diện gửi lên.
-ipcMain.handle("ai:hoi", async (_e, { id, maYeuCau, phong, promptDayDu, promptTiep }) => {
+// phong: { id, ten, thuMuc, thuMucThem, quyen, mayTinh, chiaAgent, soAgentToiDa, agentKhongGioiHan, agentDaDat, dungKetNoi,
+// phien } do giao diện gửi lên. Mỗi lượt là một việc đang chạy (khay hệ thống) tới khi xong hẳn, kể cả lượt hỏi lại khi
+// mất phiên; xong mà người dùng không xem cửa sổ thì báo (chỉ lượt của phòng chat thật — có tên phòng).
+ipcMain.handle("ai:hoi", (_e, yeuCau) =>
+  demTrong("luotAi", async () => {
+    const kq = await hoiAi(yeuCau || {});
+    const phong = yeuCau?.phong;
+    if (kq && !kq.daDung && phong?.ten) thongBaoKhiAn({ loai: "chat", phongId: phong.id, tenPhong: phong.ten, ai: yeuCau.id, ok: !!kq.ok, text: kq.text });
+    return kq;
+  }),
+);
+async function hoiAi({ id, maYeuCau, phong, promptDayDu, promptTiep }) {
   const cauHinh = docDuLieu().caiDat.ai[id];
   if (!cauHinh) return { ok: false, text: `Không biết AI "${id}".` };
   const onSuKien = (ev) => {
@@ -288,7 +681,7 @@ ipcMain.handle("ai:hoi", async (_e, { id, maYeuCau, phong, promptDayDu, promptTi
     }, 1500);
   }
   return kq;
-});
+}
 ipcMain.handle("ai:dung", (_e, maYeuCau) => {
   if (maYeuCau) cli.dung(maYeuCau);
   else cli.dungTatCa();
@@ -369,28 +762,32 @@ ipcMain.handle("dich:kiem-tra", (_e, diaChi) => dichVu().kiemTraOllama({ diaChi:
 ipcMain.handle("dich:goi-y", () => dichVu().MODEL_GOI_Y || []);
 ipcMain.handle("dich:cai-ollama", () => shell.openExternal("https://ollama.com/download"));
 // Tải model (vài GB): giữ bộ hủy để nút "Hủy tải" dừng được; tải lại sau đó Ollama nối tiếp phần đã tải.
+// Đang tải = một việc đang chạy (bấm ✕ chỉ ẩn app, tải vẫn tiếp).
 let boHuyTaiModel = null;
-ipcMain.handle("dich:tai-model", async (_e, { model, diaChi }) => {
-  boHuyTaiModel?.abort();
-  const bo = new AbortController();
-  boHuyTaiModel = bo;
-  try {
-    return await dichVu().taiModel({
-      diaChi: diaChi || docDuLieu().caiDat.dich.diaChi,
-      model,
-      signal: bo.signal,
-      onTienDo: (t) => guiLen("dich:tai-tien-do", { model, ...t }),
-    });
-  } finally {
-    if (boHuyTaiModel === bo) boHuyTaiModel = null;
-  }
-});
+ipcMain.handle("dich:tai-model", (_e, { model, diaChi }) =>
+  demTrong("taiModel", async () => {
+    boHuyTaiModel?.abort();
+    const bo = new AbortController();
+    boHuyTaiModel = bo;
+    try {
+      return await dichVu().taiModel({
+        diaChi: diaChi || docDuLieu().caiDat.dich.diaChi,
+        model,
+        signal: bo.signal,
+        onTienDo: (t) => guiLen("dich:tai-tien-do", { model, ...t }),
+      });
+    } finally {
+      if (boHuyTaiModel === bo) boHuyTaiModel = null;
+    }
+  }),
+);
 ipcMain.handle("dich:huy-tai-model", () => {
   boHuyTaiModel?.abort();
   return true;
 });
 ipcMain.handle("dich:la-tieng-anh", (_e, text) => !!dichVu().laTiengAnh?.(String(text || "")));
-ipcMain.handle("dich:chay", (_e, { ma, loai, text, ngonNguCode }) => {
+ipcMain.handle("dich:chay", (_e, yeuCau) => demTrong("dich", () => chayDich(yeuCau || {})));
+function chayDich({ ma, loai, text, ngonNguCode }) {
   const d = docDuLieu().caiDat;
   const cauHinh = { ...d.dich, ngonNguCode };
   return dichVu().chay({
@@ -421,7 +818,7 @@ ipcMain.handle("dich:chay", (_e, { ma, loai, text, ngonNguCode }) => {
       return { ok: kq.ok, text: kq.text };
     },
   });
-});
+}
 ipcMain.handle("dich:huy", (_e, ma) => {
   dichVu().huy(ma);
   cli.dung(`dich${String(ma || "").replace(/[^\w-]/g, "")}`);
@@ -429,7 +826,30 @@ ipcMain.handle("dich:huy", (_e, ma) => {
 });
 
 // ---------------------------------------------------------------- mô phỏng
-moPhong.dangKy({ ipcMain, dialog, shell, app, cli, docDuLieu, thuMucApp, guiLen, layCuaSo: () => cuaSoChinh });
+// Tên phòng mô phỏng do người dùng đặt (nằm trong du-lieu.json của giao diện).
+function tenPhongDaLuu(phongId) {
+  try {
+    return docDuLieu().phong.find((p) => p?.id === phongId)?.ten || "";
+  } catch {
+    return "";
+  }
+}
+moPhong.dangKy({
+  ipcMain,
+  dialog,
+  shell,
+  app,
+  cli,
+  docDuLieu,
+  thuMucApp,
+  guiLen,
+  layCuaSo: () => cuaSoChinh,
+  onDoiViec: baoDoiViec,
+  // Mô phỏng chạy xong lúc app đang ẩn: báo (người dùng tự bấm Dừng thì thôi).
+  onKetThuc: ({ phongId, ketQua, lyDo, ten }) => {
+    if (ketQua !== "nguoi-dung-dung") thongBaoKhiAn({ loai: "mo-phong", phongId, tenPhong: tenPhongDaLuu(phongId) || ten, ketQua, lyDo });
+  },
+});
 
 // File .bat chạy nhanh: "Xom Tro AI.exe" --mo-phong "<kịch bản>" [--chay] … — chỉ một bản app chạy.
 let thamSoCho = moPhong.thamSoKhoiDong(process.argv, process.cwd());
@@ -443,10 +863,9 @@ ipcMain.handle("khoi-dong:tham-so", () => {
 const coKhoa = app.requestSingleInstanceLock();
 if (!coKhoa) app.quit();
 app.on("second-instance", (_e, argv, thuMucChay) => {
-  if (cuaSoChinh) {
-    if (cuaSoChinh.isMinimized()) cuaSoChinh.restore();
-    cuaSoChinh.focus();
-  }
+  // Mở lại app (menu Start, Desktop, file .bat) trong lúc app đang chạy ngầm: hiện lại cửa sổ đang ẩn.
+  // Lần chạy "--an" (mở cùng Windows) thì để yên ở khay.
+  if (!chayNgam.moAn(argv)) hienCuaSo();
   // Đường dẫn tương đối tính theo thư mục của lần chạy thứ hai (thư mục chứa file .bat).
   const t = moPhong.thamSoKhoiDong(argv, thuMucChay);
   if (!t) return;
@@ -458,20 +877,55 @@ app.whenReady().then(() => {
   if (!coKhoa) return;
   // Bỏ menu mặc định của Electron: Ctrl+W không đóng app, Ctrl+R không tải lại giữa lúc AI đang chạy.
   Menu.setApplicationMenu(null);
-  taoCuaSo();
+  const duLieu = docDuLieu();
+  caiDatCN = chayNgam.chuanHoaCaiDat(duLieu.caiDat);
+  // Mở cùng Windows ("--an") hoặc macOS mở lúc đăng nhập: chỉ có biểu tượng ở khay, cửa sổ ẩn.
+  let moAn = chayNgam.moAn(process.argv);
+  if (process.platform === "darwin") {
+    try {
+      moAn ||= !!app.getLoginItemSettings().wasOpenedAtLogin;
+    } catch {
+      // bỏ qua
+    }
+  }
+  taoKhay();
+  taoCuaSo({ an: moAn && coKhay(), giaoDien: duLieu.caiDat.giaoDien });
+  // Không có khay: không bao giờ ẩn vào hư không — mở cửa sổ ở dạng thu nhỏ.
+  if (moAn && !coKhay()) cuaSoChinh?.minimize();
+  dongBoMoCungMay();
+  // Linux / macOS tắt máy: thoát thật, không hỏi, không chặn (Windows: "session-end" của cửa sổ).
+  try {
+    require("electron").powerMonitor.on("shutdown", () => {
+      dangThoat = true;
+      dongHopThoai();
+      app.quit();
+    });
+  } catch {
+    // nền tảng không hỗ trợ
+  }
   // Hạn mức: đọc lúc mở app rồi mỗi 10 phút (không tốn lượt model).
   setTimeout(() => lamMoiTatCa().catch(() => {}), 4000);
   setInterval(() => lamMoiTatCa().catch(() => {}), 10 * 60_000).unref?.();
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) taoCuaSo();
-  });
+  // macOS: bấm biểu tượng ở Dock khi cửa sổ đang ẩn / đã đóng.
+  app.on("activate", () => hienCuaSo());
 });
 
+// Thoát thật (Thoát hẳn, app.quit(), Cmd+Q, tắt máy): đánh dấu trước khi cửa sổ đóng để sự kiện "close" không ẩn / hỏi,
+// rồi mới dọn dẹp. Ẩn xuống khay thì không bao giờ tới đây.
 app.on("before-quit", () => {
+  dangThoat = true;
+  dongHopThoai();
   moPhong.dungTatCa();
   cli.dungTatCa();
 });
 
+app.on("will-quit", () => {
+  clearTimeout(henKhay);
+  if (coKhay()) khay.destroy(); // Windows: không để lại biểu tượng "ma" ở khay
+  khay = null;
+});
+
+// Chỉ xảy ra khi cửa sổ đóng thật (đang thoát, hoặc tắt chạy ngầm và không có việc gì): ẩn xuống khay không đóng cửa sổ.
 app.on("window-all-closed", () => {
   moPhong.dungTatCa();
   cli.dungTatCa();

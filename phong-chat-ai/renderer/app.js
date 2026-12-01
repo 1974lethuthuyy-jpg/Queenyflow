@@ -33,6 +33,7 @@
   PCA.ganSuKien();
   PCA.ganSuKienMoPhong();
   PCA.ganHanMuc();
+  PCA.ganChayNgam();
   PCA.veBocCuc();
   PCA.veThanhBen();
   for (const id of PCA.aiDangBat()) PCA.kiemTraAi(id);

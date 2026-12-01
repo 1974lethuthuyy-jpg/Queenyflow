@@ -213,6 +213,7 @@
         maYeuCau: run.ma,
         phong: {
           id: p.id,
+          ten: p.ten, // cho thông báo "Claude trả lời trong «…»" khi app đang chạy ngầm
           thuMuc: p.thuMuc,
           thuMucThem: p.thuMucThem || [],
           quyen: p.quyen || "chat",
@@ -238,6 +239,7 @@
     if (!p || PCA.chay.get(phongId)?.dangBan) return;
     const run = { dangBan: true, daBamDung: false, ma: null, aiDangLam: null, live: null };
     PCA.chay.set(phongId, run);
+    PCA.baoPhongChay?.();
     PCA.capNhatPhong(phongId, "chay");
     const toiDa = Number(PCA.duLieu.caiDat.soLuotTuDongToiDa ?? 4);
     let tuDong = 0;
@@ -289,6 +291,7 @@
       }
     } finally {
       PCA.chay.delete(phongId);
+      PCA.baoPhongChay?.();
       PCA.capNhatPhong(phongId, "chay");
     }
   };

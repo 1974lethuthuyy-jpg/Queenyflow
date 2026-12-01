@@ -3,6 +3,7 @@
 //   build/icon.png      — 512 px
 //   renderer/logo.svg   — logo ở thanh bên trong app
 //   renderer/icon.png   — 256 px, biểu tượng cửa sổ
+//   renderer/icon.ico   — bản sao build/icon.ico cho biểu tượng ở khay hệ thống (chạy ngầm)
 // Có build/logo-nho.svg (bản giản lược cho cỡ nhỏ) thì dùng nó cho các cỡ ≤ 32 px.
 // Cách chạy (trong thư mục phong-chat-ai):  node scripts/tao-icon.js
 "use strict";
@@ -54,11 +55,13 @@ function taoIco(anh) {
   const png512 = await ve(512);
   await trinhDuyet.close();
 
-  fs.writeFileSync(path.join(GOC, "build", "icon.ico"), taoIco(anh));
+  const ico = taoIco(anh);
+  fs.writeFileSync(path.join(GOC, "build", "icon.ico"), ico);
+  fs.writeFileSync(path.join(GOC, "renderer", "icon.ico"), ico);
   fs.writeFileSync(path.join(GOC, "build", "icon.png"), png512);
   fs.writeFileSync(path.join(GOC, "renderer", "icon.png"), anh.find((a) => a.co === 256).png);
   fs.copyFileSync(SVG, path.join(GOC, "renderer", "logo.svg"));
-  console.log(`Đã tạo build/icon.ico (${CO_ICO.join(", ")} px), build/icon.png, renderer/icon.png, renderer/logo.svg`);
+  console.log(`Đã tạo build/icon.ico (${CO_ICO.join(", ")} px), build/icon.png, renderer/icon.png, renderer/icon.ico, renderer/logo.svg`);
 })().catch((e) => {
   console.error(e);
   process.exit(1);

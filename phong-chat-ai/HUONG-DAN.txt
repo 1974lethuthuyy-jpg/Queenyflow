@@ -15,8 +15,15 @@ TÀI KHOẢN GÓI THÁNG của bạn (không cần API key):
 - Windows báo "Windows protected your PC": bấm "More info" -> "Run anyway" (app chưa có chữ ký số).
 - App cài vào %LOCALAPPDATA%\Programs\xom-tro-ai\. Thư mục "kich-ban-mau" trong đó có sẵn các file kịch bản
   mô phỏng mẫu + HUONG-DAN-KICH-BAN.txt (nút "💾 Lưu bộ file mẫu + hướng dẫn ra máy" chép chúng ra chỗ dễ tìm).
-- Cài bản mới: chạy file Setup mới, app tự cập nhật, giữ nguyên dữ liệu.
+- Cài bản mới: chạy file Setup mới (app đang chạy ngầm cũng được bộ cài tự đóng), app tự cập nhật, giữ nguyên dữ liệu.
 - Gỡ app: Settings -> Apps -> "Xóm Trọ AI" -> Uninstall. Phòng chat và cài đặt vẫn được giữ lại trên máy.
+- CHẠY NGẦM: bấm ✕ chỉ ẨN cửa sổ, app vẫn chạy ở khay hệ thống (góc phải dưới thanh tác vụ, cạnh đồng hồ; có thể
+  nằm trong mũi tên ^). AI đang trả lời, mô phỏng, dịch, tải model vẫn chạy tiếp — lỡ tay đóng cũng không mất gì.
+  Mở lại: bấm biểu tượng Xóm Trọ AI ở khay (hoặc mở app lại từ Desktop / Start). Tắt hẳn: chuột phải biểu tượng ->
+  "Thoát hẳn" (đang có việc chạy thì app hỏi lại). AI trả lời lúc app đang ẩn thì Windows hiện thông báo, bấm vào là
+  mở đúng phòng. Đổi trong Kết nối AI -> "⚙ Chạy ngầm": tắt "Bấm ✕ thì chạy ngầm" thì ✕ là thoát app (đang có AI
+  chạy thì app hỏi trước: Chạy ngầm / Thoát hẳn / Hủy); tắt thông báo; hoặc bật "Mở cùng Windows" (bật máy là app tự
+  chạy ngầm ở khay, không mở cửa sổ). Tắt máy / khởi động lại / đăng xuất Windows thì app tự thoát, không chặn.
 
 
 2. KẾT NỐI AI (nút "Kết nối AI" góc dưới trái)

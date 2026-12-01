@@ -118,9 +118,11 @@
       daBao.add(khoa);
       const text = `${AI[id].ten} đã dùng ${Math.round(c.phanTram)}% ${String(c.nhan || c.khoa).toLowerCase()}${c.datLaiLuc ? ` — reset sau ${thoiGianCon(c.datLaiLuc)}` : ""}.`;
       PCA.bao(text, nguong >= 95 ? "loi" : "");
-      if (document.hidden && "Notification" in window) {
+      // Người dùng không xem app (ẩn ở khay, thu nhỏ, đang ở cửa sổ khác): báo bằng thông báo của hệ điều hành.
+      if (PCA.khongXemApp() && "Notification" in window) {
         try {
-          new Notification("Xóm Trọ AI — hạn mức", { body: text, silent: false });
+          const n = new Notification("Xóm Trọ AI — hạn mức", { body: text, silent: false });
+          n.onclick = () => window.api.chayNgam?.hienCuaSo();
         } catch {
           // không có quyền thông báo
         }

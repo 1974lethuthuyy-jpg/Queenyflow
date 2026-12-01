@@ -331,6 +331,7 @@
     };
     veChung();
     nd.appendChild(chung);
+    nd.appendChild(PCA.taoKhoiChayNgam());
     const h = PCA.moHop({
       tieuDe: "Kết nối AI",
       moTa: `App dùng công cụ chính chủ của từng hãng, đăng nhập bằng <b>tài khoản gói tháng</b> — không cần API key. Bấm <b>Cài đặt</b> → <b>Đăng nhập</b> → <b>Thử kết nối</b>; ${
@@ -340,6 +341,57 @@
       rong: 760,
     });
     if (tapTrung) setTimeout(() => nd.querySelector(".tap-trung")?.scrollIntoView({ block: "center" }), 50);
+  };
+
+  // ---------------------------------------------------------------- ⚙ Chạy ngầm (trong Kết nối AI)
+  // Tiến trình chính giữ bản gốc của cài đặt (khay cũng đổi được ô "Bấm ✕ thì chạy ngầm"): đọc / ghi qua chayNgam.doc/dat,
+  // và vẽ lại khi khay đổi (PCA.ngheChayNgam).
+  PCA.taoKhoiChayNgam = () => {
+    const hop = el("div", "khoi-cai-dat khoi-chay-ngam");
+    const cd = PCA.duLieu.caiDat;
+    let tt = { ...(window.chayNgam?.chuanHoaCaiDat(cd) || cd), coKhay: true, nenTang: window.api.nenTang, moCungMayDuoc: window.api.nenTang === "win32" };
+    const ve = () => {
+      const noiKhay = window.chayNgam?.viTriKhay(tt.nenTang) || "khay hệ thống";
+      const o = (k, nhan, ghi) =>
+        `<label class="hang-bat"><input type="checkbox" data-k="${k}" ${tt[k] ? "checked" : ""}> ${nhan}</label><p class="chu-mo ghi-chay-ngam">${ghi}</p>`;
+      hop.innerHTML = `<h3>⚙ Chạy ngầm</h3>
+        ${o(
+          "chayNgam",
+          "Bấm ✕ thì chạy ngầm ở khay hệ thống",
+          tt.coKhay
+            ? `Đóng cửa sổ không dừng gì: AI đang trả lời, mô phỏng, dịch, tải model vẫn chạy tiếp. Mở lại bằng biểu tượng ở ${maHoa(noiKhay)}; chuột phải biểu tượng → <b>Thoát hẳn</b> để tắt hẳn. Tắt ô này thì ✕ là thoát app — nhưng đang có AI chạy thì app hỏi lại trước.`
+            : "Máy này không có khay hệ thống nên ✕ không ẩn được app: đang có AI chạy thì app hỏi trước (Chạy ngầm = thu nhỏ cửa sổ).",
+        )}
+        ${o("thongBaoKhiAn", "Thông báo khi AI trả lời lúc app đang ẩn", "Khi bạn không xem cửa sổ app, AI trả lời xong (hoặc lỗi) hay mô phỏng kết thúc thì hiện thông báo; bấm vào là mở đúng phòng. Mỗi phòng tối đa một thông báo mỗi 10 giây.")}
+        ${tt.moCungMayDuoc ? o("moCungWindows", "Mở cùng Windows, chạy ngầm", "Bật máy là app tự chạy ở khay hệ thống, không mở cửa sổ — sẵn sàng khi bạn cần.") : ""}`;
+    };
+    hop.addEventListener("change", async (e) => {
+      const k = e.target.dataset?.k;
+      if (!k) return;
+      e.target.disabled = true;
+      try {
+        tt = { ...tt, ...(await window.api.chayNgam.dat({ [k]: e.target.checked })) };
+      } catch {
+        PCA.bao("Không lưu được cài đặt chạy ngầm.", "loi");
+      }
+      ve();
+    });
+    // Đổi ở khay (hoặc tiến trình chính) khi hộp đang mở: vẽ lại; hộp đã đóng thì thôi nghe.
+    const nghe = (c) => {
+      if (!hop.isConnected) return PCA.ngheChayNgam.delete(nghe);
+      tt = { ...tt, ...c };
+      ve();
+    };
+    PCA.ngheChayNgam.add(nghe);
+    ve();
+    window.api.chayNgam
+      ?.doc()
+      .then((x) => {
+        tt = { ...tt, ...x };
+        ve();
+      })
+      .catch(() => {});
+    return hop;
   };
 
   PCA.moHopCaiUv = () => {

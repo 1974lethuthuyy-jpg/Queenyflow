@@ -1957,6 +1957,12 @@ label.hang-bat {
   margin-top: 6px;
 }
 
+/* ⚙ Chạy ngầm (trong Kết nối AI): lời giải thích thụt vào dưới từng ô */
+.khoi-chay-ngam .ghi-chay-ngam {
+  margin: -4px 0 2px 26px;
+  line-height: 1.45;
+}
+
 .cong-tac {
   position: relative;
   width: 42px;

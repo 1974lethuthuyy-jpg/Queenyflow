@@ -473,6 +473,40 @@
     });
   };
 
+  // ---------------------------------------------------------------- chạy ngầm (khay hệ thống)
+  // Cửa sổ không bị hãm khi ẩn (backgroundThrottling tắt) nên document.hidden luôn false: trạng thái ẩn / được chọn
+  // lấy từ tiến trình chính.
+  PCA.cuaSo = { an: false, focus: true };
+  PCA.khongXemApp = () => document.hidden || PCA.cuaSo.an || !PCA.cuaSo.focus;
+  PCA.ngheChayNgam = new Set(); // hộp thoại đang mở muốn biết khi cài đặt chạy ngầm đổi (vd. tick ở khay)
+  // Báo tiến trình chính số phòng chat đang chạy: giữa hai lượt (giao diện lưu rồi mới gọi AI kế) tiến trình chính không
+  // thấy lượt nào đang chạy, nhưng phòng vẫn đang làm — bấm ✕ / Thoát hẳn lúc đó vẫn phải hỏi.
+  PCA.baoPhongChay = () => window.api.chayNgam?.baoPhongChay?.(PCA.chay.size);
+  // Mở phòng từ thông báo: phòng đang ở một khung thì chọn khung đó, chưa thì mở vào khung đang chọn.
+  PCA.moPhongTuThongBao = (phongId) => {
+    if (!phongId || !PCA.phong(phongId)) return;
+    const k = PCA.bocCuc.khung.find((x) => x.phongId === phongId);
+    if (k) PCA.chonKhung(k.id);
+    else PCA.moPhong(phongId);
+  };
+  PCA.ganChayNgam = () => {
+    const cn = window.api.chayNgam;
+    if (!cn) return;
+    const datCuaSo = (s) => (PCA.cuaSo = { an: !!s?.an, focus: s?.focus !== false });
+    cn.onCuaSo(datCuaSo);
+    // Trạng thái lúc này (vd. mở cùng Windows: cửa sổ ẩn từ đầu); thay đổi sau đó tới qua onCuaSo theo đúng thứ tự.
+    cn.doc()
+      .then((x) => x?.cuaSo && datCuaSo(x.cuaSo))
+      .catch(() => {});
+    cn.onCaiDat((c) => {
+      if (!c || typeof c !== "object") return;
+      Object.assign(PCA.duLieu.caiDat, c);
+      PCA.luuNgay().catch(() => {});
+      for (const f of PCA.ngheChayNgam) f(c);
+    });
+    cn.onMoPhong((t) => PCA.moPhongTuThongBao(t?.phongId));
+  };
+
   // Popover dùng chung (chọn model, nhân vật…). Đóng khi bấm ra ngoài / Esc.
   let popHienTai = null;
   PCA.moPopover = (neo, noiDung, { rong = 300 } = {}) => {

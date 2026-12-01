@@ -96,4 +96,16 @@ contextBridge.exposeInMainWorld("api", {
   // khởi động từ file .bat
   thamSoKhoiDong: goi("khoi-dong:tham-so"),
   onThamSoMoi: (cb) => nghe("khoi-dong:tham-so-moi", cb),
+
+  // chạy ngầm ở khay hệ thống (tiến trình chính giữ cài đặt)
+  chayNgam: {
+    doc: goi("chay-ngam:doc"),
+    dat: goi("chay-ngam:dat"),
+    hienCuaSo: goi("chay-ngam:hien"),
+    // Số phòng chat đang chạy chuỗi lượt (chat nhóm do giao diện điều phối): giữa hai lượt AI vẫn là việc đang chạy.
+    baoPhongChay: (n) => ipcRenderer.send("chay-ngam:phong-chay", n),
+    onCaiDat: (cb) => nghe("chay-ngam:cai-dat", cb), // đổi ở khay / tiến trình chính
+    onCuaSo: (cb) => nghe("chay-ngam:cua-so", cb), // { an, focus }: cửa sổ đang ẩn / thu nhỏ, đang được chọn
+    onMoPhong: (cb) => nghe("chay-ngam:mo-phong", cb), // bấm thông báo: mở phòng { phongId }
+  },
 });

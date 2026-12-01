@@ -29,7 +29,26 @@ const CO_TEP_VAN_BAN = 1024 * 1024;
 
 const dangChay = new Map(); // phongId -> { phien, tuyChon, kichBan, dangGoi:Set, henLuu, dangLap, chayLai, dangHuy }
 const dangHuyViet = new Set();
+let soDangViet = 0; // số yêu cầu "AI viết giúp kịch bản" đang chạy
 let ctx = null;
+
+// Móc của tiến trình chính (chạy ngầm ở khay): onDoiViec() khi số việc đang chạy đổi, onKetThuc({...}) khi một mô phỏng
+// kết thúc hẳn. Lỗi trong móc không được làm hỏng vòng lặp mô phỏng.
+function goiMoc(ten, ...thamSo) {
+  try {
+    ctx?.[ten]?.(...thamSo);
+  } catch {
+    // bỏ qua
+  }
+}
+const baoDoiViec = () => goiMoc("onDoiViec");
+
+// Việc đang chạy của mô phỏng: vòng lặp đang chạy (tạm dừng rồi thì không tính) + AI đang viết kịch bản.
+function demViec() {
+  let soMoPhong = 0;
+  for (const v of dangChay.values()) if (v.dangLap && !v.dangHuy) soMoPhong++;
+  return { moPhong: soMoPhong, vietKichBan: soDangViet };
+}
 
 const thuMucMoPhong = () => path.join(ctx.thuMucApp(), "mo-phong");
 const fileCua = (phongId) => path.join(thuMucMoPhong(), `${String(phongId).replace(/[^\w-]/g, "")}.json`);
@@ -187,6 +206,7 @@ function huyPhien(phongId, viec, { dung = true } = {}) {
   }
   dungGoi(viec);
   viec.phien?.removeAllListeners?.();
+  baoDoiViec();
 }
 
 // Chạy (hoặc chạy tiếp) vòng lặp của phòng; không bao giờ chạy hai vòng lặp cùng lúc.
@@ -197,23 +217,30 @@ function chayVongLap(phongId, viec) {
     return;
   }
   viec.dangLap = true;
+  baoDoiViec();
   Promise.resolve()
     .then(() => viec.phien.batDau())
     .catch((e) => ctx.guiLen("mo-phong:su-kien", { phongId, suKien: { loai: "loi", noiDung: String(e?.message || e) } }))
     .finally(() => {
       viec.dangLap = false;
-      if (viec.dangHuy || dangChay.get(phongId) !== viec) return;
-      const s = safeTrangThai(viec);
-      if (viec.chayLai && !s?.ketQua && !s?.tamDung) {
+      try {
+        if (viec.dangHuy || dangChay.get(phongId) !== viec) return;
+        const s = safeTrangThai(viec);
+        if (viec.chayLai && !s?.ketQua && !s?.tamDung) {
+          viec.chayLai = false;
+          chayVongLap(phongId, viec);
+          return;
+        }
         viec.chayLai = false;
-        chayVongLap(phongId, viec);
-        return;
+        // Tạm dừng thì giữ phiên trong bộ nhớ để bấm ▶ chạy tiếp; kết thúc/dừng hẳn thì giải phóng.
+        luuNgay(phongId);
+        if (!s?.tamDung) dangChay.delete(phongId);
+        ctx.guiLen("mo-phong:ngung", { phongId, tamDung: !!s?.tamDung });
+        // Kết thúc hẳn (không phải tạm dừng, không phải làm lại/xóa/tắt app): app đang ẩn thì tiến trình chính báo.
+        if (s?.ketQua) goiMoc("onKetThuc", { phongId, ketQua: s.ketQua, lyDo: viec.trangThaiCuoi?.lyDoKetThuc || "", ten: viec.kichBan?.ten || "" });
+      } finally {
+        baoDoiViec();
       }
-      viec.chayLai = false;
-      // Tạm dừng thì giữ phiên trong bộ nhớ để bấm ▶ chạy tiếp; kết thúc/dừng hẳn thì giải phóng.
-      luuNgay(phongId);
-      if (!s?.tamDung) dangChay.delete(phongId);
-      ctx.guiLen("mo-phong:ngung", { phongId, tamDung: !!s?.tamDung });
     });
 }
 
@@ -315,8 +342,18 @@ function dangKy(c) {
     return { ok: !!kq.ok, loi: kq.loi || [], canhBao: kq.canhBao || [], kichBan: kq.kichBan, tomTat: tomTat(kq.kichBan) };
   });
 
-  // AI viết kịch bản từ mô tả của người dùng (chế độ chỉ trò chuyện).
-  ipcMain.handle("mo-phong:viet", async (_e, { moTa, ai, maYeuCau }) => {
+  // AI viết kịch bản từ mô tả của người dùng (chế độ chỉ trò chuyện). Đang viết = một việc AI đang chạy (khay hệ thống).
+  ipcMain.handle("mo-phong:viet", async (_e, yeuCau) => {
+    soDangViet++;
+    baoDoiViec();
+    try {
+      return await vietKichBan(yeuCau || {});
+    } finally {
+      soDangViet--;
+      baoDoiViec();
+    }
+  });
+  async function vietKichBan({ moTa, ai, maYeuCau }) {
     const id = ai || "claude";
     const goc = c.docDuLieu().caiDat.ai[id];
     if (!goc) return { ok: false, loi: [`Không biết AI "${id}".`] };
@@ -354,7 +391,7 @@ function dangKy(c) {
       prompt = `${prompt}\n\nYour previous attempt was rejected by the validator with these errors:\n- ${cuoi.loi.join("\n- ")}\n\nPrevious attempt:\n${json.slice(0, 60000)}\n\nOutput the corrected full JSON object only.`;
     }
     return cuoi;
-  });
+  }
 
   // Hủy "AI viết giúp" (đóng hộp thoại giữa chừng).
   ipcMain.handle("mo-phong:huy-viet", (_e, maYeuCau) => {
@@ -564,4 +601,4 @@ function thamSoKhoiDong(argv, thuMucChay = process.cwd()) {
   }
 }
 
-module.exports = { dangKy, dungTatCa, thamSoKhoiDong, tachJson, docDuongDan };
+module.exports = { dangKy, dungTatCa, demViec, thamSoKhoiDong, tachJson, docDuongDan };
