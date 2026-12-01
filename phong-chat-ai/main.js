@@ -3,6 +3,7 @@ const { exec, execFile } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const chayNgam = require("./renderer/chay-ngam"); // chạy ngầm ở khay hệ thống (logic thuần, có kiểm thử)
+const gdChuan = require("./renderer/giao-dien-chuan"); // mặc định + chuẩn hóa caiDat.giaoDien (logic thuần, có kiểm thử)
 
 // Thông báo Windows (toast) cần AppUserModelId trùng lối tắt Start/Desktop do bộ cài tạo (= build.appId); đặt thật sớm,
 // trước khi có cửa sổ / thông báo nào.
@@ -51,30 +52,16 @@ const DU_LIEU_MAC_DINH = {
     soLuotTuDongToiDa: 4,
     tenNguoiDung: "Bạn",
     dich: { nguon: "ollama", diaChi: "http://127.0.0.1:11434", model: "qwen3:8b", ai: "claude", modelAi: "", dichTrongCode: false, tuDong: false },
-    giaoDien: { chuDe: "toi", mauNhan: "tim", mauNhanTuChon: "#8b7bff", nenToi: "#0b0d14", nenSang: "#f4f5fa", coChu: 15, matDo: "thoang", kieuTin: "bong-bong", thanhBen: true, banMau: 2 },
+    giaoDien: { ...gdChuan.MAC_DINH },
     // Chạy ngầm: chayNgam, thongBaoKhiAn, moCungWindows, daBaoChayNgam (tiến trình chính giữ bản gốc, xem "chạy ngầm").
     ...chayNgam.MAC_DINH,
   },
 };
 
-const HEX_MAU = /^#[0-9a-f]{6}$/i;
-
-function chuanHoaGiaoDien(cu) {
-  const co = cu && typeof cu === "object" ? cu : null;
-  const g = { ...DU_LIEU_MAC_DINH.caiDat.giaoDien, ...(co || {}) };
-  // Bản 2.1 mặc định chủ đề tối, nền đen #0b0d14. Dữ liệu cũ còn để "Theo Windows" (mặc định cũ) thì chuyển một lần;
-  // ai đã chọn Sáng/Tối giữ nguyên, và từ giờ chọn "Theo Windows" cũng được giữ (đã có banMau).
-  if (co && !co.banMau && g.chuDe === "he-thong") g.chuDe = "toi";
-  if (!["he-thong", "toi", "sang"].includes(g.chuDe)) g.chuDe = "toi";
-  g.banMau = 2;
-  for (const [k, macDinh] of [
-    ["nenToi", "#0b0d14"],
-    ["nenSang", "#f4f5fa"],
-    ["mauNhanTuChon", "#8b7bff"],
-  ]) {
-    g[k] = typeof g[k] === "string" && HEX_MAU.test(g[k]) ? g[k].toLowerCase() : macDinh;
-  }
-  return g;
+// Thanh tiêu đề do Windows vẽ đè (nút ─ □ ✕): trong suốt, cao bằng đầu khung (--cao-dau), màu ký hiệu đủ tương phản
+// trên nền mặc định của từng chủ đề (≈ 11:1).
+function lopPhuTieuDe(toi) {
+  return { color: "#00000000", symbolColor: toi ? "#c9c8c2" : "#3d3c38", height: 48 };
 }
 
 // Chủ đề của app quyết định cả phần do Windows vẽ (nút thu nhỏ/đóng, thanh cuộn, hộp chọn màu…).
@@ -112,7 +99,7 @@ function docDuLieu() {
       ...DU_LIEU_MAC_DINH.caiDat,
       ...d.caiDat,
       dich: { ...DU_LIEU_MAC_DINH.caiDat.dich, ...(d.caiDat?.dich || {}) },
-      giaoDien: chuanHoaGiaoDien(d.caiDat?.giaoDien),
+      giaoDien: gdChuan.chuanHoaGiaoDien(d.caiDat?.giaoDien),
       // Dữ liệu cũ chưa có (hoặc hỏng): chạy ngầm bật, thông báo bật, mở cùng Windows tắt.
       ...chayNgam.chuanHoaCaiDat(d.caiDat),
       ai: {},
@@ -186,7 +173,7 @@ function taoCuaSo({ an = false, giaoDien = null } = {}) {
     icon: path.join(__dirname, "renderer", "icon.png"),
     backgroundColor: toi ? gd.nenToi : gd.nenSang,
     titleBarStyle: "hidden",
-    titleBarOverlay: { color: "#00000000", symbolColor: toi ? "#c9cede" : "#3a3f52", height: 40 },
+    titleBarOverlay: lopPhuTieuDe(toi),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -857,11 +844,11 @@ ipcMain.handle("giao-dien:chu-de", (e, { chuDe, nen } = {}) => {
   const toi = apChuDeHeThong(chuDe);
   const win = BrowserWindow.fromWebContents(e.sender);
   try {
-    win?.setTitleBarOverlay({ color: "#00000000", symbolColor: toi ? "#c9cede" : "#3a3f52", height: 40 });
+    win?.setTitleBarOverlay(lopPhuTieuDe(toi));
   } catch {
     // nền tảng không có thanh tiêu đề vẽ đè
   }
-  if (typeof nen === "string" && HEX_MAU.test(nen)) win?.setBackgroundColor(nen);
+  if (typeof nen === "string" && gdChuan.HEX.test(nen)) win?.setBackgroundColor(nen);
   return toi;
 });
 

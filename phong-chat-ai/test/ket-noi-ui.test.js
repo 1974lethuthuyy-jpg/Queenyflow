@@ -94,7 +94,7 @@ function moHop({ nenTang = "win32", claude = {} } = {}) {
   const ngu = { window: win, document: taiLieu, console, setTimeout, clearTimeout };
   win.document = taiLieu;
   vm.createContext(ngu);
-  for (const f of ["core.js", "hop-thoai.js"]) vm.runInContext(fs.readFileSync(path.join(RENDERER, f), "utf8"), ngu, { filename: f });
+  for (const f of ["giao-dien-chuan.js", "core.js", "bieu-tuong.js", "hop-thoai.js"]) vm.runInContext(fs.readFileSync(path.join(RENDERER, f), "utf8"), ngu, { filename: f });
   const PCA = win.PCA;
   PCA.TEN_EFFORT = {};
   PCA.GHI_ULTRACODE = "";

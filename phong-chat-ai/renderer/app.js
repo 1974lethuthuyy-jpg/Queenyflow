@@ -10,7 +10,7 @@
   } catch {
     PCA.engine = {};
   }
-  d.caiDat.giaoDien ??= { chuDe: "he-thong", mauNhan: "tim", coChu: 15, matDo: "thoang", kieuTin: "bong-bong", thanhBen: true };
+  d.caiDat.giaoDien = window.giaoDienChuan.chuanHoaGiaoDien(d.caiDat.giaoDien);
   d.caiDat.dich ??= { nguon: "ollama", diaChi: "http://127.0.0.1:11434", model: "qwen3:8b", ai: "claude", dichTrongCode: false, tuDong: false };
   for (const p of d.phong) {
     p.loai ??= "chat";
@@ -62,6 +62,17 @@
     PCA.luu();
   };
   $("#nut-an-ben")?.addEventListener("click", doiThanhBen);
+  $("#nut-thu-ben")?.addEventListener("click", doiThanhBen);
+  $("#nut-cai-dat")?.addEventListener("click", () => (PCA.moCaiDat ? PCA.moCaiDat() : PCA.moHopKetNoi()));
+  // Thẻ tài khoản ở chân thanh bên: tên người dùng (đổi trong Cài đặt) + chữ cái đầu.
+  PCA.veTaiKhoan = () => {
+    const ten = String(PCA.duLieu.caiDat.tenNguoiDung || "").trim() || "Bạn";
+    const tk = $(".the-tai-khoan");
+    if (!tk) return;
+    tk.querySelector(".tk-ten").textContent = ten;
+    tk.querySelector(".tk-avatar").textContent = [...ten][0].toLocaleUpperCase("vi");
+  };
+  PCA.veTaiKhoan();
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
       if (!PCA.dongHopTren()) PCA.dongPopover();
@@ -78,6 +89,9 @@
     } else if (e.key === "\\") {
       e.preventDefault();
       $("#nut-chia").click();
+    } else if (e.key === ",") {
+      e.preventDefault();
+      $("#nut-cai-dat").click();
     } else if (k === "w") {
       e.preventDefault();
       if (PCA.bocCuc.khung.length > 1) PCA.dongKhung(PCA.khungDangChon().id);

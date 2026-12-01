@@ -66,75 +66,48 @@
   };
 
   // ---------------------------------------------------------------- giao diện
-  const MAU_NHAN = {
-    tim: ["#8b7bff", "#43c6ff", "#6d5dfc", "#3d8bfd"],
-    xanh: ["#3b82f6", "#22d3ee", "#2563eb", "#0ea5e9"],
-    luc: ["#10b981", "#84cc16", "#059669", "#16a34a"],
-    cam: ["#f97316", "#facc15", "#ea580c", "#f59e0b"],
-    hong: ["#ec4899", "#a855f7", "#db2777", "#c026d3"],
-  };
-  PCA.MAU_NHAN = MAU_NHAN;
-  // Màu nền cho từng chủ đề: mẫu có sẵn + tự chọn. Phần nền phụ (khung, thẻ) pha từ màu nền chính.
-  PCA.NEN_TOI = [
-    ["#0b0d14", "Đen"],
-    ["#141518", "Than chì"],
-    ["#0b1324", "Xanh đêm"],
-    ["#140f22", "Tím than"],
-    ["#0d1a16", "Rêu đêm"],
-  ];
-  PCA.NEN_SANG = [
-    ["#f4f5fa", "Xám nhạt"],
-    ["#ffffff", "Trắng"],
-    ["#f8f5ee", "Kem"],
-    ["#eef4ff", "Xanh nhạt"],
-    ["#fbf1f4", "Hồng nhạt"],
-  ];
-  const HEX = /^#[0-9a-f]{6}$/i;
+  // Mặc định, mẫu màu, chuẩn hóa và phép tính màu: renderer/giao-dien-chuan.js (dùng chung với tiến trình chính).
+  const GD = window.giaoDienChuan;
+  PCA.MAU_NHAN = GD.MAU_NHAN;
+  PCA.NEN_TOI = GD.NEN_TOI;
+  PCA.NEN_SANG = GD.NEN_SANG;
+  PCA.doSangMau = GD.doSangMau;
+  const HEX = GD.HEX;
   const heThongSang = window.matchMedia("(prefers-color-scheme: light)");
-  // Độ sáng tương đối (0 = đen, 1 = trắng): chặn nền "tối" quá sáng / nền "sáng" quá tối làm chữ khó đọc.
-  PCA.doSangMau = (hex) => {
-    const k = (i) => {
-      const c = parseInt(hex.slice(i, i + 2), 16) / 255;
-      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-    };
-    return 0.2126 * k(1) + 0.7152 * k(3) + 0.0722 * k(5);
-  };
   PCA.chuDeHienTai = () => {
     const c = PCA.duLieu.caiDat.giaoDien?.chuDe;
     return c === "toi" || c === "sang" ? c : heThongSang.matches ? "sang" : "toi";
   };
+  // Chỉ ghi inline những biến người dùng chọn (màu nhấn tính sẵn ra hex, nền tự chọn, cỡ chữ); mọi bề mặt khác CSS tự
+  // dẫn xuất từ var(--nen) — biến inline thắng luật :root nên không ghi thêm biến nền nào khác.
   PCA.apDungGiaoDien = () => {
     const g = PCA.duLieu.caiDat.giaoDien || {};
     const r = document.documentElement;
     if (g.chuDe === "toi" || g.chuDe === "sang") r.dataset.chuDe = g.chuDe;
     else delete r.dataset.chuDe;
-    if (g.mauNhan === "tu-chon" && HEX.test(g.mauNhanTuChon || "")) {
-      const c = g.mauNhanTuChon;
-      r.style.setProperty("--nhan", c);
-      r.style.setProperty("--nhan-2", `color-mix(in srgb, ${c} 62%, #ffffff)`);
-      r.style.setProperty("--nguoi-a", `color-mix(in srgb, ${c} 88%, #000000)`);
-      r.style.setProperty("--nguoi-b", `color-mix(in srgb, ${c} 72%, #000000)`);
-    } else {
-      const m = MAU_NHAN[g.mauNhan] || MAU_NHAN.tim;
-      r.style.setProperty("--nhan", m[0]);
-      r.style.setProperty("--nhan-2", m[1]);
-      r.style.setProperty("--nguoi-a", m[2]);
-      r.style.setProperty("--nguoi-b", m[3]);
-    }
+    const m = GD.bangMauNhan(g);
+    for (const [k, v] of [
+      ["--nhan", m.nhan],
+      ["--nhan-2", m.nhan2],
+      ["--nguoi-a", m.nguoiA],
+      ["--nguoi-b", m.nguoiB],
+      ["--nhan-chu", m.nhanChu],
+    ])
+      r.style.setProperty(k, v);
     const sang = PCA.chuDeHienTai() === "sang";
     const nen = (sang ? g.nenSang : g.nenToi) || "";
-    if (HEX.test(nen) && nen.toLowerCase() !== (sang ? PCA.NEN_SANG : PCA.NEN_TOI)[0][0]) {
-      r.style.setProperty("--nen", nen);
-      r.style.setProperty("--nen-2", sang ? `color-mix(in srgb, ${nen} 30%, #ffffff)` : `color-mix(in srgb, ${nen} 95%, #ffffff)`);
-      r.style.setProperty("--nen-3", sang ? `color-mix(in srgb, ${nen} 96%, #000000)` : `color-mix(in srgb, ${nen} 90%, #ffffff)`);
-    } else {
-      for (const k of ["--nen", "--nen-2", "--nen-3"]) r.style.removeProperty(k);
-    }
+    if (HEX.test(nen) && nen.toLowerCase() !== (sang ? GD.NEN_SANG : GD.NEN_TOI)[0][0]) r.style.setProperty("--nen", nen);
+    else r.style.removeProperty("--nen");
+    for (const k of ["--nen-2", "--nen-3"]) r.style.removeProperty(k);
     window.api.datChuDe?.({ chuDe: g.chuDe, nen: HEX.test(nen) ? nen : undefined })?.catch?.(() => {});
     r.style.setProperty("--co-chu", `${Math.min(19, Math.max(12, Number(g.coChu) || 15))}px`);
     r.dataset.matDo = g.matDo === "gon" ? "gon" : "thoang";
     r.dataset.kieuTin = g.kieuTin === "phang" ? "phang" : "bong-bong";
+    r.dataset.chatLieu = g.chatLieu === "kinh" ? "kinh" : "dac";
+    r.dataset.kinhTo = g.kinhTo === "mau" ? "mau" : "trong";
+    r.dataset.phongTin = g.phongTinAi === "khong-chan" ? "khong-chan" : "co-chan";
     document.body.classList.toggle("an-thanh-ben", g.thanhBen === false);
+    PCA.capNhatKinh?.();
   };
   // "Theo Windows": Windows đổi sáng/tối thì đổi luôn màu nền đã chọn cho chủ đề tương ứng.
   heThongSang.addEventListener("change", () => PCA.duLieu && PCA.apDungGiaoDien());
@@ -413,10 +386,10 @@
       nut.type = "button";
       nut.draggable = true;
       let xem = "Chưa có tin nhắn";
-      let bieuTuong = "💬";
+      let bieuTuong = PCA.icon("message-circle", 16);
       let cham = "";
       if (p.loai === "mo-phong") {
-        bieuTuong = "🧪";
+        bieuTuong = PCA.icon("flask-conical", 16);
         xem = p.tomTat?.nhanVat?.map((n) => n.ten).join(" · ") || "Mô phỏng";
         const tt = PCA.trangThaiMoPhong?.get(p.id);
         if (tt?.dangChay && !tt.tamDung) cham = '<i class="cham-chay"></i>';
@@ -429,12 +402,14 @@
           .join("");
         if (PCA.chay.get(p.id)?.dangBan) cham = '<i class="cham-chay"></i>';
       }
-      nut.innerHTML = `<span class="muc-phong-bt">${bieuTuong}</span><div class="muc-phong-chu"><div class="muc-phong-ten">${maHoa(p.ten)}</div><div class="muc-phong-xem">${maHoa(String(xem).slice(0, 80))}</div></div><span class="cham-nho">${cham}</span>${
+      // Một dòng như danh sách hội thoại của Claude: tin cuối chỉ hiện khi rê chuột (title), không nằm trong DOM.
+      nut.title = `${p.ten}\n${String(xem).slice(0, 160)}`;
+      nut.innerHTML = `<span class="muc-phong-bt">${bieuTuong}</span><div class="muc-phong-chu"><div class="muc-phong-ten">${maHoa(p.ten)}</div></div><span class="cham-nho">${cham}</span>${
         dangMo.has(p.id) && PCA.bocCuc.khung.length > 1 ? `<span class="so-khung">${dangMo.get(p.id)}</span>` : ""
-      }<span class="muc-phong-tach" title="Mở ở khung mới bên phải">⧉</span><span class="muc-phong-xoa" title="Xóa">✕</span>`;
+      }<span class="muc-phong-tach" title="Mở ở khung mới bên phải">${PCA.icon("square-split-horizontal", 15)}</span><span class="muc-phong-xoa" title="Xóa">${PCA.icon("trash-2", 15)}</span>`;
       nut.addEventListener("click", (e) => {
-        if (e.target.classList.contains("muc-phong-xoa")) return PCA.xoaPhong(p.id);
-        if (e.target.classList.contains("muc-phong-tach")) return PCA.moPhong(p.id, { tach: "phai" });
+        if (e.target.closest(".muc-phong-xoa")) return PCA.xoaPhong(p.id);
+        if (e.target.closest(".muc-phong-tach")) return PCA.moPhong(p.id, { tach: "phai" });
         PCA.moPhong(p.id);
       });
       nut.addEventListener("auxclick", (e) => {

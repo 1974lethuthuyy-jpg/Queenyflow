@@ -19,6 +19,28 @@
     return s.replace(/\u0000(\d+)\u0000/g, (_m, i) => ma[Number(i)]);
   }
 
+  // Bảng kiểu GitHub: dòng tiêu đề có "|", dòng ngay sau là dòng kẻ (---, :---, ---:, :---:).
+  const DONG_KE = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
+  const oBang = (l) => {
+    const s = l.trim().replace(/\\\|/g, "\u0001");
+    return s
+      .replace(/^\|/, "")
+      .replace(/\|$/, "")
+      .split("|")
+      .map((o) => o.trim().replace(/\u0001/g, "|"));
+  };
+  const canLe = (o) => (/^:-+:$/.test(o) ? "giua" : /^-+:$/.test(o) ? "phai" : "");
+  function bang(dauBang, ke, than) {
+    const can = oBang(ke).map(canLe);
+    const tieuDe = oBang(dauBang);
+    const o = (the, x, i) => `<${the}${can[i] ? ` data-can="${can[i]}"` : ""}>${trongDong(x)}</${the}>`;
+    const hang = than.map((l) => {
+      const ds = oBang(l);
+      return `<tr>${tieuDe.map((_x, i) => o("td", ds[i] ?? "", i)).join("")}</tr>`;
+    });
+    return `<div class="bang-md"><table><thead><tr>${tieuDe.map((x, i) => o("th", x, i)).join("")}</tr></thead><tbody>${hang.join("")}</tbody></table></div>`;
+  }
+
   function render(text) {
     const dong = maHoa(String(text ?? "")).replace(/\r\n/g, "\n").split("\n");
     const ra = [];
@@ -46,6 +68,16 @@
         ra.push(
           `<div class="khoi-code" data-khoi="${soKhoi - 1}" data-ngon-ngu="${rao[1] || ""}"><div class="dau-code"><span>${rao[1] || "code"}</span><span class="nut-code"><button class="nut-giai-thich" type="button" title="Giải thích / tóm tắt đoạn code bằng tiếng Việt">Giải thích</button><button class="nut-chep" type="button">Chép</button></span></div><pre><code>${code.join("\n")}</code></pre></div>`,
         );
+        continue;
+      }
+      if (l.includes("|") && i + 1 < dong.length && DONG_KE.test(dong[i + 1]) && oBang(dong[i + 1]).length === oBang(l).length) {
+        dongDoan();
+        dongDs();
+        const than = [];
+        let j = i + 2;
+        while (j < dong.length && dong[j].includes("|") && dong[j].trim()) than.push(dong[j++]);
+        ra.push(bang(l, dong[i + 1], than));
+        i = j - 1;
         continue;
       }
       const td = l.match(/^(#{1,4})\s+(.*)$/);
@@ -90,5 +122,7 @@
     return ra.join("");
   }
 
-  window.markdown = { render };
+  const api = { render };
+  if (typeof module === "object" && module?.exports) module.exports = api;
+  if (typeof window === "object" && window) window.markdown = api;
 })();

@@ -14,46 +14,52 @@
     <div class="khung">
       <aside class="thanh-ben">
         <div class="vung-keo logo">
-          <img class="logo-anh" src="logo.svg" width="36" height="36" alt="" aria-hidden="true" />
-          <div>
+          <img class="logo-anh" src="logo.svg" width="26" height="26" alt="" aria-hidden="true" />
+          <div class="logo-chu">
             <div class="logo-ten">Xóm Trọ AI</div>
             <div class="logo-phu">Claude · Gemini · GPT</div>
           </div>
+          <button id="nut-thu-ben" class="nut-icon" type="button" title="Ẩn thanh bên (Ctrl+B)" aria-label="Ẩn thanh bên" data-icon="panel-left"></button>
         </div>
-        <button id="nut-phong-moi" class="nut-chinh" type="button" title="Ctrl+N">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-          Chat nhóm mới
-        </button>
-        <div class="hang-rieng" aria-label="Chat riêng">
-          <span class="nhanh-nhan">Chat riêng</span>
-          <button type="button" data-rieng="claude" class="nut-rieng r-claude" title="Chat riêng với Claude">Claude</button>
-          <button type="button" data-rieng="gemini" class="nut-rieng r-gemini" title="Chat riêng với Gemini">Gemini</button>
-          <button type="button" data-rieng="gpt" class="nut-rieng r-gpt" title="Chat riêng với GPT">GPT</button>
-        </div>
-        <button id="nut-mo-phong-moi" class="nut-mo-phong" type="button">🧪 Mô phỏng mới</button>
-        <input id="tim-phong" class="tim-phong" placeholder="Tìm phòng…" spellcheck="false" />
-        <!-- khe cắm của mô-đun: nút Agents, nút Trình duyệt (tự ẩn khi trống) -->
-        <div id="khe-agent" class="khe"></div>
-        <div id="khe-trinh-duyet" class="khe"></div>
+        <nav class="dieu-huong" aria-label="Tạo mới">
+          <button id="nut-phong-moi" class="muc-ben muc-ben-chinh" type="button" title="Ctrl+N" data-icon="circle-plus"><span>Chat nhóm mới</span></button>
+          <button id="nut-mo-phong-moi" class="muc-ben" type="button" data-icon="flask-conical"><span>Mô phỏng mới</span></button>
+          <div class="hang-rieng" aria-label="Chat riêng">
+            <span class="nhanh-nhan" data-icon="message-circle"><span>Chat riêng</span></span>
+            <button type="button" data-rieng="claude" class="nut-rieng r-claude" title="Chat riêng với Claude">Claude</button>
+            <button type="button" data-rieng="gemini" class="nut-rieng r-gemini" title="Chat riêng với Gemini">Gemini</button>
+            <button type="button" data-rieng="gpt" class="nut-rieng r-gpt" title="Chat riêng với GPT">GPT</button>
+          </div>
+          <label class="o-tim" data-icon="search"><span class="an-chu">Tìm phòng</span><input id="tim-phong" class="tim-phong" placeholder="Tìm phòng…" spellcheck="false" /></label>
+          <!-- khe cắm của mô-đun: nút Agents, nút Trình duyệt (tự ẩn khi trống) -->
+          <div id="khe-agent" class="khe"></div>
+          <div id="khe-trinh-duyet" class="khe"></div>
+        </nav>
         <div class="tieu-de-nhom" title="Kéo một phòng vào cạnh trái/phải của khung để chia đôi; bấm ⧉ để mở ở khung mới">Gần đây</div>
-        <nav id="ds-phong" class="ds-phong"></nav>
+        <nav id="ds-phong" class="ds-phong" aria-label="Phòng gần đây"></nav>
         <div class="chan-ben">
           <!-- khe cắm của mô-đun: trình phát nhạc mini (tự ẩn khi trống) -->
           <div id="khe-nhac" class="khe"></div>
           <div id="vong-han-muc" class="vong-han-muc" title="Hạn mức gói: vòng ngoài 5 giờ, vòng trong tuần" hidden></div>
-          <button id="nut-ket-noi" class="nut-ket-noi" type="button">
+          <button id="nut-ket-noi" class="muc-ben nut-ket-noi" type="button">
             <span class="cham-trang-thai" id="cham-tong"></span>
             <span>Kết nối AI</span>
-            <span class="mui-ten">›</span>
+            <span class="mui-ten" data-icon="chevron-right" data-icon-co="16"></span>
           </button>
-          <div class="hang-nut-chan">
-            <button id="nut-giao-dien" type="button" title="Giao diện">🎨<span>Giao diện</span></button>
-            <button id="nut-dich" type="button" title="Dịch & tóm tắt trên máy">文A<span>Dịch</span></button>
-            <button id="nut-chia" type="button" title="Chia đôi khung đang chọn (Ctrl+\)">⊞<span>Chia khung</span></button>
+          <div class="the-tai-khoan">
+            <button id="nut-cai-dat" class="nut-tai-khoan" type="button" title="Cài đặt (Ctrl+,)">
+              <span class="tk-avatar" aria-hidden="true">B</span>
+              <span class="tk-chu"><span class="tk-ten">Bạn</span><span class="tk-phu">Cài đặt</span></span>
+            </button>
+            <div class="hang-nut-chan">
+              <button id="nut-giao-dien" class="nut-icon" type="button" title="Giao diện" data-icon="palette"><span class="an-chu">Giao diện</span></button>
+              <button id="nut-dich" class="nut-icon" type="button" title="Dịch &amp; tóm tắt trên máy" data-icon="languages"><span class="an-chu">Dịch</span></button>
+              <button id="nut-chia" class="nut-icon" type="button" title="Chia đôi khung đang chọn (Ctrl+\)" data-icon="columns-2"><span class="an-chu">Chia khung</span></button>
+            </div>
           </div>
         </div>
       </aside>
-      <button id="nut-an-ben" class="nut-an-ben" type="button" title="Ẩn/hiện thanh bên (Ctrl+B)">☰</button>
+      <button id="nut-an-ben" class="nut-icon nut-an-ben" type="button" title="Hiện thanh bên (Ctrl+B)" aria-label="Hiện thanh bên" data-icon="panel-left"></button>
       <main id="vung-lam-viec" class="vung-lam-viec"></main>
     </div>
 
@@ -66,50 +72,48 @@
           </div>
           <div class="thanh-vien"></div>
           <div class="nut-khung">
-            <button type="button" class="nut-tach" title="Chia đôi: mở phòng này ở khung mới">⧉</button>
-            <button type="button" class="nut-dong-khung" title="Đóng khung (Ctrl+W)">✕</button>
+            <button type="button" class="nut-tach nut-icon" title="Chia đôi: mở phòng này ở khung mới" aria-label="Chia đôi" data-icon="square-split-horizontal"></button>
+            <button type="button" class="nut-dong-khung nut-icon" title="Đóng khung (Ctrl+W)" aria-label="Đóng khung" data-icon="x"></button>
           </div>
         </header>
-        <div class="thanh-cong-cu">
-          <button type="button" class="nut-thu-muc" title="Thư mục làm việc">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>
-            <span class="ten-thu-muc">Chọn thư mục làm việc</span>
-          </button>
-          <select class="chon-quyen" title="Mức quyền của các AI trong phòng này">
-            <option value="chat">💬 Chỉ trò chuyện</option>
-            <option value="doc">👁 Chỉ đọc</option>
-            <option value="sua">✏️ Sửa file trong thư mục</option>
-            <option value="toan">⚡ Toàn quyền</option>
-          </select>
-          <label class="bat-tat"><input type="checkbox" class="bat-trinh-duyet" /> 🌐 Trình duyệt</label>
-          <label class="bat-tat"><input type="checkbox" class="bat-man-hinh" /> 🖥 Màn hình</label>
-          <label class="bat-tat"><input type="checkbox" class="bat-chia-agent" /> 🧩 Chia agent</label>
-          <label class="bat-tat"><input type="checkbox" class="bat-ket-noi" /> 🔌 Plugin & kết nối</label>
-          <button type="button" class="nut-tac-vu nut-phu" title="Tác vụ nền: agent con của các AI">⚙ Tác vụ nền <span class="dem-tac-vu"></span></button>
-          <span class="canh-bao-quyen" hidden></span>
-        </div>
-        <div class="luong-tin" aria-live="polite"></div>
-        <aside class="ngan-tac-vu" hidden></aside>
-        <footer class="vung-soan">
-          <div class="soan">
-            <div class="goi-y" hidden></div>
-            <div class="nhanh">
-              <span class="nhanh-nhan">Gửi tới</span>
-              <div class="chip-gui"></div>
-            </div>
-            <textarea class="o-nhap" rows="1" placeholder="Nhắn cho cả phòng… gõ @ để gọi một AI · kéo file vào để chèn đường dẫn"></textarea>
-            <div class="hang-nut">
-              <span class="meo">Enter gửi · Shift+Enter xuống dòng</span>
-              <button type="button" class="nut-dung" hidden>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" /></svg>
-                Dừng
-              </button>
-              <button type="button" class="nut-gui" aria-label="Gửi">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" /></svg>
-              </button>
-            </div>
+        <div class="than-khung">
+          <div class="cot-chat">
+            <div class="luong-tin" aria-live="polite"></div>
+            <footer class="vung-soan">
+              <div class="soan">
+                <div class="goi-y" hidden></div>
+                <textarea class="o-nhap" rows="1" placeholder="Nhắn cho cả phòng… gõ @ để gọi một AI" title="Kéo file vào đây để chèn đường dẫn"></textarea>
+                <div class="hang-nut">
+                  <div class="nhanh">
+                    <span class="nhanh-nhan">Gửi tới</span>
+                    <div class="chip-gui"></div>
+                  </div>
+                  <span class="meo">Enter gửi · Shift+Enter xuống dòng</span>
+                  <button type="button" class="nut-dung" title="Dừng AI đang trả lời" hidden data-icon="square" data-icon-co="14"><span class="an-chu">Dừng</span></button>
+                  <button type="button" class="nut-gui" aria-label="Gửi" data-icon="arrow-up"></button>
+                </div>
+              </div>
+              <div class="thanh-cong-cu">
+                <button type="button" class="nut-thu-muc" title="Thư mục làm việc" data-icon="folder" data-icon-co="15">
+                  <span class="ten-thu-muc">Chọn thư mục làm việc</span>
+                </button>
+                <select class="chon-quyen" title="Mức quyền của các AI trong phòng này">
+                  <option value="chat">💬 Chỉ trò chuyện</option>
+                  <option value="doc">👁 Chỉ đọc</option>
+                  <option value="sua">✏️ Sửa file trong thư mục</option>
+                  <option value="toan">⚡ Toàn quyền</option>
+                </select>
+                <label class="bat-tat" data-icon="globe" data-icon-co="15"><input type="checkbox" class="bat-trinh-duyet" /><span class="nhan-chip">Trình duyệt</span></label>
+                <label class="bat-tat" data-icon="monitor" data-icon-co="15"><input type="checkbox" class="bat-man-hinh" /><span class="nhan-chip">Màn hình</span></label>
+                <label class="bat-tat" data-icon="layers" data-icon-co="15"><input type="checkbox" class="bat-chia-agent" /><span class="nhan-chip">Chia agent</span></label>
+                <label class="bat-tat" data-icon="plug" data-icon-co="15"><input type="checkbox" class="bat-ket-noi" /><span class="nhan-chip">Plugin &amp; kết nối</span></label>
+                <button type="button" class="nut-tac-vu" title="Agents: agent con của các AI (tác vụ nền)" data-icon="bot" data-icon-co="15"><span class="nhan-chip">Agents</span><span class="dem-tac-vu"></span></button>
+                <span class="canh-bao-quyen" hidden></span>
+              </div>
+            </footer>
           </div>
-        </footer>
+          <aside class="ngan-tac-vu" hidden></aside>
+        </div>
       </section>
     </template>
 
@@ -117,12 +121,12 @@
       <section class="khung-phong" data-loai="mo-phong">
         <header class="dau vung-keo">
           <div class="dau-trai">
-            <span class="bieu-tuong-phong">🧪</span>
+            <span class="bieu-tuong-phong" data-icon="flask-conical"></span>
             <input class="ten-phong" spellcheck="false" aria-label="Tên mô phỏng" />
           </div>
           <div class="nut-khung">
-            <button type="button" class="nut-tach" title="Chia đôi: mở ở khung mới">⧉</button>
-            <button type="button" class="nut-dong-khung" title="Đóng khung (Ctrl+W)">✕</button>
+            <button type="button" class="nut-tach nut-icon" title="Chia đôi: mở ở khung mới" aria-label="Chia đôi" data-icon="square-split-horizontal"></button>
+            <button type="button" class="nut-dong-khung nut-icon" title="Đóng khung (Ctrl+W)" aria-label="Đóng khung" data-icon="x"></button>
           </div>
         </header>
         <div class="thanh-cong-cu thanh-mp">
@@ -138,31 +142,35 @@
           <button type="button" class="nut-bao-cao nut-phu">📄 Báo cáo</button>
           <button type="button" class="nut-them-mp nut-phu" title="Thêm">⋯</button>
         </div>
-        <div class="bang-mp"></div>
-        <div class="luong-tin luong-mp" aria-live="polite"><div class="dang-viet-mp" hidden></div></div>
-        <footer class="vung-soan">
-          <div class="soan">
-            <div class="nhanh">
-              <span class="nhanh-nhan">Chen vào</span>
-              <select class="chon-kenh"></select>
-              <select class="chon-tu-cach"></select>
-            </div>
-            <textarea class="o-nhap" rows="1" placeholder="Nói với các AI trong mô phỏng… · kéo file vào để đưa vào máy ảo"></textarea>
-            <div class="hang-nut">
-              <span class="meo meo-mp">Enter gửi · mọi lệnh của AI chỉ được giả lập</span>
-              <button type="button" class="nut-gui" aria-label="Gửi">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" /></svg>
-              </button>
-            </div>
+        <div class="than-khung">
+          <div class="cot-chat">
+            <div class="bang-mp"></div>
+            <div class="luong-tin luong-mp" aria-live="polite"><div class="dang-viet-mp" hidden></div></div>
+            <footer class="vung-soan">
+              <div class="soan">
+                <textarea class="o-nhap" rows="1" placeholder="Nói với các AI trong mô phỏng… · kéo file vào để đưa vào máy ảo"></textarea>
+                <div class="hang-nut">
+                  <div class="nhanh">
+                    <span class="nhanh-nhan">Chen vào</span>
+                    <select class="chon-kenh"></select>
+                    <select class="chon-tu-cach"></select>
+                  </div>
+                  <span class="meo meo-mp">Enter gửi · mọi lệnh của AI chỉ được giả lập</span>
+                  <button type="button" class="nut-gui" aria-label="Gửi" data-icon="arrow-up"></button>
+                </div>
+              </div>
+            </footer>
           </div>
-        </footer>
+        </div>
       </section>
     </template>
 
     <script src="markdown.js"></script>
     <script src="gioi-han-agent.js"></script>
     <script src="chay-ngam.js"></script>
+    <script src="giao-dien-chuan.js"></script>
     <script src="core.js"></script>
+    <script src="bieu-tuong.js"></script>
     <script src="dich-ui.js"></script>
     <script src="han-muc-ui.js"></script>
     <script src="agent-cay.js"></script>

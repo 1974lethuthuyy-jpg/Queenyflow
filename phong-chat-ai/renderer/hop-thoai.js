@@ -13,7 +13,7 @@
     hop.style.width = `min(${rong}px, calc(100vw - 32px))`;
     hop.setAttribute("role", "dialog");
     hop.setAttribute("aria-modal", "true");
-    hop.innerHTML = `<div class="hop-dau"><h2>${maHoa(tieuDe)}</h2><button class="nut-dong" type="button" aria-label="Đóng">×</button></div>${moTa ? `<p class="hop-mo-ta">${moTa}</p>` : ""}`;
+    hop.innerHTML = `<div class="hop-dau"><h2>${maHoa(tieuDe)}</h2><button class="nut-dong" type="button" aria-label="Đóng" title="Đóng (Esc)">${PCA.icon ? PCA.icon("x", 18) : "×"}</button></div>${moTa ? `<p class="hop-mo-ta">${moTa}</p>` : ""}`;
     const than = el("div", "hop-than");
     if (noiDung) than.appendChild(noiDung);
     hop.appendChild(than);
@@ -351,6 +351,7 @@
         <label>Số lượt AI tự gọi nhau tối đa mỗi lần bạn gửi <input class="cd-luot" type="number" min="0" max="12" value="${cd.soLuotTuDongToiDa ?? 4}"></label>`;
       chung.querySelector(".cd-ten").addEventListener("change", (e) => {
         cd.tenNguoiDung = e.target.value.trim() || "Bạn";
+        PCA.veTaiKhoan?.();
         PCA.luu();
       });
       chung.querySelector(".cd-mac-dinh").addEventListener("change", (e) => {

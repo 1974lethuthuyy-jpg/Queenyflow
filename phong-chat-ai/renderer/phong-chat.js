@@ -508,7 +508,7 @@
       const p = this.phong;
       if (!p) return;
       this.e["ten-phong"].value = p.ten;
-      this.e["bieu-tuong-phong"].innerHTML = p.rieng ? PCA.avatar(p.rieng, "nho") : "💬";
+      this.e["bieu-tuong-phong"].innerHTML = p.rieng ? PCA.avatar(p.rieng, "nho") : PCA.icon("message-circle", 18);
       const tv = this.e["thanh-vien"];
       tv.textContent = "";
       const ds = p.rieng ? [p.rieng] : PCA.aiDangBat();
@@ -517,7 +517,7 @@
         const nhan = PCA.nhanModel(id);
         const coHanMuc = PCA.phanTramCaoNhat?.(id);
         const vong = coHanMuc !== null && coHanMuc !== undefined ? `<span class="vong-chip muc-${PCA.mucDo(coHanMuc)}">${PCA.svgVong(id, 18, false)}</span>` : "";
-        const chip = el("button", `chip-tv${nghi ? " tat" : ""}`, `${PCA.avatar(id)}<span>${AI[id].ten}</span>${nhan ? `<small>${maHoa(nhan)}</small>` : ""}${vong}<span class="mui-xuong">▾</span>`);
+        const chip = el("button", `chip-tv${nghi ? " tat" : ""}`, `${PCA.avatar(id)}<span>${AI[id].ten}</span>${nhan ? `<small>${maHoa(nhan)}</small>` : ""}${vong}<span class="mui-xuong">${PCA.icon("chevron-down", 14)}</span>`);
         chip.type = "button";
         chip.title = `${AI[id].ten}: chọn model, mức nỗ lực${p.rieng ? "" : ", có mặt trong phòng"}${PCA.moTaHanMuc ? `\n${PCA.moTaHanMuc(id)}` : ""}`;
         chip.addEventListener("click", () => this.moChonModel(chip, id));
@@ -729,11 +729,24 @@
       luong.textContent = "";
       this.liveEl = null;
       if (!p) return;
-      if (!p.tinNhan.length && !PCA.chay.get(p.id)) {
+      const trong = !p.tinNhan.length && !PCA.chay.get(p.id);
+      this.goc.classList.toggle("trong", trong);
+      if (trong) {
         luong.appendChild(this.veChao());
         return;
       }
-      p.tinNhan.forEach((t, i) => luong.appendChild(this.veTin(t, i)));
+      // Chỉ tin vừa đến mới có hiệu ứng hiện (lớp "moi"); tin AI cuối luôn hiện hàng hành động (lớp "cuoi").
+      const daVe = this.soTinDaVe?.phong === p.id ? this.soTinDaVe.so : p.tinNhan.length;
+      let cuoiAi = -1;
+      p.tinNhan.forEach((t, i) => {
+        if (t.tu !== "nguoi") cuoiAi = i;
+      });
+      p.tinNhan.forEach((t, i) => {
+        const e = this.veTin(t, i);
+        if (i >= daVe) e.classList.add("moi");
+        if (i === cuoiAi) e.classList.add("cuoi");
+        luong.appendChild(e);
+      });
       this.veChoGui();
       this.veLive();
       if (oDay || !this.daCuon) {
@@ -793,9 +806,11 @@
       const cd = PCA.duLieu.caiDat;
       const chao = el("div", "chao");
       if (p.rieng) {
-        chao.innerHTML = `<div class="chao-avatar">${PCA.avatar(p.rieng, "lon")}</div><h1>Chat riêng với ${AI[p.rieng].ten}</h1><p>Chỉ bạn và ${AI[p.rieng].ten}. Chọn <b>thư mục</b> và <b>mức quyền</b> ở thanh trên nếu muốn ${AI[p.rieng].ten} làm việc trực tiếp trên máy.</p>`;
+        chao.innerHTML = `<div class="chao-logo">${PCA.avatar(p.rieng, "lon")}</div><h1>Chat riêng với ${AI[p.rieng].ten}</h1><p>Chỉ bạn và ${AI[p.rieng].ten}. Chọn <b>thư mục</b> và <b>mức quyền</b> ở hàng dưới ô soạn nếu muốn ${AI[p.rieng].ten} làm việc trực tiếp trên máy.</p>`;
       } else {
-        chao.innerHTML = `<h1>Chào ${maHoa(cd.tenNguoiDung || "bạn")} 👋</h1><p>Ba AI cùng một phòng. Gõ <b>@claude</b>, <b>@gemini</b>, <b>@gpt</b> để gọi riêng, hoặc <b>@all</b> để hỏi cả nhóm. Chọn <b>thư mục</b> + <b>mức quyền</b> để các AI làm việc thật trên máy.</p>`;
+        const gio = new Date().getHours();
+        const buoi = gio < 5 ? "buổi tối" : gio < 11 ? "buổi sáng" : gio < 13 ? "buổi trưa" : gio < 18 ? "buổi chiều" : "buổi tối";
+        chao.innerHTML = `<div class="chao-logo"><img src="logo.svg" width="44" height="44" alt="" aria-hidden="true" /></div><h1>Chào ${buoi}, ${maHoa(cd.tenNguoiDung || "bạn")}</h1><p>Ba AI cùng một phòng. Gõ <b>@claude</b>, <b>@gemini</b>, <b>@gpt</b> để gọi riêng, hoặc <b>@all</b> để hỏi cả nhóm. Chọn <b>thư mục</b> và <b>mức quyền</b> ở hàng dưới ô soạn để các AI làm việc thật trên máy.</p>`;
         const the = el("div", "chao-ai");
         for (const id of PCA.DS_AI) {
           const bat = cd.ai[id]?.batDau;
@@ -838,7 +853,7 @@
             .map((x) => `<li class="ag ag-${x.trangThai}"><span class="ag-icon"></span><b>${maHoa(x.ten || "Agent con")}</b>${x.kieu ? ` <small>${maHoa(x.kieu)}</small>` : ""}<span class="ag-so">${[x.giay ? `${x.giay}s` : "", x.congCu ? `${x.congCu} công cụ` : "", x.tokens ? `${Math.round(x.tokens / 1000)}k token` : ""].filter(Boolean).join(" · ")}</span>${x.tomTat ? `<div class="ag-tt">${maHoa(x.tomTat)}</div>` : ""}</li>`)
             .join("")}</ul></details>`
         : "";
-      e.innerHTML = `${PCA.avatar(t.tu)}<div class="tin-than"><div class="tin-dau"><span class="tin-ten">${a.ten}</span><span class="tin-gio">${gio(t.luc)}${t.loi ? " · lỗi" : ""}</span>${t.model ? `<span class="tin-model">${maHoa(t.model)}</span>` : ""}</div>${t.thongBao ? `<div class="tin-thong-bao">${maHoa(t.thongBao)}</div>` : ""}${buoc}${agent}<div class="tin-noi-dung">${window.markdown.render(t.text)}</div><div class="ban-dich" hidden></div><div class="tin-hanh-dong">${
+      e.innerHTML = `<div class="tin-than"><div class="tin-dau">${PCA.avatar(t.tu, "nho")}<span class="tin-ten">${a.ten}</span><span class="tin-gio">${gio(t.luc)}${t.loi ? " · lỗi" : ""}</span>${t.model ? `<span class="tin-model">${maHoa(t.model)}</span>` : ""}</div>${t.thongBao ? `<div class="tin-thong-bao">${maHoa(t.thongBao)}</div>` : ""}${buoc}${agent}<div class="tin-noi-dung">${window.markdown.render(t.text)}</div><div class="ban-dich" hidden></div><div class="tin-hanh-dong">${
         t.loi ? `<button type="button" data-hd="thu-lai">↻ Thử lại</button>` : `<button type="button" data-hd="dich">Dịch</button><button type="button" data-hd="tom-tat">Tóm tắt</button>`
       }<button type="button" data-hd="chep">Chép</button></div></div>`;
       if (t.moDich && t.dich?.[t.moDich]) {
@@ -878,7 +893,7 @@
         luong.querySelector(".chao")?.remove();
         this.liveEl = el("div", `tin tin-${l.id} dang-lam`);
         this.liveEl.dataset.id = l.id;
-        this.liveEl.innerHTML = `${PCA.avatar(l.id)}<div class="tin-than"><div class="tin-dau"><span class="tin-ten">${AI[l.id].ten}</span><span class="tin-gio live-dong-ho">đang làm…</span><span class="tin-model live-model"></span></div><div class="live-ghi-chu" hidden></div><div class="live-viec" hidden></div><div class="live-agent" hidden></div><ol class="live-buoc"></ol><div class="tin-noi-dung live-chu"><span class="cham-go"><i></i><i></i><i></i></span></div></div>`;
+        this.liveEl.innerHTML = `<div class="tin-than"><div class="tin-dau">${PCA.avatar(l.id, "nho")}<span class="tin-ten">${AI[l.id].ten}</span><span class="tin-gio live-dong-ho">đang làm…</span><span class="tin-model live-model"></span></div><div class="live-ghi-chu" hidden></div><div class="live-viec" hidden></div><div class="live-agent" hidden></div><ol class="live-buoc"></ol><div class="tin-noi-dung live-chu"><span class="cham-go"><i></i><i></i><i></i></span></div></div>`;
         // Gắn một lần: nội dung bên trong được dựng lại khi dữ liệu đổi.
         this.liveEl.addEventListener("click", (ev) => {
           if (ev.target.closest(".la-mo")) this.moTacVu(true);
@@ -1069,6 +1084,7 @@
       const o = this.e["o-nhap"];
       o.style.height = "auto";
       o.style.height = `${Math.min(o.scrollHeight, 240)}px`;
+      o.style.overflowY = o.scrollHeight > 240 ? "auto" : "hidden";
     }
 
     chenNhac(chen) {
