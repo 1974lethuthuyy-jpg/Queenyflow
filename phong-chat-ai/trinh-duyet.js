@@ -250,6 +250,7 @@ function lenhPhim(s) {
 const CHO_CONG_MS = 15_000;
 const CHO_DONG_MS = 2_000;
 const RANH_MS = 15 * 60_000;
+const KHUNG_TOI_THIEU_MS = 33;
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const MA_TAB = /^[0-9A-Fa-f]{32}$/;
 const boQua = () => {};
@@ -272,6 +273,7 @@ let daChoThoat = false;
 let hangXem = Promise.resolve();
 let henDongBoXem = null;
 let henRanh = null;
+let henTabDinhKy = null;
 
 function docCaiDat() {
   try {
@@ -448,16 +450,37 @@ function capNhatTab(muc, info) {
   if (/^(devtools|chrome-extension|extension):/i.test(url)) return;
   const tieuDe = String(info.title || "").slice(0, 300);
   const cu = muc.tabs.get(info.targetId);
+  let doiUrl = !cu;
   if (!cu) muc.tabs.set(info.targetId, { targetId: info.targetId, tieuDe, url, lanDoi: Date.now() });
   else {
-    if (cu.url !== url) cu.lanDoi = Date.now();
+    if (cu.url === url && cu.tieuDe === tieuDe) return;
+    if (cu.url !== url) {
+      cu.lanDoi = Date.now();
+      doiUrl = true;
+    }
     cu.url = url;
     cu.tieuDe = tieuDe;
   }
   if (xem?.phongId === muc.phongId) {
     henGuiTab(muc);
-    if (xem.theoAi || !xem.targetId) henDongBo();
+    if (doiUrl && (xem.theoAi || !xem.targetId)) henDongBo();
   }
+}
+
+// Tiêu đề tab: trình duyệt chỉ báo targetInfoChanged khi điều hướng (lúc đó tiêu đề còn là địa chỉ), không báo khi trang
+// đặt <title>. Đọc lại danh sách tab sau mỗi lần trang tải xong và định kỳ (2 giây) khi bảng đang được xem.
+function lamMoiTab(muc) {
+  if (muc.henLamMoi || muc.cdp.daDong) return;
+  muc.henLamMoi = setTimeout(async () => {
+    muc.henLamMoi = null;
+    try {
+      const { targetInfos } = await muc.cdp.gui("Target.getTargets", {});
+      if (chay.get(muc.phongId) !== muc) return;
+      for (const info of targetInfos || []) capNhatTab(muc, info);
+    } catch {
+      // trình duyệt vừa tắt
+    }
+  }, 150);
 }
 
 function xoaTab(muc, targetId) {
@@ -492,17 +515,25 @@ function khiCoKhung(muc, p, sessionId) {
   }
   x.soKhung++;
   x.metadata = md;
+  x.lucKhung = Date.now();
   x.choAck = { frameId: x.soKhung, ackId: p.sessionId, sessionId };
   ngc?.guiLen("trinh-duyet:khung", { phongId: x.phongId, targetId: x.targetId, frameId: x.soKhung, src: `data:image/jpeg;base64,${p.data}`, rong: md.deviceWidth, cao: md.deviceHeight });
 }
 
-// Giao diện đã vẽ xong khung frameId: mới báo trình duyệt gửi khung kế (tối đa 1 khung đang trên đường).
+// Giao diện đã vẽ xong khung frameId: mới báo trình duyệt gửi khung kế (tối đa 1 khung đang trên đường). Trang có hoạt
+// ảnh liên tục thì trình duyệt gửi theo nhịp ack — giữ tối đa ~30 khung/giây cho đỡ tốn CPU (mã hóa JPEG + IPC).
 function daVe(phongId, frameId) {
   const x = xem;
   if (!x || x.phongId !== phongId || !x.choAck || x.choAck.frameId !== frameId || !x.muc) return;
   const { ackId, sessionId } = x.choAck;
   x.choAck = null;
-  x.muc.cdp.gui("Page.screencastFrameAck", { sessionId: ackId }, sessionId).catch(boQua);
+  const muc = x.muc;
+  const ack = () => {
+    if (xem === x && x.muc === muc && x.sessionId === sessionId && x.chieu) muc.cdp.gui("Page.screencastFrameAck", { sessionId: ackId }, sessionId).catch(boQua);
+  };
+  const cho = (x.lucKhung || 0) + (pt.khungToiThieuMs ?? KHUNG_TOI_THIEU_MS) - Date.now();
+  if (cho > 0) setTimeout(ack, cho);
+  else ack();
 }
 
 function ganSuKienCdp(muc) {
@@ -519,6 +550,11 @@ function ganSuKienCdp(muc) {
     }
   });
   c.on("Page.screencastFrame", (p, sessionId) => khiCoKhung(muc, p, sessionId));
+  const daTai = (_p, sessionId) => {
+    if (xem?.muc === muc && sessionId === xem.sessionId) lamMoiTab(muc);
+  };
+  c.on("Page.domContentEventFired", daTai);
+  c.on("Page.loadEventFired", daTai);
 }
 
 // Trình duyệt tắt ngoài ý app (người dùng đóng cửa sổ thật, trình duyệt sập) hoặc mất kết nối CDP.
@@ -597,6 +633,7 @@ async function moThat(phongId, viec) {
 function dongMuc(muc) {
   if (muc.dangDong) return muc.dangDong;
   clearTimeout(muc.henTab);
+  clearTimeout(muc.henLamMoi);
   muc.dangDong = (async () => {
     if (!muc.tt.daThoat) {
       if (muc.cdp && !muc.cdp.daDong) muc.cdp.gui("Browser.close", {}, undefined, { thoiGianMs: CHO_DONG_MS }).catch(boQua);
@@ -992,6 +1029,11 @@ function dangKy(ngCanh, phuThuoc = {}) {
   ngCanh.app?.on?.("will-quit", choKhiThoat);
   henRanh = setInterval(() => kiemRanh(), 60_000);
   henRanh.unref?.();
+  clearInterval(henTabDinhKy);
+  henTabDinhKy = setInterval(() => {
+    if (xem?.muc && !cuaSoAn) lamMoiTab(xem.muc);
+  }, 2000);
+  henTabDinhKy.unref?.();
   conSong.clear();
   if (!phuThuoc.boQuaLuoiAnToan) {
     // Lưới an toàn cuối cùng (app kết thúc mà chưa kịp đóng): không để trình duyệt mồ côi giữ hồ sơ của phòng.

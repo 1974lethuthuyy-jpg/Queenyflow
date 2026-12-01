@@ -156,3 +156,31 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
   Máy đã dùng bản cũ "Phòng chat AI": app tự dùng tiếp %APPDATA%\Phòng chat AI\, phòng chat và cài đặt vẫn còn.
 - Lỗi "chưa cài" -> Kết nối AI -> Cài đặt, xong bấm Thử kết nối. "chưa đăng nhập" -> bấm Đăng nhập.
   "hết lượt" -> chờ hạn mức reset.
+
+
+9. TRÌNH DUYỆT CỦA AI TRONG APP (🌐)
+-----------------------------------
+- Phòng bật 🌐 Trình duyệt (mức quyền 👁 Chỉ đọc trở lên): ở lượt đầu, app tự mở một trình duyệt RIÊNG cho phòng
+  (mặc định Microsoft Edge, hồ sơ riêng của phòng — không đụng trình duyệt và tài khoản bạn dùng hằng ngày). AI điều
+  khiển trình duyệt này qua Playwright. Trình duyệt và các tab còn nguyên qua các lượt: AI làm tiếp được, bạn xem lại
+  được sau khi AI xong. Lượt đầu chậm hơn vài giây vì phải mở trình duyệt.
+- Xem trong app: bấm "Xem" cạnh ô 🌐 của phòng, hoặc "Trình duyệt của AI" ở thanh bên. Bảng bên phải chiếu trực tiếp
+  trình duyệt: ‹ › ⟳, ô địa chỉ (chỉ nhận http://, https://), chọn tab ("Theo AI" = tự theo tab AI vừa dùng), ô chọn
+  phòng ở đầu bảng. Kéo mép trái bảng để đổi độ rộng (nhấp đúp để về mặc định).
+- Chỉ xem / Điều khiển: mặc định bảng CHỈ XEM — chuột, phím của bạn không gửi gì sang trình duyệt (tránh vô tình chen
+  ngang AI). Bật công tắc "Điều khiển" rồi bấm vào hình để tự bấm, cuộn, gõ; gõ tiếng Việt bằng Unikey, EVKey hay bộ
+  gõ Telex của Windows đều được. Khi AI đang dùng trình duyệt, bảng hiện "AI đang điều khiển" và nút "Dừng AI để tự
+  làm".
+- Hộp chọn file, menu chuột phải, hộp xin quyền… của trang không hiện trong bảng: bấm "Mở cửa sổ thật" (biểu tượng cửa
+  sổ ở đầu bảng) rồi làm trong cửa sổ trình duyệt thật.
+- Nút ⏻ trên bảng tắt trình duyệt của phòng (đăng nhập vẫn được giữ). App cũng tự tắt nó khi bạn bỏ tick 🌐, xóa
+  phòng, thoát app, hoặc sau 15 phút không có lượt AI nào và không ai xem bảng.
+- Cài đặt → Trình duyệt (hoặc nút ⚙ trên bảng): chọn Edge / Chrome / Cốc Cốc (thử nghiệm); "Chỉ hiện trong app (ẩn
+  cửa sổ)" — trình duyệt chạy không có cửa sổ riêng (một số trang và màn đăng nhập Google có thể chặn chế độ này);
+  "Tự đóng sau 15 phút rảnh". Đổi loại / chế độ ẩn có hiệu lực từ lần mở trình duyệt sau.
+- AN TOÀN: trình duyệt của AI mở một cổng điều khiển cục bộ (127.0.0.1) KHÔNG có mật khẩu — chương trình khác trên
+  máy có thể điều khiển nó và đọc cookie của hồ sơ đó. Đừng đăng nhập tài khoản quan trọng (ngân hàng, email chính…)
+  trong trình duyệt của AI; nên dùng tài khoản phụ. Ở 👁 Chỉ đọc / ✏️ Sửa file, AI vẫn không được chạy code tùy ý qua
+  trình duyệt (chỉ ⚡ Toàn quyền mới có).
+- Không mở được trình duyệt riêng (vd. máy không có Edge): lượt đó AI tự mở Edge riêng như bản cũ — không xem trong
+  app được; phòng có ghi chú báo việc này.

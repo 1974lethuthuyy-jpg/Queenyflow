@@ -419,6 +419,7 @@ function dungMoiTruong({ coFile = true, thoatKhiDong = true, phong = null, caiDa
     boQuaLuoiAnToan: true,
     choMoCoiMs: 0,
     choDongMs: 60,
+    khungToiThieuMs: 0,
     choCongMs: 2000,
     spawn: (file, args) => {
       const p = new EventEmitter();
