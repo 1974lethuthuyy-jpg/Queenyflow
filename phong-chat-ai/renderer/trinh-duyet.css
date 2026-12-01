@@ -1,1 +1,631 @@
-/* Trình duyệt của AI trong app (Bước 20–21) — CSS riêng của mô-đun. */
+/* Trình duyệt của AI trong app (Bước 20–21) — CSS riêng của mô-đun.
+   Token mới (Bước 3) chưa có thì lùi về token cũ: var(--moi, var(--cu)). Không có animation / transition nào: harness
+   cửa sổ ẩn đếm document.getAnimations() phải bằng 0. Mọi góc đều bo. */
+
+/* ------------------------------------------------------------------ nút ở thanh bên (#khe-trinh-duyet) */
+.nut-trinh-duyet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 1px solid var(--vien);
+  background: transparent;
+  border-radius: var(--bo-md, 12px);
+  padding: 7px 10px;
+  cursor: pointer;
+  color: var(--chu-phu);
+  font-weight: 600;
+  font-size: 13px;
+  text-align: left;
+}
+
+.nut-trinh-duyet svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+
+.nut-trinh-duyet-chu {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nut-trinh-duyet:hover {
+  background: var(--nen-hover, var(--mat));
+  color: var(--chu);
+}
+
+.nut-trinh-duyet[aria-pressed="true"] {
+  color: var(--chu);
+  border-color: color-mix(in srgb, var(--nhan) 55%, transparent);
+  background: color-mix(in srgb, var(--nhan) 12%, transparent);
+}
+
+.dem-trinh-duyet {
+  flex: none;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--bo-vien, 999px);
+  background: var(--nhan);
+  color: var(--nhan-chu, #fff);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* ------------------------------------------------------------------ nút "Xem" cạnh ô 🌐 của khung chat */
+.nut-xem-trinh-duyet {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--vien);
+  background: transparent;
+  border-radius: var(--bo-vien, 999px);
+  padding: 2px 9px 2px 7px;
+  cursor: pointer;
+  color: var(--chu-phu);
+  font-size: var(--co-ui-sm, 12.5px);
+  white-space: nowrap;
+}
+
+.nut-xem-trinh-duyet svg {
+  width: 15px;
+  height: 15px;
+}
+
+.nut-xem-trinh-duyet:hover {
+  color: var(--chu);
+  background: var(--nen-hover, var(--mat));
+}
+
+.nut-xem-trinh-duyet.tdv-dang-chay {
+  color: var(--chu);
+  border-color: color-mix(in srgb, var(--nhan) 55%, transparent);
+}
+
+.nut-trinh-duyet:focus-visible,
+.nut-xem-trinh-duyet:focus-visible,
+.ngan-trinh-duyet button:focus-visible,
+.ngan-trinh-duyet select:focus-visible,
+.ngan-trinh-duyet input:focus-visible,
+.tdc select:focus-visible,
+.tdc input:focus-visible {
+  outline: 2px solid var(--nhan);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------------ bảng (aside#ngan-trinh-duyet, ngay sau #vung-lam-viec) */
+.ngan-trinh-duyet {
+  /* Bề rộng ba nút cửa sổ (─ □ ✕) của Window Controls Overlay: chủ bố cục đặt --du-nut-cua-so (Bước 8); chưa có thì tự
+     tính từ env(titlebar-area-*) — không có WCO thì bằng 0; kẹp ≤ 240px cho khỏi lệch khi trang bị phóng / thu. */
+  --tdv-du-nut: var(--du-nut-cua-so, clamp(0px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)), 240px));
+  container: tdv / inline-size;
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: 520px;
+  min-width: 300px;
+  max-width: max(300px, calc(100vw - 620px));
+  min-height: 0;
+  background: var(--nen-ben, var(--nen-2));
+  border-left: 1px solid var(--vien);
+  color: var(--chu);
+}
+
+/* Bảng mở thì nó nằm sát mép phải và nhận phần chừa nút cửa sổ; khung chat cuối không cần chừa nữa.
+   (Chủ bố cục có thể chuyển luật này vào styles.css cùng --du-nut-cua-so.) */
+.khung:has(> .ngan-trinh-duyet:not([hidden])) .vung-lam-viec > .khung-phong:last-child .dau {
+  padding-right: 14px;
+}
+
+.tdv-keo {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 6px;
+  z-index: 6;
+  cursor: col-resize;
+  border-radius: var(--bo-vien, 999px);
+  -webkit-app-region: no-drag;
+}
+
+.tdv-keo:hover,
+body.dang-keo-tdv .tdv-keo {
+  background: color-mix(in srgb, var(--nhan) 55%, transparent);
+}
+
+body.dang-keo-tdv {
+  cursor: col-resize;
+  user-select: none;
+}
+
+body.dang-keo-tdv .tdv-man {
+  pointer-events: none;
+}
+
+/* Đầu bảng 48px: vùng kéo cửa sổ; mọi nút / ô chọn bên trong không kéo. */
+.tdv-dau {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 48px;
+  flex: none;
+  padding: 0 calc(var(--tdv-du-nut) + 12px) 0 14px;
+  border-bottom: 1px solid var(--vien);
+  -webkit-app-region: drag;
+}
+
+.tdv-dau button,
+.tdv-dau select,
+.tdv-dau input {
+  -webkit-app-region: no-drag;
+}
+
+.tdv-bieu-tuong {
+  display: flex;
+  color: var(--nhan);
+  flex: none;
+}
+
+.tdv-tieu-de {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.tdv-chu-tieu-de {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* Bảng hẹp (hoặc phần chừa nút cửa sổ lớn): bỏ chữ "Trình duyệt ·", giữ tên phòng (nhãn đầy đủ vẫn ở aria-label). */
+@container tdv (max-width: 470px) {
+  .tdv-chu-tieu-de {
+    display: none;
+  }
+}
+
+.ngan-trinh-duyet .tdv-chon-phong {
+  min-width: 96px;
+  max-width: 100%;
+  flex: 0 1 auto;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: var(--bo-md, 12px);
+  padding: 3px 6px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.ngan-trinh-duyet .tdv-chon-phong:hover {
+  border-color: var(--vien);
+  background: var(--nen-hover, var(--mat));
+}
+
+.tdv-nut {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--bo-md, 12px);
+  background: transparent;
+  color: var(--chu-phu);
+  cursor: pointer;
+}
+
+.tdv-nut svg {
+  width: 17px;
+  height: 17px;
+}
+
+.tdv-nut:hover:not(:disabled) {
+  background: var(--nen-hover, var(--mat));
+  color: var(--chu);
+}
+
+.tdv-nut:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.tdv-tat:hover:not(:disabled) {
+  color: var(--loi);
+}
+
+/* Thanh điều hướng: ‹ › ⟳ + ô địa chỉ dạng viên thuốc */
+.tdv-thanh {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 8px 10px 6px;
+  flex: none;
+}
+
+.ngan-trinh-duyet .tdv-url {
+  flex: 1;
+  min-width: 0;
+  margin-left: 4px;
+  border-radius: var(--bo-vien, 999px);
+  border: 1px solid var(--vien);
+  background: var(--nen-noi, var(--nen-3));
+  padding: 5px 14px;
+  font-size: var(--co-ui-sm, 12.5px);
+  color: var(--chu);
+}
+
+.ngan-trinh-duyet .tdv-url:focus {
+  border-color: color-mix(in srgb, var(--nhan) 60%, transparent);
+}
+
+.ngan-trinh-duyet .tdv-url:disabled {
+  opacity: 0.55;
+}
+
+/* Hàng phụ: chọn tab, chip AI, công tắc Điều khiển. Cao cố định: chip AI hiện / ẩn không đẩy khung hình. */
+.tdv-thanh-phu {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 10px 8px;
+  flex: none;
+  min-width: 0;
+}
+
+.ngan-trinh-duyet .tdv-tab {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
+  border-radius: var(--bo-md, 12px);
+  padding: 4px 8px;
+  font-size: var(--co-ui-sm, 12.5px);
+  text-overflow: ellipsis;
+}
+
+.tdv-ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 3px 10px;
+  border-radius: var(--bo-vien, 999px);
+  background: color-mix(in srgb, var(--nhan) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--nhan) 45%, transparent);
+  font-size: var(--co-ui-sm, 12.5px);
+  line-height: 1.4;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tdv-ai i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--nhan);
+}
+
+@container tdv (max-width: 430px) {
+  .tdv-ai-them {
+    display: none;
+  }
+}
+
+.tdv-dieu-khien {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+  flex: none;
+  padding: 3px 4px 3px 8px;
+  border-radius: var(--bo-vien, 999px);
+  font-size: var(--co-ui-sm, 12.5px);
+  font-weight: 600;
+  color: var(--chu-phu);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tdv-dieu-khien:has(input:checked) {
+  color: var(--chu);
+}
+
+/* Bấm vào hình khi đang chỉ xem: nhắc công tắc (đổi màu, không hiệu ứng). */
+.tdv-dieu-khien.tdv-luu-y {
+  background: color-mix(in srgb, var(--nhan) 18%, transparent);
+  color: var(--chu);
+}
+
+.tdv-dieu-khien:has(input:disabled) {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Ô tick thật, vẽ thành công tắc */
+.tdv-bat-dk {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 18px;
+  margin: 0;
+  border-radius: var(--bo-vien, 999px);
+  border: 1px solid var(--vien);
+  background: var(--nen-noi, var(--nen-3));
+  cursor: pointer;
+}
+
+.tdv-bat-dk::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--chu-mo);
+}
+
+.tdv-bat-dk:checked {
+  background: var(--nhan);
+  border-color: var(--nhan);
+}
+
+.tdv-bat-dk:checked::after {
+  left: 14px;
+  background: var(--nhan-chu, #fff);
+}
+
+.tdv-bat-dk:disabled {
+  cursor: default;
+}
+
+/* Chân bảng: một ô cao cố định chứa dòng gợi ý HOẶC dải cảnh báo "AI đang dùng trình duyệt" — đổi qua lại không làm
+   khung hình xê dịch. */
+.tdv-chan {
+  flex: none;
+  height: 54px;
+  padding: 6px 10px 8px;
+  display: flex;
+  align-items: center;
+}
+
+.tdv-goi-y {
+  margin: 0 4px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--chu-mo);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Dải cảnh báo khi AI đang dùng trình duyệt */
+.tdv-canh-bao {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  padding: 4px 6px 4px 12px;
+  border-radius: var(--bo-md, 12px);
+  border: 1px solid color-mix(in srgb, var(--vang) 50%, transparent);
+  background: color-mix(in srgb, var(--vang) 13%, transparent);
+  font-size: var(--co-ui-sm, 12.5px);
+  line-height: 1.3;
+}
+
+.tdv-canh-bao span {
+  flex: 1;
+  min-width: 0;
+}
+
+.tdv-dung-ai {
+  flex: none;
+  border: 1px solid color-mix(in srgb, var(--vang) 60%, transparent);
+  background: var(--nen-the, var(--nen-2));
+  color: var(--chu);
+  border-radius: var(--bo-vien, 999px);
+  padding: 4px 11px;
+  font-size: var(--co-ui-sm, 12.5px);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tdv-dung-ai:hover {
+  background: var(--nen-hover, var(--mat));
+}
+
+/* Khung hình */
+.tdv-man {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: var(--bo-md, 12px);
+  border: 1px solid var(--vien);
+  background: var(--nen-noi, var(--nen-3));
+}
+
+.ngan-trinh-duyet.tdv-dang-dieu-khien .tdv-man {
+  border-color: color-mix(in srgb, var(--nhan) 55%, transparent);
+}
+
+.ngan-trinh-duyet.tdv-dang-dieu-khien .tdv-man:focus-within {
+  border-color: var(--nhan);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--nhan) 35%, transparent);
+}
+
+/* Hình sát mép trên như một trình duyệt (trinh-duyet-ui.js toaDo tính theo đúng cách đặt này). */
+.tdv-anh {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: 50% 0;
+  border-radius: var(--bo-md, 12px);
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+/* Ô nhập ẩn nhận bàn phím / bộ gõ khi đang điều khiển (vẫn focus được nên không dùng display:none). */
+.tdv-nhap-an {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  margin: 0;
+  opacity: 0;
+  resize: none;
+  overflow: hidden;
+  pointer-events: none;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+}
+
+.tdv-cho {
+  color: var(--chu-mo);
+  font-size: var(--co-ui-sm, 12.5px);
+}
+
+.tdv-trong {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  text-align: center;
+  color: var(--chu-phu);
+}
+
+.tdv-trong-bieu-tuong {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--bo-lg, 16px);
+  background: var(--nen-the, var(--nen-2));
+  border: 1px solid var(--vien);
+  color: var(--chu-mo);
+}
+
+.tdv-trong-bieu-tuong svg {
+  width: 22px;
+  height: 22px;
+}
+
+.tdv-trong-chu {
+  color: var(--chu);
+  font-weight: 600;
+}
+
+.tdv-trong-ghi {
+  margin: 0;
+  max-width: 320px;
+  font-size: var(--co-ui-sm, 12.5px);
+  line-height: 1.5;
+}
+
+.tdv-mo {
+  min-width: 96px;
+}
+
+/* ------------------------------------------------------------------ Cài đặt → Trình duyệt (mục thêm của trang Cài đặt) */
+.tdc {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tdc-mo-ta {
+  margin: 0;
+  color: var(--chu-phu);
+  line-height: 1.5;
+}
+
+.tdc-truong {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tdc-nhan {
+  font-weight: 600;
+}
+
+.tdc .tdc-loai {
+  max-width: 340px;
+  border-radius: var(--bo-md, 12px);
+}
+
+.tdc-ghi {
+  display: block;
+  color: var(--chu-mo);
+  font-size: var(--co-ui-sm, 12.5px);
+  line-height: 1.45;
+}
+
+.tdc-hang {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.tdc-hang input {
+  margin: 4px 0 0;
+  flex: none;
+}
+
+.tdc-hang > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tdc-an-toan {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--bo-md, 12px);
+  border: 1px solid color-mix(in srgb, var(--vang) 50%, transparent);
+  background: color-mix(in srgb, var(--vang) 11%, transparent);
+  line-height: 1.5;
+}
+
+.tdc-an-toan svg {
+  flex: none;
+  color: var(--vang);
+  margin-top: 2px;
+}

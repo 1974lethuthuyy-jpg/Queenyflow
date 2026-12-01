@@ -79,7 +79,7 @@ const hoi = (engine, lenh, them = {}) =>
   cli.hoi({
     id: them.id || "claude",
     cauHinh: { engine, lenh, model: them.model || "", effort: them.effort || "", thamSoThem: [] },
-    phong: { id: "p1", quyen: them.quyen || "chat", mayTinh: them.mayTinh || {}, thuMuc: them.thuMuc, thuMucThem: [], dungKetNoi: !!them.dungKetNoi },
+    phong: { id: "p1", quyen: them.quyen || "chat", mayTinh: them.mayTinh || {}, thuMuc: them.thuMuc, thuMucThem: [], dungKetNoi: !!them.dungKetNoi, trinhDuyetCdp: them.trinhDuyetCdp },
     phien: them.phien || null,
     motLan: !!them.motLan,
     prompt: them.prompt || "Xin chào",
@@ -221,6 +221,86 @@ test("Codex: chặn browser_run_code_unsafe bằng disabled_tools; bản cũ / c
   // Bản cũ ở Toàn quyền: không có gì phải chặn nên vẫn có trình duyệt.
   const toanCu = codex.xay(ctxXay("toan", { phienBan: [0, 120, 3] })).thamSo;
   assert.ok(toanCu.some((x) => x.startsWith("mcp_servers.trinh-duyet.command=")));
+});
+
+// ---------------------------------------------------------------- trình duyệt riêng của phòng (MCP gắn qua CDP)
+const CDP = "ws://127.0.0.1:45678/devtools/browser/0b9c6a2e-1f3d-4c5b-8a7e-9d0f1e2a3b4c";
+
+// Claude giả in lại file --mcp-config (bị xóa khi lượt xong nên phải đọc trong lúc chạy).
+const claudeMcp = taoGia(
+  "claude-mcp",
+  `const a=process.argv.slice(2);const f=a[a.indexOf("--mcp-config")+1];
+const mcp=a.includes("--mcp-config")?require("fs").readFileSync(f,"utf8"):"{}";
+process.stdin.on("data",()=>{${in1(`{type:"result",subtype:"success",is_error:false,session_id:"s",result:"MCP="+mcp+" ARGS="+JSON.stringify(a)}`)}process.exit(0);});`,
+);
+const docMcpClaude = (kq) => ({ mcp: JSON.parse(/MCP=(\{.*\}) ARGS=/.exec(kq.text)[1]), args: JSON.parse(/ARGS=(\[.*\])$/.exec(kq.text)[1]) });
+
+test("MCP trình duyệt có trinhDuyetCdp hợp lệ: gắn qua --cdp-endpoint, không tự mở trình duyệt, không đụng hồ sơ", () => {
+  const td = cli.mayChuMcp({ quyen: "doc", mayTinh: { trinhDuyet: true }, phongId: "p-cdp", trinhDuyetCdp: CDP }, tam)["trinh-duyet"];
+  const ra = path.join(tam, "trinh-duyet", "p-cdp-ra");
+  assert.equal(td.command, "npx");
+  assert.deepEqual(td.args, ["-y", "@playwright/mcp@0.0.86", "--cdp-endpoint", CDP, "--cdp-timeout", "15000", "--output-dir", ra]);
+  for (const co of ["--browser", "--user-data-dir", "--isolated", "--headless", "--extension", "--device", "--mobile"]) assert.ok(!td.args.includes(co), co);
+  assert.ok(fs.statSync(ra).isDirectory(), "thư mục ra như trước");
+  assert.equal(fs.existsSync(path.join(tam, "trinh-duyet", "p-cdp")), false, "chế độ CDP không tạo / dùng hồ sơ");
+  // Windows: vẫn qua cmd.exe theo đường dẫn tuyệt đối.
+  const win = cli.mayChuMcp({ quyen: "sua", mayTinh: { trinhDuyet: true }, phongId: "p-cdp", trinhDuyetCdp: CDP }, tam, { nenTang: "win32", env: { SystemRoot: "C:\\Windows" } })["trinh-duyet"];
+  assert.equal(win.command, "C:\\Windows\\System32\\cmd.exe");
+  assert.deepEqual(win.args.slice(0, 6), ["/c", "npx", "-y", "@playwright/mcp@0.0.86", "--cdp-endpoint", CDP]);
+  assert.equal(win.env.NoDefaultCurrentDirectoryInExePath, "1");
+  // Chỉ trò chuyện: không có MCP nào kể cả khi có endpoint.
+  assert.deepEqual(cli.mayChuMcp({ quyen: "chat", mayTinh: { trinhDuyet: true }, trinhDuyetCdp: CDP }, tam), {});
+});
+
+test("MCP trình duyệt: endpoint sai dạng (máy khác, page, cổng lạ, thêm đuôi…) → kiểu cũ, không bao giờ trỏ MCP đi nơi khác", () => {
+  const uuid = "0b9c6a2e-1f3d-4c5b-8a7e-9d0f1e2a3b4c";
+  for (const sai of [
+    `ws://10.0.0.5:9222/devtools/browser/${uuid}`,
+    `ws://localhost:9222/devtools/browser/${uuid}`,
+    `ws://127.0.0.1:9222/devtools/page/${uuid}`,
+    `ws://127.0.0.1:0/devtools/browser/${uuid}`,
+    `ws://127.0.0.1:99999/devtools/browser/${uuid}`,
+    `wss://127.0.0.1:9222/devtools/browser/${uuid}`,
+    `${CDP} --allow-unrestricted-file-access`,
+    `${CDP}?x=1`,
+    "http://127.0.0.1:9222",
+    ["x"],
+    42,
+  ]) {
+    const td = cli.mayChuMcp({ quyen: "doc", mayTinh: { trinhDuyet: true }, phongId: "p-sai", trinhDuyetCdp: sai }, tam)["trinh-duyet"];
+    assert.ok(!td.args.includes("--cdp-endpoint"), String(sai));
+    assert.deepEqual(td.args.slice(0, 4), ["-y", "@playwright/mcp@0.0.86", "--browser", "chromium"], String(sai));
+    assert.equal(td.args[td.args.indexOf("--user-data-dir") + 1], path.join(tam, "trinh-duyet", "p-sai"));
+  }
+});
+
+test("Chế độ CDP vẫn chặn browser_run_code_unsafe dưới ⚡ Toàn quyền: Claude (qua cli.hoi), Gemini, Codex", async () => {
+  for (const quyen of ["doc", "sua", "toan"]) {
+    const kq = await hoi("claude", claudeMcp, { quyen, mayTinh: { trinhDuyet: true }, trinhDuyetCdp: CDP });
+    assert.equal(kq.ok, true, kq.text);
+    const { mcp, args } = docMcpClaude(kq);
+    assert.deepEqual(mcp.mcpServers["trinh-duyet"].args.slice(2, 4), ["--cdp-endpoint", CDP], `${quyen}: endpoint đi từ phong → ctx → mayChuMcp`);
+    const i = args.indexOf("--disallowedTools");
+    if (quyen === "toan") assert.ok(!args.includes(CAM_RUN_CODE), "toàn quyền: không chặn");
+    else assert.equal(args[i + 1], CAM_RUN_CODE, `${quyen}: chặn chạy code tùy ý`);
+  }
+  for (const quyen of ["doc", "sua", "toan"]) {
+    const kq = await hoi("gemini-cli", geminiGia, { id: "gemini", quyen, mayTinh: { trinhDuyet: true }, trinhDuyetCdp: CDP });
+    const td = JSON.parse(/env=(\{.*\}) args=/.exec(kq.text)[1]).mcpServers["trinh-duyet"];
+    assert.ok(td.args.includes("--cdp-endpoint") && td.args.includes(CDP), quyen);
+    if (quyen === "toan") assert.equal(td.excludeTools, undefined);
+    else assert.deepEqual(td.excludeTools, ["browser_run_code_unsafe"], quyen);
+  }
+  const codex = cli.ENGINE.codex;
+  for (const quyen of ["doc", "sua", "toan"]) {
+    const mcp = cli.mayChuMcp({ quyen, mayTinh: { trinhDuyet: true }, phongId: "p1", trinhDuyetCdp: CDP }, tam);
+    const t = codex.xay(ctxXay(quyen, { phienBan: [0, 150, 0], mcp })).thamSo;
+    assert.ok(t.some((x) => x.startsWith("mcp_servers.trinh-duyet.args=") && x.includes(`"--cdp-endpoint","${CDP}"`)), quyen);
+    assert.equal(t.includes(`mcp_servers.trinh-duyet.disabled_tools=["browser_run_code_unsafe"]`), quyen !== "toan", quyen);
+  }
+  // Codex bản cũ ở Chỉ đọc: vẫn bỏ hẳn máy chủ trình duyệt (không chặn được công cụ cấm) — cả ở chế độ CDP.
+  const cu = codex.xay(ctxXay("doc", { phienBan: [0, 120, 0], mcp: cli.mayChuMcp({ quyen: "doc", mayTinh: { trinhDuyet: true }, phongId: "p1", trinhDuyetCdp: CDP }, tam) })).thamSo;
+  assert.ok(!cu.some((x) => x.startsWith("mcp_servers.trinh-duyet.")));
 });
 
 test("Claude: phiên hỏng → loiPhien để app thử lại phiên mới", async () => {

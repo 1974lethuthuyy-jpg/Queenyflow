@@ -65,7 +65,21 @@ contextBridge.exposeInMainWorld("api", {
   // </mo-dun-nhac>
 
   // <mo-dun-trinh-duyet> trình duyệt riêng của phòng (trinh-duyet.js)
-  trinhDuyet: null,
+  trinhDuyet: {
+    mo: goi("trinh-duyet:mo"), // bảng bắt đầu xem phòng: { phongId, rong, cao, tiLe }
+    dong: goi("trinh-duyet:dong"), // bảng thôi xem
+    moPhong: goi("trinh-duyet:mo-phong"), // mở trình duyệt của phòng (tiến trình chính kiểm lại dữ liệu đã lưu)
+    dongPhong: goi("trinh-duyet:dong-phong"), // tắt trình duyệt của phòng
+    chonTab: goi("trinh-duyet:chon-tab"), // { phongId, targetId } — targetId rỗng = tự theo tab AI dùng
+    dieuHuong: goi("trinh-duyet:dieu-huong"), // { phongId, hanhDong: url|lui|toi|tai-lai, url }
+    cuaSoThat: goi("trinh-duyet:cua-so-that"),
+    kiemTra: goi("trinh-duyet:kiem-tra"), // trình duyệt nào có trên máy, phòng nào đang mở
+    daVe: (phongId, frameId) => ipcRenderer.send("trinh-duyet:da-ve", { phongId, frameId }),
+    nhap: (phongId, su) => ipcRenderer.send("trinh-duyet:nhap", { phongId, su }),
+    onKhung: (cb) => nghe("trinh-duyet:khung", cb),
+    onTab: (cb) => nghe("trinh-duyet:tab", cb),
+    onTrangThai: (cb) => nghe("trinh-duyet:trang-thai", cb),
+  },
   // </mo-dun-trinh-duyet>
 
   // dịch & tóm tắt trên máy

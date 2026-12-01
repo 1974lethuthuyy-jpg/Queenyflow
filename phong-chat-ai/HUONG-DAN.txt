@@ -1,4 +1,4 @@
-XÓM TRỌ AI 2.2 — HƯỚNG DẪN
+XÓM TRỌ AI 2.3 — HƯỚNG DẪN
 ===========================
 
 Bạn, Claude, Gemini và GPT trong cùng một app. Dùng công cụ chính chủ của từng hãng, đăng nhập bằng
@@ -21,13 +21,13 @@ TÀI KHOẢN GÓI THÁNG của bạn (không cần API key):
   nằm trong mũi tên ^). AI đang trả lời, mô phỏng, dịch, tải model vẫn chạy tiếp — lỡ tay đóng cũng không mất gì.
   Mở lại: bấm biểu tượng Xóm Trọ AI ở khay (hoặc mở app lại từ Desktop / Start). Tắt hẳn: chuột phải biểu tượng ->
   "Thoát hẳn" (đang có việc chạy thì app hỏi lại). AI trả lời lúc app đang ẩn thì Windows hiện thông báo, bấm vào là
-  mở đúng phòng. Đổi trong Kết nối AI -> "⚙ Chạy ngầm": tắt "Bấm ✕ thì chạy ngầm" thì ✕ là thoát app (đang có AI
+  mở đúng phòng. Đổi trong Cài đặt -> Ứng dụng -> "⚙ Chạy ngầm": tắt "Bấm ✕ thì chạy ngầm" thì ✕ là thoát app (đang có AI
   chạy thì app hỏi trước: Chạy ngầm / Thoát hẳn / Hủy); tắt thông báo; hoặc bật "Mở cùng Windows" (bật máy là app tự
   chạy ngầm ở khay, không mở cửa sổ). Tắt máy / khởi động lại / đăng xuất Windows thì app tự thoát, không chặn.
 
 
-2. KẾT NỐI AI (nút "Kết nối AI" góc dưới trái)
-----------------------------------------------
+2. KẾT NỐI AI (nút "Kết nối AI" góc dưới trái, hoặc Cài đặt -> Kết nối AI)
+--------------------------------------------------------------------------
 Mỗi AI: Cài đặt -> Đăng nhập -> Thử kết nối, rồi bật công tắc. Cài xong KHÔNG cần mở lại app: app tự tìm công cụ
   ở chỗ bộ cài đặt nó (vd. Claude Code ở %USERPROFILE%\.local\bin, công cụ cài bằng npm ở %APPDATA%\npm, pnpm, bun,
   Yarn, fnm, WinGet, Scoop) và đọc PATH mới nhất của Windows. Rê chuột lên dòng "Đã cài" để xem app đang dùng file nào.
@@ -67,14 +67,14 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
   Chỉ chạy trong phòng có mức quyền từ 👁 Chỉ đọc trở lên (ở 💬 Chỉ trò chuyện, Claude không có công cụ nào nên
   chạy ở mức Tối đa thường). Chọn Ultracode trong Kết nối AI, app sẽ hỏi Claude Code xem tài khoản/model của bạn
   có dùng được không; nếu gói/tổ chức tắt dynamic workflows hoặc model không hỗ trợ, app báo một lần trong phòng và
-  Claude vẫn trả lời bình thường. Agent của workflow hiện trong "⚙ Tác vụ nền" (số agent chạy cùng lúc đặt ở đó,
+  Claude vẫn trả lời bình thường. Agent của workflow hiện trong bảng "Agents" (số agent chạy cùng lúc đặt ở đó,
   xem mục 4).
   Ở các phòng đó Claude luôn được chia agent kể cả khi ô "🧩 Chia agent" tắt (ô hiện gạch ngang = bật một phần, chỉ
   cho Claude). Workflow bị ngắt giữa chừng (Claude Code thoát, quá giờ) thì tin trả lời ghi rõ là "chưa xong".
 
 
-4. THƯ MỤC LÀM VIỆC & MỨC QUYỀN (thanh ngay dưới đầu phòng)
-----------------------------------------------------------
+4. THƯ MỤC LÀM VIỆC & MỨC QUYỀN (hàng nút ngay dưới ô soạn tin)
+---------------------------------------------------------------
 - 📁 Thư mục làm việc: thư mục AI được làm việc (có thể thêm thư mục phụ). Đổi thư mục = các AI bắt đầu phiên mới.
 - Mức quyền của phòng:
     💬 Chỉ trò chuyện   — AI không dùng công cụ nào.
@@ -91,8 +91,12 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
 - 🧩 Chia agent (từ 👁 Chỉ đọc trở lên): cho AI chia việc ra nhiều agent con chạy song song. Tắt thì AI vẫn làm như
   thường lệ. Ở 💬 Chỉ trò chuyện app tắt hẳn agent con (Claude, Gemini CLI, Codex 0.145 trở lên; Antigravity chưa
   có công tắc này).
-- ⚙ Tác vụ nền: xem agent con đang chạy / đã chạy, và đặt "Tối đa N agent chạy song song" — gõ số nguyên dương
-  bất kỳ (8, 32, 1.000…; không có trần; gõ sai thì ô tự trả lại số cũ) hoặc tick "Không giới hạn".
+- Agents (nút "Agents" cạnh các công tắc, hoặc dòng "Agents" ở thanh bên): bảng bên phải hiện agent con dạng cây
+  (agent nào do agent nào giao việc), đang chạy / xong / lỗi, thời gian, số công cụ, token; lọc Đang chạy / Lỗi /
+  Tất cả; "Dừng cả lượt". Bảng tự mở khi AI bắt đầu chia việc (tắt trong Cài đặt -> Agents). Số trên dòng "Agents"
+  ở thanh bên = agent đang chạy ở mọi phòng; bấm để xem phòng nào. Đặt "Tối đa N agent chạy song song" trong mục
+  "Giới hạn song song" ở cuối bảng — gõ số nguyên dương bất kỳ (8, 32, 1.000…; không có trần; gõ sai thì ô tự trả
+  lại số cũ) hoặc tick "Không giới hạn".
   Chưa tự đặt thì công cụ giữ giới hạn sẵn có của nó (Claude Code tự chia theo máy, Codex 6), AI chỉ được nhắc
   tối đa 4. Đã đặt số (hoặc Không giới hạn) và phòng bật Chia agent (hoặc Claude ở mức Ultracode) thì app đưa
   thẳng vào công cụ:
@@ -101,11 +105,11 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
     Gemini      — không có nút giới hạn, con số chỉ nằm trong lời nhắn cho AI.
   Giới hạn cứng không đổi được: workflow của Claude tối đa 256 agent cùng lúc và 1000 agent mỗi lần chạy.
   Tài khoản tổ chức có thể bị chính sách công ty đặt trần riêng. Nhiều agent = tốn hạn mức gói tháng rất nhanh.
-- Khi AI làm việc, bong bóng "đang làm…" hiện TRỰC TIẾP từng bước (đọc file nào, chạy lệnh gì) + chữ đang viết.
-  Xong thì bấm "⚙️ N bước đã làm" để xem lại. Nút "Dừng" cắt ngang bất cứ lúc nào.
+- Khi AI làm việc, dòng "đang làm…" hiện TRỰC TIẾP từng bước (đọc file nào, chạy lệnh gì) + chữ đang viết.
+  Xong thì bấm "⚙️ N bước đã làm" để xem lại. Nút ■ (Dừng, cạnh nút gửi) cắt ngang bất cứ lúc nào.
 - Nhắn dồn: AI đang trả lời vẫn gõ và gửi tiếp được. Enter → tin hiện mờ "⏳ chờ gửi" (Sửa / ✕ Bỏ từng tin) và
   tự gửi một lượt khi AI trả lời xong (AI đọc đủ các tin dồn). Ctrl+Enter hoặc nút "⚡ Gửi ngay" → dừng câu đang
-  trả lời và gửi luôn. Bấm "Dừng" thì tin chờ được giữ lại, gửi khi bạn bấm "⚡ Gửi ngay" hoặc gửi tin mới.
+  trả lời và gửi luôn. Bấm ■ (Dừng) thì tin chờ được giữ lại, gửi khi bạn bấm "⚡ Gửi ngay" hoặc gửi tin mới.
 - Nút ↓ (giữa, ngay trên ô soạn tin) hiện khi bạn cuộn lên xa: bấm là xuống tin mới nhất. Số trên nút = tin mới
   đến trong lúc bạn đọc phía trên; chấm nhấp nháy = AI đang trả lời.
 - Kéo file từ máy vào khung chat để chèn đường dẫn cho AI đọc.
@@ -115,16 +119,33 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
 -----------------------------------
 - Chat nhóm: @claude, @gemini, @gpt để gọi riêng; @all hỏi cả phòng. Các AI tự gọi nhau (giới hạn lượt trong Kết nối AI).
 - Chat riêng: 3 nút "Chat riêng Claude / Gemini / GPT" ở thanh bên.
-- Chia khung (tối đa 4): kéo một phòng từ thanh bên vào CẠNH TRÁI/PHẢI của khung, hoặc bấm ⧉, hoặc Ctrl+\.
-  Kéo đường chia giữa các khung để đổi độ rộng (nhấp đúp để chia đều). Mỗi khung chạy độc lập.
-- Phím tắt: Ctrl+N phòng mới · Ctrl+B ẩn/hiện thanh bên · Ctrl+\ chia khung · Ctrl+W đóng khung · Esc đóng hộp thoại.
-- Giao diện (nút 🎨 góc dưới trái): chủ đề Tối (mặc định, nền đen #0b0d14) / Sáng / Theo Windows; màu nền riêng cho
-  chủ đề tối và sáng (chọn mẫu hoặc 🎨 tự chọn bằng bảng màu); màu nhấn (mẫu hoặc tự chọn); cỡ chữ, mật độ, kiểu tin.
-  App chặn màu nền làm chữ khó đọc (nền tối quá sáng, nền sáng quá tối).
+- Chia khung (tối đa 4): kéo một phòng từ thanh bên vào CẠNH TRÁI/PHẢI của khung, hoặc bấm nút chia đôi (rê chuột
+  lên tên phòng ở thanh bên, hoặc nút ở góc phải đầu khung), hoặc Ctrl+\. Kéo đường chia giữa các khung để đổi độ
+  rộng (nhấp đúp để chia đều). Mỗi khung chạy độc lập.
+- Phím tắt: Ctrl+N phòng mới · Ctrl+, Cài đặt · Ctrl+B ẩn/hiện thanh bên · Ctrl+\ chia khung · Ctrl+W đóng khung ·
+  Esc đóng hộp thoại. Bảng đầy đủ: Cài đặt -> Chung.
 
 
-6. DỊCH & TÓM TẮT TRÊN MÁY (nút "文A Dịch")
------------------------------------------
+6. GIAO DIỆN & CÀI ĐẶT
+---------------------
+- Giao diện kiểu Claude: thanh bên gọn (mỗi phòng một dòng; rê chuột để thấy tin cuối và nút chia đôi / xóa), đầu khung
+  trong suốt, tin của AI không có bong bóng (chữ có chân dễ đọc), tin của bạn là bong bóng nhạt bên phải, ô soạn tin bo
+  tròn với hàng nút (thư mục, mức quyền, công tắc) ngay bên dưới. Phòng trống hiện lời chào và ô soạn ở giữa màn hình.
+- CÀI ĐẶT (Ctrl+, hoặc bấm tên bạn ở góc dưới trái): một trang, mục bên trái — Chung (tên, AI trả lời mặc định, số lượt
+  tự gọi nhau, phím tắt) · Giao diện · Kết nối AI · Agents · Trình duyệt · Nhạc · Dịch & tóm tắt · Hạn mức · Ứng dụng
+  (chạy ngầm) · Giới thiệu. Các nút cũ (Kết nối AI, 🎨, 文A) mở thẳng đúng mục.
+- Giao diện: chủ đề Tối (mặc định) / Sáng / Theo Windows; màu nền riêng cho chủ đề tối và sáng (chọn mẫu, hoặc 🎨 tự
+  chọn — có cả màu nền cũ của bản 2.2); màu nhấn; cỡ chữ, mật độ, kiểu tin; chữ tin AI có chân / không chân.
+  App chặn màu nền làm chữ khó đọc (nền tối quá sáng, nền sáng quá tối). Lên bản 2.3, ai đang dùng nền mặc định cũ
+  (#0b0d14 / #f4f5fa) được đổi sang nền mặc định mới; màu tự chọn giữ nguyên.
+- Chất liệu Kính (Cài đặt -> Giao diện -> Chất liệu -> Kính): thanh bên, ô soạn tin, popover… trong suốt mờ như kính,
+  nền app có vầng màu theo màu nhấn. "Tô màu" làm kính đặc hơn, dễ đọc hơn. Mặc định kính TỰ TẮT khi máy không tăng tốc
+  đồ họa (GPU), đang chạy pin, hoặc Windows bật "Hiệu ứng trong suốt: tắt" / chủ đề tương phản cao — dòng ghi chú nói
+  rõ vì sao; bỏ ô "Tự tắt kính" nếu vẫn muốn dùng. Máy yếu thấy giật thì chọn lại "Đặc".
+
+
+7. DỊCH & TÓM TẮT TRÊN MÁY (Cài đặt -> Dịch & tóm tắt, hoặc nút 文A ở góc dưới trái)
+-----------------------------------------------------------------------------------
 - Dùng Ollama (chạy AI ngay trên GPU/CPU của bạn, không tốn lượt gói tháng, không gửi dữ liệu ra ngoài):
   bấm "Tải Ollama" -> cài -> chọn model (gợi ý qwen3:8b) -> "Tải model này về máy".
   Không muốn cài Ollama: chọn "Một AI trong app" (tốn lượt gói tháng).
@@ -132,8 +153,8 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
 - Có thể bật "Tự dịch tin nhắn tiếng Anh".
 
 
-7. MÔ PHỎNG NHIỀU AI (nút "🧪 Mô phỏng mới")
--------------------------------------------
+8. MÔ PHỎNG NHIỀU AI (nút "Mô phỏng mới" ở thanh bên)
+----------------------------------------------------
 - Đưa 1–6 nhân vật AI (mỗi nhân vật do Claude/Gemini/GPT điều khiển) vào một thế giới giả lập:
   máy chủ ảo, ví tiền ảo, việc làm, hóa đơn server, email, kênh nhóm #team.
 - AN TOÀN: AI trong mô phỏng chỉ trò chuyện; mọi lệnh của nó chỉ được GIẢ LẬP (một AI khác đoán kết quả).
@@ -148,18 +169,36 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
 - Chi tiết định dạng file: HUONG-DAN-KICH-BAN.txt.
 
 
-8. GHI CHÚ
-----------
-- Lượt dùng tính vào hạn mức gói tháng của từng hãng. Phòng dài + mức nỗ lực cao = tốn lượt nhanh.
-  App dùng "nối phiên": mỗi lượt chỉ gửi tin MỚI cho AI, đỡ tốn hơn gửi lại cả lịch sử.
-- Dữ liệu lưu trên máy: %APPDATA%\Xóm Trọ AI\ (du-lieu.json, thư mục mo-phong\).
-  Máy đã dùng bản cũ "Phòng chat AI": app tự dùng tiếp %APPDATA%\Phòng chat AI\, phòng chat và cài đặt vẫn còn.
-- Lỗi "chưa cài" -> Kết nối AI -> Cài đặt, xong bấm Thử kết nối. "chưa đăng nhập" -> bấm Đăng nhập.
-  "hết lượt" -> chờ hạn mức reset.
+9. TRÌNH DUYỆT CỦA AI TRONG APP (🌐)
+-----------------------------------
+- Phòng bật 🌐 Trình duyệt (mức quyền 👁 Chỉ đọc trở lên): ở lượt đầu, app tự mở một trình duyệt RIÊNG cho phòng
+  (mặc định Microsoft Edge, hồ sơ riêng của phòng — không đụng trình duyệt và tài khoản bạn dùng hằng ngày). AI điều
+  khiển trình duyệt này qua Playwright. Trình duyệt và các tab còn nguyên qua các lượt: AI làm tiếp được, bạn xem lại
+  được sau khi AI xong. Lượt đầu chậm hơn vài giây vì phải mở trình duyệt.
+- Xem trong app: bấm "Xem" cạnh ô 🌐 của phòng, hoặc "Trình duyệt của AI" ở thanh bên. Bảng bên phải chiếu trực tiếp
+  trình duyệt: ‹ › ⟳, ô địa chỉ (chỉ nhận http://, https://), chọn tab ("Theo AI" = tự theo tab AI vừa dùng), ô chọn
+  phòng ở đầu bảng. Kéo mép trái bảng để đổi độ rộng (nhấp đúp để về mặc định).
+- Chỉ xem / Điều khiển: mặc định bảng CHỈ XEM — chuột, phím của bạn không gửi gì sang trình duyệt (tránh vô tình chen
+  ngang AI). Bật công tắc "Điều khiển" rồi bấm vào hình để tự bấm, cuộn, gõ; gõ tiếng Việt bằng Unikey, EVKey hay bộ
+  gõ Telex của Windows đều được. Khi AI đang dùng trình duyệt, bảng hiện "AI đang điều khiển" và nút "Dừng AI để tự
+  làm".
+- Hộp chọn file, menu chuột phải, hộp xin quyền… của trang không hiện trong bảng: bấm "Mở cửa sổ thật" (biểu tượng cửa
+  sổ ở đầu bảng) rồi làm trong cửa sổ trình duyệt thật.
+- Nút ⏻ trên bảng tắt trình duyệt của phòng (đăng nhập vẫn được giữ). App cũng tự tắt nó khi bạn bỏ tick 🌐, xóa
+  phòng, thoát app, hoặc sau 15 phút không có lượt AI nào và không ai xem bảng.
+- Cài đặt → Trình duyệt (hoặc nút ⚙ trên bảng): chọn Edge / Chrome / Cốc Cốc (thử nghiệm); "Chỉ hiện trong app (ẩn
+  cửa sổ)" — trình duyệt chạy không có cửa sổ riêng (một số trang và màn đăng nhập Google có thể chặn chế độ này);
+  "Tự đóng sau 15 phút rảnh". Đổi loại / chế độ ẩn có hiệu lực từ lần mở trình duyệt sau.
+- AN TOÀN: trình duyệt của AI mở một cổng điều khiển cục bộ (127.0.0.1) KHÔNG có mật khẩu — chương trình khác trên
+  máy có thể điều khiển nó và đọc cookie của hồ sơ đó. Đừng đăng nhập tài khoản quan trọng (ngân hàng, email chính…)
+  trong trình duyệt của AI; nên dùng tài khoản phụ. Ở 👁 Chỉ đọc / ✏️ Sửa file, AI vẫn không được chạy code tùy ý qua
+  trình duyệt (chỉ ⚡ Toàn quyền mới có).
+- Không mở được trình duyệt riêng (vd. máy không có Edge): lượt đó AI tự mở Edge riêng như bản cũ — không xem trong
+  app được; phòng có ghi chú báo việc này.
 
 
-9. NHẠC CHROME / CỐC CỐC (trình phát nhỏ ở chân thanh bên)
-----------------------------------------------------------
+10. NHẠC CHROME / CỐC CỐC (trình phát nhỏ ở chân thanh bên)
+-----------------------------------------------------------
 - Đang nghe nhạc / xem video trên Chrome hoặc Cốc Cốc: chân thanh bên hiện tên bài và nút ⏮ ⏯ ⏭ để tạm dừng nhanh,
   không phải mở trình duyệt. Từ 2 nguồn cùng phát thì có thêm nút "Tắt hết". Ẩn thanh bên (Ctrl+B): bấm nút tròn ♪
   ở góc dưới trái.
@@ -171,3 +210,13 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
 - Bật/tắt, chọn nguồn (Chrome, Cốc Cốc, Edge…), bảng chẩn đoán và nút "Đây là Cốc Cốc": Cài đặt -> Nhạc.
 - Riêng tư: tên bài, nghệ sĩ, ảnh bìa chỉ nằm trong bộ nhớ khi app chạy — không ghi ra đĩa, không ghi nhật ký,
   không gửi cho AI.
+
+
+11. GHI CHÚ
+-----------
+- Lượt dùng tính vào hạn mức gói tháng của từng hãng. Phòng dài + mức nỗ lực cao = tốn lượt nhanh.
+  App dùng "nối phiên": mỗi lượt chỉ gửi tin MỚI cho AI, đỡ tốn hơn gửi lại cả lịch sử.
+- Dữ liệu lưu trên máy: %APPDATA%\Xóm Trọ AI\ (du-lieu.json, thư mục mo-phong\).
+  Máy đã dùng bản cũ "Phòng chat AI": app tự dùng tiếp %APPDATA%\Phòng chat AI\, phòng chat và cài đặt vẫn còn.
+- Lỗi "chưa cài" -> Kết nối AI -> Cài đặt, xong bấm Thử kết nối. "chưa đăng nhập" -> bấm Đăng nhập.
+  "hết lượt" -> chờ hạn mức reset.

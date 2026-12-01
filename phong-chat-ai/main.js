@@ -32,6 +32,7 @@ if (process.platform === "win32") app.setAppUserModelId(chayNgam.APP_USER_MODEL_
 
 const cli = require("./cli");
 const moPhong = require("./main-mo-phong");
+const trinhDuyet = require("./trinh-duyet"); // trình duyệt riêng của phòng (🌐): mở, xem trong app, giành quyền
 
 const hanMuc = require("./han-muc");
 const { chuanHoaCaiDatNhac } = require("./nhac-windows"); // caiDat.nhac: trình phát nhạc Chrome / Cốc Cốc
@@ -56,6 +57,8 @@ const DU_LIEU_MAC_DINH = {
     giaoDien: { ...gdChuan.MAC_DINH },
     // Nhạc: { bat, nguon: { chrome, coccoc, edge, pwa, khac }, ghim: { <AUMID>: "chrome" | "coccoc" } } (nhac-windows.js).
     nhac: chuanHoaCaiDatNhac(null),
+    // Trình duyệt của AI: { loai: edge|chrome|coccoc, an (chỉ hiện trong app), tuDong (tự đóng khi rảnh), rong (bảng xem) }.
+    trinhDuyet: trinhDuyet.chuanHoaCaiDat(null),
     // Chạy ngầm: chayNgam, thongBaoKhiAn, moCungWindows, daBaoChayNgam (tiến trình chính giữ bản gốc, xem "chạy ngầm").
     ...chayNgam.MAC_DINH,
   },
@@ -124,6 +127,7 @@ function docDuLieu() {
       dich: { ...DU_LIEU_MAC_DINH.caiDat.dich, ...(d.caiDat?.dich || {}) },
       giaoDien: gdChuan.chuanHoaGiaoDien(d.caiDat?.giaoDien),
       nhac: chuanHoaCaiDatNhac(d.caiDat?.nhac),
+      trinhDuyet: trinhDuyet.chuanHoaCaiDat(d.caiDat?.trinhDuyet),
       // Dữ liệu cũ chưa có (hoặc hỏng): chạy ngầm bật, thông báo bật, mở cùng Windows tắt.
       ...chayNgam.chuanHoaCaiDat(d.caiDat),
       ai: {},
@@ -764,23 +768,30 @@ async function hoiAi({ id, maYeuCau, phong, promptDayDu, promptTiep }) {
     if (ev.loai === "han-muc") ghiHanMuc(id, hanMuc.hopNhat(boNhoHanMuc[id], ev));
     guiLen("ai:su-kien", { maYeuCau, id, ...ev });
   };
-  const chung = { id, cauHinh, phong: phong || {}, thuMucApp: thuMucApp(), maYeuCau, onSuKien };
-  const phien = phong?.phien || null;
-  let kq = await cli.hoi({ ...chung, phien, prompt: phien && promptTiep ? promptTiep : promptDayDu });
-  if (!kq.ok && kq.loiPhien && !kq.daDung) {
-    onSuKien({ loai: "ghi-chu", text: "Phiên cũ không mở lại được — bắt đầu phiên mới với toàn bộ lịch sử phòng." });
-    kq = await cli.hoi({ ...chung, phien: null, prompt: promptDayDu });
-    kq.phienMoi = true;
+  // 🌐 Trình duyệt riêng của phòng: mở (hoặc dùng lại) TRƯỚC khi chạy CLI. luotTd.phong là bản sao của phong đã BỎ mọi
+  // trinhDuyetCdp giao diện gửi lên; endpoint CDP chỉ do tiến trình chính gán (trinh-duyet.js), cli.js kiểm lại.
+  const luotTd = await trinhDuyet.damBao(phong, { cauHinh, onSuKien });
+  try {
+    const chung = { id, cauHinh, phong: luotTd.phong, thuMucApp: thuMucApp(), maYeuCau, onSuKien };
+    const phien = phong?.phien || null;
+    let kq = await cli.hoi({ ...chung, phien, prompt: phien && promptTiep ? promptTiep : promptDayDu });
+    if (!kq.ok && kq.loiPhien && !kq.daDung) {
+      onSuKien({ loai: "ghi-chu", text: "Phiên cũ không mở lại được — bắt đầu phiên mới với toàn bộ lịch sử phòng." });
+      kq = await cli.hoi({ ...chung, phien: null, prompt: promptDayDu });
+      kq.phienMoi = true;
+    }
+    // Codex không phát hạn mức trong luồng exec → đọc nhật ký phiên ngay sau lượt.
+    if (cauHinh.engine === "codex") {
+      clearTimeout(henCodex);
+      henCodex = setTimeout(() => {
+        const nk = hanMuc.hanMucCodexNhatKy();
+        if (nk.ok) ghiHanMuc(id, { ...nk, engine: "codex" });
+      }, 1500);
+    }
+    return kq;
+  } finally {
+    luotTd.xong();
   }
-  // Codex không phát hạn mức trong luồng exec → đọc nhật ký phiên ngay sau lượt.
-  if (cauHinh.engine === "codex") {
-    clearTimeout(henCodex);
-    henCodex = setTimeout(() => {
-      const nk = hanMuc.hanMucCodexNhatKy();
-      if (nk.ok) ghiHanMuc(id, { ...nk, engine: "codex" });
-    }, 1500);
-  }
-  return kq;
 }
 ipcMain.handle("ai:dung", (_e, maYeuCau) => {
   if (maYeuCau) cli.dung(maYeuCau);
