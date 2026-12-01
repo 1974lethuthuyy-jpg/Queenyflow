@@ -87,8 +87,10 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
   mọi thứ trên máy); chỉ ⚡ Toàn quyền mới có. Codex bản cũ (dưới 0.145) không chặn được công cụ đó nên ở hai mức
   này app tạm tắt 🌐 cho Codex — cập nhật Codex để dùng lại.
   Ở hai mức đó, ảnh chụp và mọi file AI lưu từ trình duyệt chỉ nằm trong thư mục dữ liệu của app
-  (%APPDATA%\Xóm Trọ AI\trinh-duyet\<mã phòng>-ra), không ghi vào thư mục làm việc. Muốn AI lưu thẳng vào thư
-  mục làm việc thì dùng ⚡ Toàn quyền.
+  (%APPDATA%\Xóm Trọ AI\trinh-duyet\<mã phòng>-ra; ảnh tự đặt tên trong thư mục con "tep", quá 200 MB thì ảnh cũ
+  nhất tự xóa), không ghi vào thư mục làm việc. Muốn AI lưu thẳng vào thư mục làm việc thì dùng ⚡ Toàn quyền.
+  Ở ✏️ Sửa file, nếu thư mục làm việc là thư mục cha của dữ liệu app (vd. cả thư mục C:\Users\<tên>), lượt đó AI
+  không có 🌐 (AI sửa được file trong đó nên có thể cài lệnh chạy lúc mở trình duyệt) — hãy chọn một thư mục con.
 - 🖥 Màn hình: AI điều khiển chuột, bàn phím, chụp màn hình, mở app (cần "uv" — app có nút Cài uv).
   Dưới mức Toàn quyền, công cụ màn hình bị khóa PowerShell/Registry/FileSystem.
   (Antigravity/Gemini chưa nhận công cụ điều khiển máy tính qua app.)
