@@ -1,1 +1,869 @@
-/* Bảng Agents (Bước 18) — CSS riêng của mô-đun. */
+/* Bảng Agents (Bước 18) — CSS riêng của mô-đun: nội dung bên trong aside.ngan-tac-vu (đầu, bộ lọc, "Giới hạn song song",
+   cây agent), nút Agents ở thanh bên + popover, mục Agents của trang Cài đặt.
+   - Vị trí, kích thước, viền, nền và bóng của HỘP NGOÀI aside.ngan-tac-vu do bố cục khung quyết định (styles.css).
+   - Token mới của bộ giao diện đến sau: luôn var(--moi, dự phòng).
+   - Hợp đồng cửa sổ ẩn: KHÔNG có transition nào; hoạt ảnh duy nhất (vòng quay của agent đang chạy) dừng dưới html.cua-so-an. */
+
+.ngan-tac-vu,
+.pop-agent,
+#nut-agent {
+  --ag-dang: var(--nhan);
+  --ag-tot: var(--tot);
+  --ag-loi: var(--loi);
+  --ag-ke: color-mix(in srgb, var(--chu-mo) 42%, transparent);
+  --ag-vong-focus: 2px solid color-mix(in srgb, var(--nhan) 85%, transparent);
+}
+
+/* Nền sáng: xanh lá / đỏ gốc quá nhạt trên trắng — đậm hơn cho đủ tương phản. */
+:root[data-chu-de="sang"] :is(.ngan-tac-vu, .pop-agent, #nut-agent) {
+  --ag-tot: color-mix(in srgb, var(--tot) 66%, #000);
+  --ag-loi: color-mix(in srgb, var(--loi) 80%, #000);
+  --ag-ke: color-mix(in srgb, var(--chu-mo) 55%, transparent);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-chu-de="toi"]) :is(.ngan-tac-vu, .pop-agent, #nut-agent) {
+    --ag-tot: color-mix(in srgb, var(--tot) 66%, #000);
+    --ag-loi: color-mix(in srgb, var(--loi) 80%, #000);
+    --ag-ke: color-mix(in srgb, var(--chu-mo) 55%, transparent);
+  }
+}
+
+/* ------------------------------------------------------------------ bảng: khung bên trong */
+/* Đầu bảng và danh sách tự lo khoảng cách (đầu kéo hết chiều ngang, có đường kẻ dưới). */
+.ngan-tac-vu:has(> .ntv-dau) {
+  padding: 0;
+  gap: 0;
+}
+
+.ntv-dau {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 0 8px 10px 12px;
+  border-bottom: 1px solid var(--vien);
+}
+
+.ntv-dau-hang {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  min-width: 0;
+}
+
+.ntv-bieu-tuong {
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--ag-dang);
+}
+
+.ntv-bieu-tuong svg {
+  width: 18px;
+  height: 18px;
+}
+
+.ntv-tieu-de-chinh {
+  margin: 0;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ntv-tieu-de-chinh b {
+  font-weight: 650;
+  color: var(--chu);
+}
+
+.ntv-tieu-de-phu {
+  font-size: var(--co-ui-sm, 12.5px);
+  font-weight: 500;
+  color: var(--chu-mo);
+}
+
+.ntv-dau .ntv-dem {
+  flex: none;
+  margin-left: auto;
+  font-size: var(--co-ui-xs, 11.5px);
+  color: var(--chu-mo);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.ntv-dong {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--bo-sm, 8px);
+  background: transparent;
+  color: var(--chu-phu);
+  cursor: pointer;
+}
+
+.ntv-dong svg {
+  width: 14px;
+  height: 14px;
+}
+
+.ntv-dong:hover {
+  background: var(--nen-hover, var(--mat));
+  color: var(--chu);
+}
+
+/* bộ lọc dạng viên thuốc */
+.ntv-loc {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ntv-vien {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--vien);
+  border-radius: var(--bo-vien, 999px);
+  background: transparent;
+  color: var(--chu-phu);
+  font-size: var(--co-ui-xs, 11.5px);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ntv-vien:hover {
+  background: var(--nen-hover, var(--mat));
+  color: var(--chu);
+}
+
+.ntv-vien[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--nhan) 50%, var(--vien));
+  background: var(--nen-chon, var(--mat-2));
+  color: var(--chu);
+}
+
+.ntv-vien-so {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: var(--bo-vien, 999px);
+  background: var(--mat-2);
+  color: var(--chu-phu);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.ntv-vien-so:empty {
+  display: none;
+}
+
+.ntv-vien[data-loc="dang"] .ntv-vien-so {
+  background: color-mix(in srgb, var(--ag-dang) 24%, transparent);
+  color: var(--chu);
+}
+
+.ntv-vien[data-loc="loi"] .ntv-vien-so {
+  background: color-mix(in srgb, var(--ag-loi) 22%, transparent);
+  color: var(--chu);
+}
+
+/* ghi chú (Chỉ trò chuyện, chưa bật Chia agent, chưa đặt số) */
+.ngan-tac-vu .ntv-ghi-agent {
+  flex: none;
+  margin: 10px 10px 0 12px;
+  padding: 8px 10px;
+  border-radius: var(--bo-sm, 8px);
+  background: color-mix(in srgb, var(--vang) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--vang) 24%, transparent);
+  color: var(--chu-phu);
+  font-size: var(--co-ui-xs, 11.5px);
+  line-height: 1.45;
+}
+
+/* "Giới hạn song song" (ô số agent cũ, gập lại) — chân bảng, dưới danh sách */
+.ntv-gioi-han {
+  flex: none;
+  margin: 0 10px 10px 12px;
+  border: 1px solid var(--vien);
+  border-radius: var(--bo-md, 12px);
+  background: var(--nen-the, var(--nen-2));
+}
+
+.ntv-gioi-han > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: var(--bo-md, 12px);
+  list-style: none;
+  color: var(--chu-phu);
+  font-size: var(--co-ui-sm, 12.5px);
+  cursor: pointer;
+}
+
+.ntv-gioi-han > summary::-webkit-details-marker {
+  display: none;
+}
+
+.ntv-gioi-han > summary:hover {
+  background: var(--nen-hover, var(--mat));
+}
+
+.ntv-gioi-han > summary::before,
+.ngan-tac-vu details.ntv-nhom > summary::before {
+  content: "";
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin: 0 3px 0 1px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  opacity: 0.7;
+}
+
+.ntv-gioi-han[open] > summary::before,
+.ngan-tac-vu details.ntv-nhom[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.ntv-gioi-han[open] > summary {
+  border-bottom: 1px solid var(--vien);
+  border-radius: var(--bo-md, 12px) var(--bo-md, 12px) 0 0;
+}
+
+.ntv-gh-gia-tri {
+  margin-left: auto;
+  color: var(--chu-mo);
+  font-size: var(--co-ui-xs, 11.5px);
+  white-space: nowrap;
+}
+
+.ntv-gioi-han .ntv-cai-dat {
+  padding: 8px 10px;
+}
+
+.ntv-gioi-han .ntv-tran {
+  margin: 0;
+  padding: 0 10px 9px;
+  line-height: 1.45;
+}
+
+/* ghi chú "chưa đặt số" nằm trong mục giới hạn */
+.ntv-gioi-han .ntv-ghi-agent {
+  margin: 0 10px 9px;
+}
+
+/* danh sách cuộn */
+.ngan-tac-vu .ntv-ds {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 8px 10px 10px;
+}
+
+.ngan-tac-vu .ntv-nhom {
+  flex: none;
+  padding: 0;
+  border: 1px solid var(--vien);
+  border-radius: var(--bo-md, 12px);
+  background: var(--nen-the, var(--nen-2));
+}
+
+.ngan-tac-vu .ntv-tieu-de {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  margin: 0;
+  padding: 6px 8px 6px 10px;
+  font-size: var(--co-ui-sm, 12.5px);
+  font-weight: 500;
+  cursor: default;
+}
+
+.ngan-tac-vu details.ntv-nhom > summary {
+  list-style: none;
+  cursor: pointer;
+  border-radius: var(--bo-md, 12px);
+  color: var(--chu-phu);
+}
+
+.ngan-tac-vu details.ntv-nhom > summary::-webkit-details-marker {
+  display: none;
+}
+
+.ngan-tac-vu details.ntv-nhom > summary:hover {
+  background: var(--nen-hover, var(--mat));
+}
+
+.ngan-tac-vu details.ntv-nhom[open] > summary {
+  border-bottom: 1px solid var(--vien);
+  border-radius: var(--bo-md, 12px) var(--bo-md, 12px) 0 0;
+}
+
+.ntv-luot > .ntv-tieu-de {
+  border-bottom: 1px solid var(--vien);
+}
+
+.ntv-nhom-av {
+  flex: none;
+  display: grid;
+}
+
+.ntv-nhom-chu {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+
+.ntv-nhom-dong {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ntv-nhom-ten {
+  flex: none;
+  font-weight: 600;
+  color: var(--chu);
+  white-space: nowrap;
+}
+
+.ntv-nhom-phu {
+  min-width: 0;
+  color: var(--chu-mo);
+  font-size: var(--co-ui-xs, 11.5px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ntv-nhom-so {
+  font-size: var(--co-ui-xs, 11.5px);
+  color: var(--chu-mo);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.ntv-dung-luot {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid color-mix(in srgb, var(--ag-loi) 42%, var(--vien));
+  border-radius: var(--bo-sm, 8px);
+  background: transparent;
+  color: var(--ag-loi);
+  font-size: var(--co-ui-xs, 11.5px);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ntv-dung-luot svg {
+  width: 11px;
+  height: 11px;
+}
+
+.ntv-dung-luot:hover {
+  background: color-mix(in srgb, var(--ag-loi) 12%, transparent);
+}
+
+.ngan-tac-vu .ntv-cay {
+  padding: 4px 4px 4px 2px;
+}
+
+.ngan-tac-vu .ntv-cay:empty {
+  display: none;
+}
+
+.ntv-them,
+.ntv-luot-trong,
+.ngan-tac-vu .ntv-trong {
+  margin: 0;
+  padding: 2px 12px 10px;
+  color: var(--chu-mo);
+  font-size: var(--co-ui-xs, 11.5px);
+}
+
+.ntv-luot-trong {
+  padding-top: 10px;
+}
+
+.ngan-tac-vu .ntv-trong {
+  padding: 18px 8px;
+  text-align: center;
+  font-size: var(--co-ui-sm, 12.5px);
+}
+
+/* ------------------------------------------------------------------ dòng agent (cây) */
+/* Chỉ trong bảng: .ag của tin nhắn (details.agent-da-chay) giữ kiểu riêng ở styles.css. */
+.ntv-cay > .ag {
+  --sau: 0;
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: 0;
+  min-height: 36px;
+  padding: 0 6px;
+  border-radius: var(--bo-sm, 8px);
+  font-size: var(--co-ui-sm, 12.5px);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 39px;
+}
+
+.ntv-cay > .ag:hover {
+  background: var(--nen-hover, var(--mat));
+}
+
+/* đường nối: mỗi bậc thụt 16px, đường dọc ở giữa biểu tượng trạng thái của tầng trên */
+.ntv-cay .ag-le {
+  flex: none;
+  display: flex;
+}
+
+.ntv-cay .ag-le > i {
+  position: relative;
+  flex: none;
+  width: 16px;
+}
+
+.ntv-cay .ag-le > i.ke-doc::before,
+.ntv-cay .ag-le > i.ke-nhanh::before {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--ag-ke);
+}
+
+.ntv-cay .ag-le > i.ke-nhanh::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 2px;
+  top: 11px;
+  border-top: 1px solid var(--ag-ke);
+}
+
+.ntv-cay .ag-le > i.ke-cuoi::before {
+  content: "";
+  position: absolute;
+  left: 7px;
+  top: 0;
+  width: 7px;
+  height: 12px;
+  border-left: 1px solid var(--ag-ke);
+  border-bottom: 1px solid var(--ag-ke);
+  border-bottom-left-radius: 6px;
+}
+
+/* dòng có con: đường từ dưới biểu tượng xuống tới đáy dòng (nối với con ngay dưới) */
+.ntv-cay > .ag.ag-co-con::after {
+  content: "";
+  position: absolute;
+  left: calc(6px + var(--sau) * 16px + 7px);
+  top: 20px;
+  bottom: 0;
+  border-left: 1px solid var(--ag-ke);
+}
+
+.ntv-cay .ag-icon {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin: 3px 8px 0 0;
+  color: var(--chu-mo);
+}
+
+/* styles.css vẽ ✓ ✗ ■ bằng chữ cho dòng agent trong tin nhắn — bảng dùng SVG */
+.ntv-cay .ag-icon::before {
+  content: none;
+  display: none;
+}
+
+.ntv-cay .ag-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.ntv-cay .ag-dang .ag-icon {
+  color: var(--ag-dang);
+}
+
+.ntv-cay .ag-xong .ag-icon {
+  color: var(--ag-tot);
+}
+
+.ntv-cay .ag-loi .ag-icon {
+  color: var(--ag-loi);
+}
+
+.ntv-cay .ag-dung .ag-icon {
+  color: var(--chu-mo);
+}
+
+.ntv-cay .ag-xoay {
+  transform-origin: 50% 50%;
+  animation: ag-quay 0.9s linear infinite;
+}
+
+@keyframes ag-quay {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* cửa sổ ẩn: không hoạt ảnh nào được chạy (styles.css cũng tạm dừng mọi hoạt ảnh dưới .cua-so-an) */
+html.cua-so-an .ag-xoay {
+  animation-play-state: paused;
+}
+
+.ntv-cay .ag-chu {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 3px 0;
+}
+
+.ntv-cay .ag-hang {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  line-height: 17px;
+}
+
+.ntv-cay .ag-ten {
+  min-width: 0;
+  color: var(--chu);
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ntv-cay .ag-loai {
+  flex: none;
+  max-width: 46%;
+  margin-left: auto;
+  padding: 0 7px;
+  border-radius: var(--bo-vien, 999px);
+  background: var(--mat-2);
+  color: var(--chu-phu);
+  font-size: 10.5px;
+  line-height: 17px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ntv-cay .ag-so {
+  margin: 0;
+  color: var(--chu-mo);
+  font-size: var(--co-ui-xs, 11.5px);
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.ntv-cay .ag-tt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin-top: 2px;
+  color: var(--chu-phu);
+  font-size: var(--co-ui-xs, 11.5px);
+  line-height: 16px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.ntv-cay .ag-loi .ag-tt {
+  color: color-mix(in srgb, var(--ag-loi) 85%, var(--chu));
+}
+
+.ntv-cay .ag.mo-tt .ag-tt {
+  display: block;
+  white-space: pre-wrap;
+}
+
+.ntv-cay .ag-tt[hidden] {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ nút Agents ở thanh bên */
+#nut-agent {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--bo-dong, 10px);
+  background: transparent;
+  color: var(--chu-phu);
+  font-size: var(--co-ui, 13.5px);
+  text-align: left;
+  cursor: pointer;
+}
+
+#nut-agent:hover {
+  background: var(--nen-hover, var(--mat));
+  color: var(--chu);
+}
+
+#nut-agent .ic-bot {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+#nut-agent.co-dang {
+  color: var(--chu);
+}
+
+#nut-agent.co-dang .ic-bot {
+  color: var(--ag-dang);
+}
+
+#nut-agent .nut-agent-chu {
+  flex: 1;
+  min-width: 0;
+}
+
+#nut-agent .dem-agent {
+  flex: none;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--bo-vien, 999px);
+  background: var(--ag-dang);
+  color: var(--nhan-chu, #fff);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------------ popover các phòng có agent */
+.pop-agent {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pa-dau {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 8px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--vien);
+}
+
+.pa-dau .ic-bot {
+  width: 18px;
+  height: 18px;
+  color: var(--ag-dang);
+}
+
+.pa-tong {
+  margin-left: auto;
+  color: var(--chu-mo);
+  font-size: var(--co-ui-xs, 11.5px);
+}
+
+.pa-nhom-ten {
+  padding: 8px 6px 2px;
+  color: var(--chu-mo);
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.pa-phong {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--bo-sm, 8px);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.pa-phong:hover {
+  background: var(--nen-hover, var(--mat));
+}
+
+.pa-chu {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+}
+
+.pa-ten {
+  color: var(--chu);
+  font-size: var(--co-ui-sm, 12.5px);
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pa-phu {
+  color: var(--chu-mo);
+  font-size: var(--co-ui-xs, 11.5px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pa-so-dang {
+  color: var(--ag-dang);
+}
+
+.pa-so-loi {
+  color: var(--ag-loi);
+}
+
+.pa-trong {
+  margin: 8px 6px 4px;
+  color: var(--chu-mo);
+  font-size: var(--co-ui-sm, 12.5px);
+  line-height: 1.45;
+}
+
+/* ------------------------------------------------------------------ mục Agents của trang Cài đặt */
+.cd-agents .cd-agent-hang {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--vien);
+  border-radius: var(--bo-md, 12px);
+  background: var(--nen-the, var(--nen-2));
+  cursor: pointer;
+}
+
+.cd-agent-chu {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cd-agent-nhan {
+  color: var(--chu);
+  font-weight: 550;
+}
+
+.cd-agent-ghi {
+  color: var(--chu-mo);
+  font-size: var(--co-ui-sm, 12.5px);
+  line-height: 1.45;
+}
+
+/* công tắc: vẫn là ô tick thật (input type=checkbox, role=switch), chỉ vẽ lại hình */
+.cd-agent-tu-mo {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  margin: 2px 0 0;
+  border: 1px solid var(--vien);
+  border-radius: var(--bo-vien, 999px);
+  background: var(--mat-2);
+  cursor: pointer;
+}
+
+.cd-agent-tu-mo::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--chu-phu);
+}
+
+.cd-agent-tu-mo:checked {
+  border-color: transparent;
+  background: var(--nguoi-a, var(--nhan));
+}
+
+.cd-agent-tu-mo:checked::before {
+  left: 18px;
+  background: #fff;
+}
+
+/* ------------------------------------------------------------------ vòng focus (bàn phím) */
+:is(.ntv-dong, .ntv-vien, .ntv-dung-luot, #nut-agent, .pa-phong):focus-visible,
+.ngan-tac-vu summary:focus-visible,
+.ngan-tac-vu .ntv-vo-han:focus-visible,
+.cd-agent-tu-mo:focus-visible {
+  outline: var(--ag-vong-focus, 2px solid var(--nhan));
+  outline-offset: 2px;
+}
+
+.ngan-tac-vu summary:focus-visible {
+  outline-offset: -2px;
+}
+
+.ngan-tac-vu .ntv-so:focus-visible {
+  border-color: color-mix(in srgb, var(--nhan) 70%, transparent);
+  box-shadow: var(--vong-focus, 0 0 0 2px color-mix(in srgb, var(--nhan) 45%, transparent));
+}
+
+.cd-agent-tu-mo:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--nhan) 85%, transparent);
+}

@@ -765,6 +765,7 @@ const TEN_CONG_CU = {
   google_web_search: "Tìm trên web",
   Task: "Giao việc cho trợ lý phụ",
   Agent: "Giao việc cho trợ lý phụ",
+  invoke_agent: "Giao việc cho trợ lý phụ", // Gemini CLI
   TodoWrite: "Lập danh sách việc",
 };
 
@@ -854,14 +855,18 @@ function thoiDiemMs(x) {
 
 const TRANG_THAI_AGENT_CODEX = { pending_init: "dang", running: "dang", completed: "xong", errored: "loi", not_found: "loi", interrupted: "dung", shutdown: "dung" };
 
-// Codex: mỗi agent con là một "thread"; collab_tool_call mang trạng thái của chúng.
-function phatAgentCodex(it, phat) {
+// Codex: mỗi agent con là một "thread"; collab_tool_call mang trạng thái của chúng. Agent đẻ agent: thread gọi spawn_agent
+// (sender_thread_id) là cha của các thread được đẻ ra, trừ khi đó là thread chính của lượt (tt.threadChinh, từ
+// thread.started) — agent cấp một không có cha. wait / send_input / close_agent không đổi cha (người gọi chưa chắc là cha).
+function phatAgentCodex(it, phat, tt) {
   const states = it.agents_states || {};
   const ids = new Set([...(it.receiver_thread_ids || []), ...Object.keys(states)]);
+  const nguoiGoi = it.sender_thread_id;
+  const cha = it.tool === "spawn_agent" && nguoiGoi && nguoiGoi !== tt?.threadChinh ? nguoiGoi : undefined;
   for (const id of ids) {
     const st = states[id];
     const trangThai = st ? TRANG_THAI_AGENT_CODEX[st.status] || "dang" : it.status === "failed" ? "loi" : "dang";
-    phat({ loai: "agent", id, ten: it.tool === "spawn_agent" && it.prompt ? catNgan(it.prompt, 120) : undefined, kieu: "codex", trangThai, tomTat: st?.message ? catNgan(st.message, 300) : "" });
+    phat({ loai: "agent", id, ten: it.tool === "spawn_agent" && it.prompt ? catNgan(it.prompt, 120) : undefined, kieu: "codex", ...(cha && cha !== id ? { cha } : {}), trangThai, tomTat: st?.message ? catNgan(st.message, 300) : "" });
   }
 }
 
@@ -1187,10 +1192,14 @@ const ENGINE = {
         xetUltracode(tt, phat);
       } else if (o.type === "system" && o.subtype === "background_tasks_changed") {
         // Danh sách ĐẦY ĐỦ việc nền còn sống (thay hẳn danh sách cũ).
-        tt.viecNen = new Set((o.tasks || []).filter(laViecNenPhaiCho).map((x) => x.task_id));
+        const ds = Array.isArray(o.tasks) ? o.tasks : [];
+        tt.viecNen = new Set(ds.filter(laViecNenPhaiCho).map((x) => x.task_id));
         if (tt.viecNen.size) tt.coViecNen = true;
         tt.dsViecCho ??= new Set();
         for (const id of tt.viecNen) tt.dsViecCho.add(id);
+        for (const x of ds) if (x?.ambient === true && x.task_id) (tt.viecAmbient ??= new Set()).add(x.task_id);
+        // Bảng Agents: agent từng chạy nền mà biến mất khỏi danh sách này khi vẫn "đang chạy" là agent kẹt — giao diện đóng.
+        phat({ loai: "agent-nen", ids: ds.map((x) => x?.task_id).filter(Boolean) });
       } else if (o.type === "stream_event") {
         const e = o.event || {};
         if (!o.parent_tool_use_id && e.type === "content_block_delta" && e.delta?.type === "text_delta") {
@@ -1202,7 +1211,8 @@ const ENGINE = {
         let chu = "";
         for (const b of noiDung) {
           if (b.type === "text") chu += b.text || "";
-          if (b.type === "tool_use") phat({ loai: "buoc", id: b.id, ten: tenDep(b.name), moTa: moTaCongCu(b.name, b.input), trangThai: "dang", phu: !!o.parent_tool_use_id });
+          // cha = công cụ Agent (tool_use_id) đã đẻ ra agent con đang gọi công cụ này — khớp với maCongCu của agent đó.
+          if (b.type === "tool_use") phat({ loai: "buoc", id: b.id, ten: tenDep(b.name), moTa: moTaCongCu(b.name, b.input), trangThai: "dang", phu: !!o.parent_tool_use_id, cha: o.parent_tool_use_id || null });
         }
         if (!o.parent_tool_use_id) {
           if (chu) tt.daXong += `${chu}\n\n`;
@@ -1230,6 +1240,10 @@ const ENGINE = {
         // Workflow / agent nền xong SAU câu trả lời tạm: CLI sẽ tự chạy thêm một lượt để trả lời tiếp — tới result của
         // lượt đó mới có câu trả lời cuối.
         if (o.subtype === "task_notification" && tt.daCoKetQua && tt.dsViecCho?.has(o.task_id)) tt.choKetQuaCuoi = true;
+        // Việc "ambient" (theo dõi, dọn dẹp… — không phải hoạt động thật): không hiện, không đếm. Cờ chỉ có ở task_started /
+        // task_notification / danh sách nền, nên nhớ id để bỏ cả task_progress / task_updated của nó.
+        if (o.ambient === true && o.task_id) (tt.viecAmbient ??= new Set()).add(o.task_id);
+        if (tt.viecAmbient?.has(o.task_id)) return;
         const trangThai = { task_started: "dang", task_progress: "dang" }[o.subtype] || { completed: "xong", failed: "loi", killed: "dung", stopped: "dung", paused: "dung", running: "dang", pending: "dang" }[o.status || o.patch?.status] || "dang";
         phat({
           loai: "agent",
@@ -1237,6 +1251,9 @@ const ENGINE = {
           ten: o.description || o.patch?.description,
           kieu: o.workflow_name ? `workflow: ${o.workflow_name}` : o.subagent_type || o.task_type || "",
           cha: o.parent_task_id || null,
+          // tool_use_id của công cụ Agent / Workflow đã chạy việc này: khớp với 'cha' của các bước do agent này gọi.
+          maCongCu: o.tool_use_id,
+          loaiViec: o.task_type, // local_agent | local_workflow | local_bash | …
           trangThai,
           tokens: o.usage?.total_tokens,
           congCu: o.usage?.tool_uses,
@@ -1360,15 +1377,17 @@ const ENGINE = {
     },
     doc(o, tt, phat) {
       const it = o.item || {};
-      if (o.type === "thread.started") tt.phien = o.thread_id || tt.phien;
-      else if (o.type === "item.started" || o.type === "item.updated") {
+      if (o.type === "thread.started") {
+        tt.phien = o.thread_id || tt.phien;
+        tt.threadChinh = o.thread_id || tt.threadChinh; // agent con do thread này đẻ ra là agent cấp một (không có cha)
+      } else if (o.type === "item.started" || o.type === "item.updated") {
         if (it.type === "command_execution") phat({ loai: "buoc", id: it.id, ten: "Chạy lệnh", moTa: catNgan(it.command), trangThai: "dang" });
         else if (it.type === "mcp_tool_call") phat({ loai: "buoc", id: it.id, ten: `${tenMayChu(it.server)}: ${it.tool}`, moTa: moTaCongCu(it.tool, it.arguments), trangThai: "dang" });
         else if (it.type === "web_search") phat({ loai: "buoc", id: it.id, ten: "Tìm trên web", moTa: catNgan(it.query || it.action?.query || it.action?.url || ""), trangThai: "dang" });
         else if (it.type === "todo_list") phat({ loai: "viec", ds: (it.items || []).map((x) => ({ text: x.text, xong: !!x.completed })) });
-        else if (it.type === "collab_tool_call") phatAgentCodex(it, phat);
+        else if (it.type === "collab_tool_call") phatAgentCodex(it, phat, tt);
       } else if (o.type === "item.completed") {
-        if (it.type === "collab_tool_call") phatAgentCodex(it, phat);
+        if (it.type === "collab_tool_call") phatAgentCodex(it, phat, tt);
         if (it.type === "agent_message") {
           tt.cuoi = it.text || "";
           tt.daXong += `${it.text || ""}\n\n`;
@@ -1468,8 +1487,27 @@ const ENGINE = {
         tt.sauCongCu = "";
         if (tt.nhap && !tt.nhap.endsWith("\n\n")) tt.nhap += "\n\n";
         phat({ loai: "buoc", id: o.tool_id, ten: tenDep(o.tool_name), moTa: moTaCongCu(o.tool_name, o.parameters), trangThai: "dang" });
+        // Agent con của Gemini CLI là công cụ invoke_agent { agent_name, prompt }: chỉ biết lúc bắt đầu, lúc xong và kết
+        // quả — không có tiến độ, token hay số công cụ theo từng agent.
+        if (o.tool_name === "invoke_agent" && o.tool_id) {
+          const ts = o.parameters && typeof o.parameters === "object" ? o.parameters : {};
+          (tt.agentGemini ??= new Map()).set(o.tool_id, Date.parse(o.timestamp));
+          phat({ loai: "agent", id: o.tool_id, ten: [ts.agent_name, catNgan(ts.prompt, 100)].filter(Boolean).join(": ") || "Agent con", kieu: ts.agent_name || "", trangThai: "dang" });
+        }
       } else if (o.type === "tool_result") {
         phat({ loai: "buoc", id: o.tool_id, trangThai: o.status === "success" ? "xong" : "loi", ketQua: catNgan(o.error?.message || o.output || "", 200) });
+        if (tt.agentGemini?.has(o.tool_id)) {
+          const batDau = tt.agentGemini.get(o.tool_id);
+          const xong = Date.parse(o.timestamp);
+          phat({
+            loai: "agent",
+            id: o.tool_id,
+            trangThai: o.status === "success" ? "xong" : "loi",
+            tomTat: catNgan(o.output || o.error?.message || "", 300),
+            // thời gian thật từ timestamp của hai sự kiện (khi có đủ)
+            ...(Number.isFinite(batDau) && Number.isFinite(xong) && xong >= batDau ? { thoiGianMs: xong - batDau } : {}),
+          });
+        }
       } else if (o.type === "error") {
         if (o.severity === "error") tt.canhBao = o.message;
         phat({ loai: "ghi-chu", text: catNgan(o.message, 300) });

@@ -870,3 +870,202 @@ o({type:"init",session_id:"g"});o({type:"error",severity:"error",message:"The mo
   assert.equal(kq.ok, false);
   assert.match(kq.text, /safety settings/);
 });
+
+// ---------------------------------------------------------------- Agents (bảng Agents): dòng mẫu của từng CLI → sự kiện →
+// giao diện (phong-chat.js chạy trong vm, không DOM) → tin lưu.
+const vm = require("node:vm");
+// CLI giả in sẵn các dòng (JSON) sau khi nhận tin nhắn — Claude: đọc một dòng stdin rồi chờ stdin đóng; Codex / Gemini CLI:
+// đọc hết stdin rồi in.
+const inDong = (ten, dong, { claude = false } = {}) =>
+  taoGia(
+    ten,
+    claude
+      ? `let b="";process.stdin.on("data",d=>{b+=d;if(!b.includes("\\n")||b==="x")return;b="x";for(const l of ${JSON.stringify(dong.map((d) => JSON.stringify(d)))})process.stdout.write(l+"\\n");});process.stdin.on("end",()=>process.exit(0));`
+      : `let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{for(const l of ${JSON.stringify(dong.map((d) => JSON.stringify(d)))})process.stdout.write(l+"\\n");});`,
+  );
+function napGiaoDien({ coMucCaiDat = false } = {}) {
+  const PCA = {
+    AI: { claude: { ten: "Claude" }, gemini: { ten: "Gemini" }, gpt: { ten: "GPT" } },
+    el: () => ({}),
+    maHoa: (s) => String(s ?? ""),
+    maMoi: () => "m",
+    gio: () => "",
+    $: () => null,
+    lop: {},
+    engine: {},
+    chay: new Map(),
+    khung: new Map(),
+    cuaSo: { an: true }, // không vẽ (không có DOM): bộ hẹn vẽ trực tiếp / huy hiệu tự bỏ qua
+    phong: () => null,
+    duLieu: { caiDat: { ai: {} } },
+    ...(coMucCaiDat ? { mucCaiDatThem: [], khiKhoiDong: new Set(), khiHienLai: new Set() } : {}),
+  };
+  const hop = { window: { PCA, api: { nenTang: "win32" } }, setTimeout, clearTimeout, console };
+  vm.createContext(hop);
+  for (const f of ["agent-cay.js", "gioi-han-agent.js", "phong-chat.js"]) vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "renderer", f), "utf8"), hop, { filename: f });
+  const run = { dangBan: true, live: { id: "claude", chu: "", buoc: [], agent: new Map(), batDauLuc: Date.now() } };
+  PCA.chay.set("p-ag", run);
+  return { PCA, run, nap: (ev) => ev.forEach((e) => PCA.xuLySuKienChat("p-ag", run, e)) };
+}
+const thuan = (x) => JSON.parse(JSON.stringify(x)); // bỏ khác biệt realm của vm khi so sánh
+
+test("Agents · Claude: cha của bước và agent, maCongCu / loaiViec, bỏ agent ambient, agent workflow có cha, danh sách nền", async () => {
+  const sd = { total_tokens: 900, tool_uses: 2, duration_ms: 3000 };
+  const claude = inDong(
+    "claude-agents",
+    [
+      { type: "system", subtype: "init", session_id: "s-ag", model: "model-gia" },
+      { type: "assistant", message: { content: [{ type: "tool_use", id: "toolu_A", name: "Agent", input: { description: "Đọc mã", subagent_type: "Explore" } }] }, parent_tool_use_id: null },
+      { type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "b1", task_type: "local_agent", description: "nền" }, { task_id: "w1", task_type: "local_workflow", description: "wf" }, { task_id: "amb2", task_type: "monitor_mcp", description: "theo dõi", ambient: true }] },
+      { type: "system", subtype: "task_started", task_id: "t1", tool_use_id: "toolu_A", task_type: "local_agent", subagent_type: "Explore", description: "Đọc mã" },
+      { type: "system", subtype: "task_started", task_id: "t2", parent_task_id: "t1", task_type: "local_agent", subagent_type: "general-purpose", description: "Con của t1" },
+      { type: "system", subtype: "task_started", task_id: "b1", task_type: "local_agent", subagent_type: "Plan", description: "Agent nền", is_backgrounded: true },
+      { type: "system", subtype: "task_started", task_id: "amb1", task_type: "local_agent", description: "việc ambient", ambient: true },
+      { type: "system", subtype: "task_progress", task_id: "amb1", description: "việc ambient", usage: sd }, // không có cờ ambient: vẫn phải bỏ
+      { type: "system", subtype: "task_progress", task_id: "amb2", description: "theo dõi", usage: sd }, // ambient theo danh sách nền
+      { type: "system", subtype: "task_started", task_id: "w1", tool_use_id: "toolu_W", task_type: "local_workflow", workflow_name: "soat", description: "wf" },
+      { type: "system", subtype: "task_progress", task_id: "w1", description: "wf", workflow_progress: [{ type: "workflow_phase", index: 1 }, { type: "workflow_agent", index: 1, label: "a1", state: "start" }, { type: "workflow_agent", index: 2, label: "a2", state: "done", resultPreview: "ok a2", durationMs: 2000 }] },
+      { type: "assistant", message: { content: [{ type: "tool_use", id: "toolu_R", name: "Read", input: { file_path: "a.js" } }] }, parent_tool_use_id: "toolu_A" },
+      { type: "system", subtype: "task_progress", task_id: "t1", description: "Đọc mã", usage: sd, last_tool_name: "Read" },
+      { type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "w1", task_type: "local_workflow", description: "wf" }] }, // b1 biến mất
+      { type: "system", subtype: "task_notification", task_id: "t2", status: "failed", summary: "hỏng", output_file: "x" },
+      { type: "system", subtype: "task_progress", task_id: "b1", description: "Agent nền", usage: sd }, // tiến độ đến muộn của agent đã dọn
+      { type: "system", subtype: "background_tasks_changed", tasks: [] }, // w1 biến mất khi còn chạy (kẹt)
+      { type: "result", subtype: "success", is_error: false, result: "xong", session_id: "s-ag" },
+    ],
+    { claude: true },
+  );
+  const ev = [];
+  const kq = await hoi("claude", claude, { quyen: "doc", onSuKien: (e) => ev.push(e) });
+  assert.equal(kq.ok, true, kq.text);
+  const buoc = (id) => ev.find((e) => e.loai === "buoc" && e.id === id);
+  assert.equal(buoc("toolu_A").cha, null, "bước của Claude chính: không có cha");
+  assert.deepEqual([buoc("toolu_R").cha, buoc("toolu_R").phu], ["toolu_A", true], "bước của agent con: cha = tool_use_id của công cụ Agent");
+  const ag = ev.filter((e) => e.loai === "agent");
+  assert.deepEqual([...new Set(ag.map((e) => e.id))].sort(), ["b1", "t1", "t2", "w1", "w1/1", "w1/2"], "agent ambient (amb1, amb2) không được phát");
+  const t1 = ag.find((e) => e.id === "t1");
+  assert.deepEqual([t1.maCongCu, t1.loaiViec, t1.kieu, t1.cha], ["toolu_A", "local_agent", "Explore", null]);
+  assert.equal(ag.find((e) => e.id === "t2").cha, "t1");
+  assert.deepEqual(
+    ag.filter((e) => e.id.startsWith("w1/")).map((e) => [e.id, e.cha]),
+    [
+      ["w1/1", "w1"],
+      ["w1/2", "w1"],
+    ],
+    "agent workflow '<task>/<index>' có cha là việc workflow",
+  );
+  assert.deepEqual(
+    ev.filter((e) => e.loai === "agent-nen").map((e) => e.ids),
+    [["b1", "w1", "amb2"], ["w1"], []],
+  );
+  // Giao diện: agent nền biến mất mà còn "đang" bị đóng (kèm agent con trong workflow); agent tiền cảnh giữ nguyên.
+  const { PCA, run, nap } = napGiaoDien();
+  nap(ev);
+  const a = (id) => run.live.agent.get(id);
+  assert.deepEqual([a("b1").trangThai, a("b1").daDongNen], ["xong", true], "b1 biến mất khỏi danh sách nền → đóng; tiến độ đến muộn không mở lại");
+  assert.equal(typeof a("b1").ketThuc, "number");
+  assert.deepEqual([a("w1").trangThai, a("w1/1").trangThai, a("w1/2").trangThai], ["xong", "xong", "xong"], "workflow kẹt → đóng cả agent bên trong");
+  assert.deepEqual([a("t1").trangThai, a("t2").trangThai], ["dang", "loi"], "agent tiền cảnh (t1) không bị đụng tới");
+  assert.deepEqual([a("t1").maCongCu, a("t1").loaiViec, a("t2").cha], ["toolu_A", "local_agent", "t1"]);
+  assert.equal(run.live.buoc.find((b) => b.id === "toolu_R").cha, "toolu_A");
+  // Tin lưu: id + cha, trạng thái cuối, giây theo thời gian CLI báo
+  const luu = thuan(PCA.gonAgentChat(run.live.agent, "xong"));
+  assert.equal(luu.length, 6);
+  for (const x of luu) assert.ok(typeof x.id === "string" && "cha" in x, JSON.stringify(x));
+  const theo = Object.fromEntries(luu.map((x) => [x.id, x]));
+  assert.deepEqual([theo.t2.cha, theo["w1/1"].cha, theo.t1.cha], ["t1", "w1", null]);
+  assert.deepEqual([theo.t1.trangThai, theo.t2.trangThai, theo.t1.loaiViec], ["xong", "loi", "local_agent"]);
+  assert.equal(theo["w1/2"].giay, 2, "giây = thoiGianMs của CLI");
+  const buocLuu = thuan(PCA.gonBuocChat(run.live.buoc));
+  assert.deepEqual(
+    buocLuu.find((b) => b.ten === "Đọc file"),
+    { ten: "Đọc file", moTa: "a.js", trangThai: "xong", ketQua: "", cha: "toolu_A" },
+  );
+  assert.ok(!("cha" in buocLuu.find((b) => b.ten === "Giao việc cho trợ lý phụ")), "bước của Claude chính không lưu cha");
+});
+
+test("Agents · tin lưu tối đa 300 agent (mới nhất, giữ agent workflow làm gốc); mục Cài đặt Agents được đăng ký", () => {
+  const { PCA, run, nap } = napGiaoDien({ coMucCaiDat: true });
+  nap([{ loai: "agent", id: "w9", ten: "wf", kieu: "workflow: lon", trangThai: "dang" }]);
+  nap(Array.from({ length: 349 }, (_, i) => ({ loai: "agent", id: `w9/${i + 1}`, cha: "w9", ten: `a${i + 1}`, trangThai: i % 2 ? "xong" : "dang", thoiGianMs: 1000 })));
+  const luu = thuan(PCA.gonAgentChat(run.live.agent, "dung"));
+  assert.equal(luu.length, 300);
+  assert.equal(luu[0].id, "w9");
+  assert.equal(luu[1].id, "w9/51");
+  assert.ok(luu.every((x) => x.id && "cha" in x));
+  assert.ok(!luu.some((x) => x.trangThai === "dang"), "agent còn chạy lưu thành trạng thái cuối (đã dừng)");
+  assert.equal(PCA.gonAgentChat(new Map()), undefined);
+  // trang Cài đặt hợp nhất: mục "agents"; nút Agents ở thanh bên dựng khi giao diện khởi động
+  const muc = thuan(PCA.mucCaiDatThem.map(({ id, ten, icon, thuTu }) => ({ id, ten, icon, thuTu })));
+  assert.deepEqual(muc, [{ id: "agents", ten: "Agents", icon: "bot", thuTu: 50 }]);
+  assert.equal(typeof PCA.mucCaiDatThem[0].tao, "function");
+  assert.equal(PCA.khiKhoiDong.size, 1);
+  assert.equal(PCA.khiHienLai.size, 2, "vẽ bù khi hiện lại: luồng trực tiếp (sẵn có) + huy hiệu / bảng Agents");
+  // Khung thử không có các móc: nạp vẫn êm.
+  assert.doesNotThrow(() => napGiaoDien());
+});
+
+test("Agents · Gemini CLI: invoke_agent → agent (bắt đầu / xong / lỗi, tóm tắt, thời gian từ timestamp), vẫn phát bước", async () => {
+  const ts = (s) => `2026-12-01T00:00:${String(s).padStart(2, "0")}.000Z`;
+  const gem = inDong("gemini-agents", [
+    { type: "init", timestamp: ts(0), session_id: "g-ag", model: "model-gia" },
+    { type: "tool_use", timestamp: ts(1), tool_name: "invoke_agent", tool_id: "ia1", parameters: { agent_name: "codebase_investigator", prompt: "Tìm nơi gọi API trong dự án" } },
+    { type: "tool_use", timestamp: ts(2), tool_name: "invoke_agent", tool_id: "ia2", parameters: { agent_name: "cli_help", prompt: "x".repeat(150) } },
+    { type: "tool_use", timestamp: ts(2), tool_name: "read_file", tool_id: "r1", parameters: { file_path: "a.txt" } },
+    { type: "tool_result", timestamp: ts(3), tool_id: "r1", status: "success", output: "abc" },
+    { type: "tool_result", timestamp: "2026-12-01T00:00:05.500Z", tool_id: "ia1", status: "success", output: "Thấy 3 chỗ gọi API." },
+    { type: "tool_result", timestamp: ts(6), tool_id: "ia2", status: "error", error: { type: "AGENT_ERROR", message: "Agent không chạy được" } },
+    { type: "message", timestamp: ts(7), role: "assistant", content: "Xong.", delta: true },
+    { type: "result", timestamp: ts(7), status: "success", stats: {} },
+  ]);
+  const ev = [];
+  const kq = await hoi("gemini-cli", gem, { id: "gemini", quyen: "doc", onSuKien: (e) => ev.push(e) });
+  assert.equal(kq.ok, true, kq.text);
+  const ag = ev.filter((e) => e.loai === "agent");
+  assert.deepEqual(thuan(ag.filter((e) => e.id === "ia1")), [
+    { loai: "agent", id: "ia1", ten: "codebase_investigator: Tìm nơi gọi API trong dự án", kieu: "codebase_investigator", trangThai: "dang" },
+    { loai: "agent", id: "ia1", trangThai: "xong", tomTat: "Thấy 3 chỗ gọi API.", thoiGianMs: 4500 },
+  ]);
+  const ia2 = ag.filter((e) => e.id === "ia2");
+  assert.equal(ia2[0].ten, `cli_help: ${"x".repeat(99)}…`, "prompt cắt còn 100 ký tự");
+  assert.deepEqual([ia2[1].trangThai, ia2[1].tomTat, ia2[1].thoiGianMs], ["loi", "Agent không chạy được", 4000]);
+  assert.ok(!ag.some((e) => e.id === "r1"), "công cụ thường không phải agent");
+  const buoc = ev.filter((e) => e.loai === "buoc" && e.id === "ia1");
+  assert.deepEqual(
+    buoc.map((e) => e.trangThai),
+    ["dang", "xong"],
+    "vẫn phát bước như trước",
+  );
+  assert.equal(buoc[0].ten, "Giao việc cho trợ lý phụ");
+  const { run, nap } = napGiaoDien();
+  nap(ev);
+  assert.deepEqual(
+    [...run.live.agent.values()].map((a) => [a.id, a.trangThai, a.kieu]),
+    [
+      ["ia1", "xong", "codebase_investigator"],
+      ["ia2", "loi", "cli_help"],
+    ],
+  );
+});
+
+test("Agents · Codex: agent đẻ agent — cha = sender_thread_id của spawn_agent, trừ thread chính; wait không đổi cha", async () => {
+  const codex = inDong("codex-agents", [
+    { type: "thread.started", thread_id: "th-main" },
+    { type: "item.started", item: { id: "c1", type: "collab_tool_call", tool: "spawn_agent", sender_thread_id: "th-main", receiver_thread_ids: ["a1"], prompt: "Viết test", agents_states: { a1: { status: "running" } }, status: "in_progress" } },
+    { type: "item.started", item: { id: "c2", type: "collab_tool_call", tool: "spawn_agent", sender_thread_id: "a1", receiver_thread_ids: ["a2"], prompt: "Chạy lint", agents_states: { a2: { status: "pending_init" } }, status: "in_progress" } },
+    { type: "item.completed", item: { id: "c3", type: "collab_tool_call", tool: "wait", sender_thread_id: "th-main", receiver_thread_ids: ["a1", "a2"], agents_states: { a1: { status: "completed", message: "Đã viết 3 test" }, a2: { status: "errored", message: "lint hỏng" } }, status: "completed" } },
+    { type: "item.completed", item: { id: "m", type: "agent_message", text: "xong" } },
+    { type: "turn.completed" },
+  ]);
+  const ev = [];
+  const kq = await hoi("codex", codex, { id: "gpt", quyen: "sua", onSuKien: (e) => ev.push(e) });
+  assert.equal(kq.ok, true, kq.text);
+  const ag = (id) => ev.filter((e) => e.loai === "agent" && e.id === id);
+  assert.ok(ag("a1").length && ag("a1").every((e) => !("cha" in e)), "agent cấp một (do thread chính đẻ) không có cha");
+  assert.equal(ag("a2")[0].cha, "a1");
+  assert.ok(!("cha" in ag("a2").at(-1)), "wait không đổi cha");
+  const { run, nap } = napGiaoDien();
+  nap(ev);
+  const a2 = run.live.agent.get("a2");
+  assert.deepEqual([a2.cha, a2.trangThai, a2.tomTat, run.live.agent.get("a1").trangThai], ["a1", "loi", "lint hỏng", "xong"]);
+});
