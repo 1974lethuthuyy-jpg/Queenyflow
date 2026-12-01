@@ -156,3 +156,18 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
   Máy đã dùng bản cũ "Phòng chat AI": app tự dùng tiếp %APPDATA%\Phòng chat AI\, phòng chat và cài đặt vẫn còn.
 - Lỗi "chưa cài" -> Kết nối AI -> Cài đặt, xong bấm Thử kết nối. "chưa đăng nhập" -> bấm Đăng nhập.
   "hết lượt" -> chờ hạn mức reset.
+
+
+9. NHẠC CHROME / CỐC CỐC (trình phát nhỏ ở chân thanh bên)
+----------------------------------------------------------
+- Đang nghe nhạc / xem video trên Chrome hoặc Cốc Cốc: chân thanh bên hiện tên bài và nút ⏮ ⏯ ⏭ để tạm dừng nhanh,
+  không phải mở trình duyệt. Từ 2 nguồn cùng phát thì có thêm nút "Tắt hết". Ẩn thanh bên (Ctrl+B): bấm nút tròn ♪
+  ở góc dưới trái.
+- Cần Windows 10 bản 1809 trở lên (app dùng bảng điều khiển media của Windows, như phím Play/Pause trên bàn phím).
+- Chrome chỉ có MỘT phiên phát cho mọi tab: nút điều khiển tab phát gần nhất ("Tắt hết" tự làm lại để dừng cả tab
+  khác). Không thấy Chrome: mở chrome://flags, tìm "Hardware Media Key Handling", để Enabled.
+- App chạy một tiến trình Windows PowerShell ẩn (file nhac-windows.ps1 trong thư mục cài), chỉ khi cửa sổ app đang
+  mở. Máy bị chính sách quản trị chặn script PowerShell thì tính năng tự tắt và báo lý do — app không lách chính sách.
+- Bật/tắt, chọn nguồn (Chrome, Cốc Cốc, Edge…), bảng chẩn đoán và nút "Đây là Cốc Cốc": Cài đặt -> Nhạc.
+- Riêng tư: tên bài, nghệ sĩ, ảnh bìa chỉ nằm trong bộ nhớ khi app chạy — không ghi ra đĩa, không ghi nhật ký,
+  không gửi cho AI.

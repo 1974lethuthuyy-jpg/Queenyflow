@@ -1,1 +1,470 @@
-/* Trình phát nhạc mini (Bước 16) — CSS riêng của mô-đun. */
+/* Trình phát nhạc mini (Bước 16) — CSS riêng của mô-đun nhạc (renderer/nhac-ui.js).
+   Token của giao diện mới chưa có thì lùi về token cũ: var(--moi, cu). Chạy được ở chủ đề tối và sáng
+   (html[data-chu-de="sang"]) vì chỉ dùng token.
+   KHÔNG có transition / animation nào: hợp đồng cửa sổ ẩn (html.cua-so-an) đòi 0 hoạt ảnh đang chạy. */
+
+.tn-khoi [hidden],
+.nhac-cai-dat [hidden],
+.nut-nhac-noi[hidden] {
+  display: none !important;
+}
+
+/* ------------------------------------------------------------------ viên thuốc ở chân thanh bên */
+#khe-nhac {
+  min-width: 0;
+}
+
+.tn-khoi {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 56px;
+  min-width: 0;
+  padding: 0 6px 0 9px;
+  border: 1px solid var(--vien);
+  border-radius: var(--bo-lg, 16px);
+  background: var(--nen-the, var(--nen-2));
+  color: var(--chu);
+}
+
+/* ảnh bìa: div có background-image data: (không dùng <img>); chưa có ảnh / ảnh lỗi thì hiện biểu tượng nhạc */
+.tn-anh {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--bo-dong, 10px);
+  /* lớp phủ trong mờ: thấy được trên mọi bề mặt (thanh bên, popover), cả trước lẫn sau khi có token mới */
+  background-color: var(--nen-chon, var(--mat-2));
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  color: var(--chu-mo);
+  overflow: hidden;
+}
+
+.tn-anh svg {
+  width: 18px;
+  height: 18px;
+}
+
+.tn-anh.co-anh svg {
+  display: none;
+}
+
+.tn-chu {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.25;
+}
+
+.tn-ten {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tn-phu {
+  display: flex;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--chu-mo);
+  white-space: nowrap;
+}
+
+/* nghệ sĩ co lại (…), tên trình duyệt luôn thấy */
+.tn-nghe-si {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tn-nguon {
+  flex: none;
+  white-space: pre;
+}
+
+.tn-nut {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.tn-nut button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--bo-vien, 999px);
+  background: transparent;
+  color: var(--chu-phu);
+  cursor: pointer;
+}
+
+.tn-nut button:hover:not(:disabled) {
+  background: var(--nen-hover, var(--mat));
+  color: var(--chu);
+}
+
+.tn-nut button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+/* ⏯ — nút "tắt nhạc nhanh": tròn, màu nhấn */
+.tn-nut .tn-doi {
+  width: 30px;
+  height: 30px;
+  background: var(--nguoi-a);
+  color: var(--nhan-chu, #fff);
+}
+
+.tn-nut .tn-doi:hover:not(:disabled) {
+  background: var(--nhan);
+  color: var(--nhan-chu, #fff);
+}
+
+.tn-nut .tn-doi svg {
+  width: 15px;
+  height: 15px;
+}
+
+.tn-nut button:focus-visible,
+.tn-tat-het:focus-visible,
+.nut-nhac-noi:focus-visible,
+.nhac-cai-dat button:focus-visible,
+.nhac-cai-dat input:focus-visible,
+.nhac-chan-doan summary:focus-visible {
+  outline: 2px solid var(--nhan);
+  outline-offset: 2px;
+}
+
+/* "Tắt hết" khi có từ 2 nguồn được phép trở lên đang phát */
+.tn-hang-phu {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 2px 0 12px;
+  font-size: var(--co-ui-sm, 12.5px);
+  color: var(--chu-mo);
+}
+
+.tn-dem {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tn-tat-het {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 11px 0 8px;
+  border: 1px solid var(--vien);
+  border-radius: var(--bo-vien, 999px);
+  background: var(--nen-the, var(--nen-2));
+  color: var(--chu);
+  font: inherit;
+  font-size: var(--co-ui-sm, 12.5px);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tn-tat-het svg {
+  width: 13px;
+  height: 13px;
+}
+
+.tn-tat-het:hover {
+  background: var(--nen-hover, var(--mat));
+}
+
+/* ------------------------------------------------------------------ thanh bên ẩn: nút tròn nổi + popover */
+.nut-nhac-noi {
+  position: fixed;
+  left: 12px;
+  bottom: var(--nhac-noi-day, 12px);
+  z-index: 21;
+  display: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--vien);
+  border-radius: var(--bo-vien, 999px);
+  background: var(--nen-noi, var(--nen-2));
+  color: var(--chu-phu);
+  box-shadow: var(--bong-noi, var(--bong));
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+body.an-thanh-ben .nut-nhac-noi {
+  display: grid;
+}
+
+.nut-nhac-noi svg {
+  width: 18px;
+  height: 18px;
+}
+
+.nut-nhac-noi.dang-phat {
+  color: var(--nhan);
+}
+
+.nut-nhac-noi:hover {
+  color: var(--chu);
+  border-color: color-mix(in srgb, var(--nhan) 45%, var(--vien));
+}
+
+.popover.pop-nhac {
+  gap: 0;
+  padding: 6px;
+  border-radius: var(--bo-lg, 16px);
+  background: var(--nen-noi, var(--nen-2));
+  box-shadow: var(--bong-noi, var(--bong));
+  -webkit-app-region: no-drag;
+}
+
+.pop-nhac .tn {
+  border-color: transparent;
+  background: transparent;
+}
+
+.pop-nhac .tn-hang-phu {
+  padding-bottom: 4px;
+}
+
+/* ------------------------------------------------------------------ Cài đặt → Nhạc */
+.nhac-cai-dat {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.nhac-hang-bat {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  cursor: pointer;
+}
+
+/* công tắc: vẫn là <input type="checkbox"> thật (bấm, Tab, Space, Playwright check() đều chạy) */
+.nhac-bat {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  margin: 1px 0 0;
+  border: 1px solid var(--vien);
+  border-radius: var(--bo-vien, 999px);
+  background: var(--nen-chon, var(--mat-2));
+  cursor: pointer;
+}
+
+.nhac-bat::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--chu-mo);
+}
+
+.nhac-bat:checked {
+  border-color: transparent;
+  background: var(--nguoi-a);
+}
+
+.nhac-bat:checked::before {
+  left: 18px;
+  background: var(--nhan-chu, #fff);
+}
+
+.nhac-hang-chu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.nhac-hang-chu small {
+  font-size: var(--co-ui-sm, 12.5px);
+  color: var(--chu-mo);
+}
+
+.nhac-nguon {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 0;
+  padding: 10px 14px 12px;
+  border: 1px solid var(--vien);
+  border-radius: var(--bo-dong, 10px);
+  min-width: 0;
+}
+
+.nhac-nguon legend {
+  padding: 0 6px;
+  font-size: var(--co-ui-sm, 12.5px);
+  color: var(--chu-phu);
+}
+
+.nhac-o {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.nhac-o input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--nguoi-a);
+  cursor: pointer;
+}
+
+.nhac-o:has(input:disabled) {
+  color: var(--chu-mo);
+  cursor: default;
+}
+
+.nhac-dong-tt {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.nhac-tinh-trang {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--chu-phu);
+}
+
+.nhac-tinh-trang::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--chu-mo);
+}
+
+.nhac-tinh-trang[data-loai="tot"]::before {
+  background: var(--tot, #2bd49a);
+}
+
+.nhac-tinh-trang[data-loai="loi"] {
+  color: var(--chu);
+}
+
+.nhac-tinh-trang[data-loai="loi"]::before {
+  background: var(--vang, #f5b544);
+}
+
+.nhac-thu-lai,
+.nhac-ghim {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--vien);
+  border-radius: var(--bo-vien, 999px);
+  background: transparent;
+  color: var(--chu);
+  font: inherit;
+  font-size: var(--co-ui-sm, 12.5px);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.nhac-thu-lai:hover,
+.nhac-ghim:hover {
+  background: var(--nen-hover, var(--mat));
+}
+
+.nhac-chan-doan summary {
+  width: fit-content;
+  color: var(--chu-phu);
+  font-size: var(--co-ui-sm, 12.5px);
+  cursor: pointer;
+}
+
+.nhac-dem-phien {
+  color: var(--chu-mo);
+}
+
+.nhac-ghi,
+.nhac-trong {
+  margin: 8px 0 0;
+  font-size: var(--co-ui-sm, 12.5px);
+  color: var(--chu-mo);
+}
+
+.nhac-bang {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.nhac-bang th {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--vien);
+  color: var(--chu-mo);
+  font-weight: 600;
+  text-align: left;
+}
+
+.nhac-bang td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--vien);
+  vertical-align: middle;
+}
+
+.nhac-bang td:last-child {
+  text-align: right;
+}
+
+.nhac-bang code {
+  font-family: "Cascadia Mono", Consolas, ui-monospace, monospace;
+  font-size: 11.5px;
+  word-break: break-all;
+}
+
+.nhac-hang-ngoai td,
+.nhac-ngoai {
+  color: var(--chu-mo);
+}
+
+.nhac-rieng-tu {
+  margin: 0;
+  font-size: var(--co-ui-sm, 12.5px);
+  color: var(--chu-mo);
+}
