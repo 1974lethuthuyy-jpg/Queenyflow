@@ -318,7 +318,59 @@ function thuMucBietTruoc(ten, tc) {
   // WinGet, Scoop (cài cho riêng người dùng)
   them(local, "Microsoft", "WinGet", "Links");
   them(home, "scoop", "shims");
+  // Công cụ cài bằng trình quản lý gói JavaScript khác: pnpm (PNPM_HOME), bun, Yarn.
+  if (ten === "claude" || ten === "codex" || ten === "gemini") {
+    if (b("PNPM_HOME")) ds.push(b("PNPM_HOME"));
+    them(local, "pnpm");
+    them(home, ".bun", "bin");
+    them(local, "Yarn", "bin");
+  }
+  // Cuối cùng: Claude Code do app Claude Desktop tải về và tự cập nhật (chỉ khi không có bản cài riêng nào).
+  if (ten === "claude") ds.push(...thuMucClaudeDesktop(appData, local, tc));
   return ds.filter((d) => P.isAbsolute(d));
+}
+
+// Claude Code mà app Claude Desktop tự tải về (tab Code chạy trên máy): %APPDATA%\Claude\claude-code\<phiên bản>\claude.exe;
+// bản Claude Desktop từ Microsoft Store (MSIX) thì thư mục Roaming bị ảo hóa vào
+// %LOCALAPPDATA%\Packages\Claude_…\LocalCache\Roaming\Claude\claude-code\<phiên bản>. Desktop có thể để lại bản cũ khi tự
+// cập nhật: bản mới nhất đứng trước.
+function thuMucClaudeDesktop(appData, local, tc) {
+  const P = path.win32;
+  const goc = [];
+  if (appData) goc.push(P.join(appData, "Claude", "claude-code"));
+  const goi = local ? P.join(local, "Packages") : "";
+  if (goi) {
+    let dsGoi = [];
+    try {
+      dsGoi = tc.dsThuMuc(goi);
+    } catch {
+      dsGoi = [];
+    }
+    for (const d of dsGoi) if (/^Claude_/i.test(d)) goc.push(P.join(goi, d, "LocalCache", "Roaming", "Claude", "claude-code"));
+  }
+  const ds = [];
+  for (const g of goc) {
+    let dsBan = [];
+    try {
+      dsBan = tc.dsThuMuc(g);
+    } catch {
+      dsBan = [];
+    }
+    const ban = dsBan.filter((v) => /^\d+(\.\d+)*$/.test(v)).sort((a, b2) => soSanhPhienBan(b2, a));
+    for (const v of ban) ds.push(P.join(g, v));
+  }
+  return ds;
+}
+
+// So sánh "2.1.332" với "2.0.31" theo từng số (không theo chữ).
+function soSanhPhienBan(a, b) {
+  const x = String(a).split(".").map(Number);
+  const y = String(b).split(".").map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const d = (x[i] || 0) - (y[i] || 0);
+    if (d) return d;
+  }
+  return 0;
 }
 
 // File .exe thật bắt đầu bằng "MZ" (npm bỏ qua postinstall thì bin\claude.exe chỉ là file giữ chỗ vài trăm byte).
@@ -1354,6 +1406,21 @@ function engineCua(cauHinh) {
   return ENGINE[cauHinh?.engine] || ENGINE.claude;
 }
 
+// Nút "Chọn file…" ở Kết nối AI: người dùng tự chỉ file chạy của công cụ (cài ở chỗ app không tự tìm ra). Trả về
+// { lenh } để lưu vào cấu hình (có khoảng trắng thì bọc ngoặc kép cho tachLenh), hoặc { loi }.
+function lenhTuFileChon(cauHinh, file, nenTang = process.platform) {
+  const f = String(file || "").trim();
+  if (!f) return { loi: "Chưa chọn file." };
+  const eng = engineCua(cauHinh);
+  if (nenTang === "win32") {
+    if (LOAI_TRU[eng.lenh]?.test(f))
+      return { loi: `File này là lối tắt mở app Claude Desktop, không phải ${eng.ten}. Chọn file ${eng.lenh}.exe của ${eng.ten} (vd. trong %USERPROFILE%\\.local\\bin).` };
+    if (!/\.(exe|com|cmd|bat)$/i.test(f)) return { loi: "Hãy chọn file chương trình (.exe, .cmd hoặc .bat)." };
+  }
+  if (/"/.test(f)) return { loi: "Đường dẫn có dấu ngoặc kép — đổi tên thư mục rồi chọn lại." };
+  return { lenh: /\s/.test(f) ? `"${f}"` : f };
+}
+
 function lenhCua(cauHinh) {
   return (cauHinh?.lenh || "").trim() || engineCua(cauHinh).lenh;
 }
@@ -1362,6 +1429,10 @@ function lenhCua(cauHinh) {
 
 function giaiThichLoi(tenAi, text, maThoat) {
   const t = String(text || "");
+  // Claude Code trên Windows chạy lệnh qua Git Bash: máy chưa có Git for Windows thì báo lỗi này ngay khi chạy.
+  if (/requires git-bash|CLAUDE_CODE_GIT_BASH_PATH/i.test(t)) {
+    return `${tenAi}: Claude Code trên Windows cần **Git for Windows**. Tải ở https://git-scm.com/downloads/win, cài (cứ để mặc định), rồi bấm **Thử kết nối** — không cần mở lại app.`;
+  }
   if (/not recognized|command not found|ENOENT|is not recognized as an internal|native binary not installed/i.test(t) || maThoat === 9009 || maThoat === 127) {
     return `${tenAi} chưa được cài trên máy (hoặc lệnh không đúng). Vào **Kết nối AI**, bấm **Cài đặt**, cài xong bấm **Thử kết nối**${
       LA_WINDOWS ? " (không cần mở lại app: app tự tìm công cụ ở chỗ bộ cài đặt nó)" : " (nếu vẫn báo lỗi, tắt hẳn app rồi mở lại)"
@@ -1728,26 +1799,34 @@ function dungTatCa() {
 }
 
 // Kiểm tra công cụ đã cài chưa ("<lệnh> --version").
+// Trả về { daCai, phienBan, duongDan, ngoaiPath, khongThay, loi }: khongThay = không tìm thấy lệnh ở đâu cả; còn tìm
+// thấy mà chạy không được thì loi là dòng lỗi ngắn (để giao diện nói "tìm thấy … nhưng chạy lỗi", không nói "chưa cài").
 function kiemTra(cauHinh) {
   return new Promise((resolve) => {
     const giai = giaiLenh(lenhCua(cauHinh));
-    if (!giai) return resolve({ daCai: false, phienBan: "" });
+    if (!giai || giai.khongThay) return resolve({ daCai: false, phienBan: "", khongThay: true, loi: "" });
+    const xong = (kq) => resolve({ daCai: false, phienBan: "", duongDan: giai.file, ngoaiPath: !!giai.pathMoi, khongThay: false, loi: "", ...kq });
     let child;
     try {
       child = chayTienTrinh(giai, ["--version"], { env: moiTruongSach() });
-    } catch {
-      return resolve({ daCai: false, phienBan: "" });
+    } catch (e) {
+      return xong({ khongThay: e?.code === "ENOENT", loi: dongLoiNgan(e?.message) });
     }
     let ra = "";
+    let loiRa = "";
     const hen = setTimeout(() => {
       dungTienTrinh(child);
-      resolve({ daCai: false, phienBan: "" });
+      xong({ loi: "Lệnh không trả lời sau 20 giây." });
     }, 20_000);
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (d) => (ra += String(d)));
-    child.on("error", () => {
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (d) => {
+      if (loiRa.length < 4000) loiRa += String(d);
+    });
+    child.on("error", (e) => {
       clearTimeout(hen);
-      resolve({ daCai: false, phienBan: "" });
+      xong({ khongThay: e?.code === "ENOENT", loi: dongLoiNgan(e?.message) });
     });
     child.on("close", (ma) => {
       clearTimeout(hen);
@@ -1756,9 +1835,21 @@ function kiemTra(cauHinh) {
       // Ghi luôn vào bộ đệm phiên bản (vd. vừa cập nhật Codex rồi bấm Thử kết nối: lượt sau dùng ngay bản mới).
       ghiPhienBan(giai, daCai ? soPhienBan(phienBan) : null);
       // duongDan: file thật đang dùng (cho người dùng biết app tìm thấy công cụ ở đâu khi nó không nằm trong PATH).
-      resolve({ daCai, phienBan, duongDan: giai.file, ngoaiPath: !!giai.pathMoi });
+      // cmd.exe báo "không nhận ra lệnh" (mã 9009) / shell báo 127: coi như không tìm thấy.
+      const khongThay = !daCai && (ma === 9009 || ma === 127);
+      xong({ daCai, phienBan, khongThay, loi: daCai ? "" : dongLoiNgan(loiRa || ra) || `Lệnh thoát với mã ${ma}.` });
     });
   });
+}
+
+// Dòng lỗi đầu tiên có chữ, tối đa ~200 ký tự (bỏ mã màu ANSI).
+function dongLoiNgan(text) {
+  const dong = String(text || "")
+    .replace(/\x1b\[[0-9;]*[A-Za-z]/g, "")
+    .split(/\r?\n/)
+    .map((d) => d.trim())
+    .find(Boolean);
+  return dong ? (dong.length > 200 ? `${dong.slice(0, 199)}…` : dong) : "";
 }
 
 // Hỏi Claude Code — không chạy lượt AI, không tốn hạn mức — xem tài khoản + model đang chọn có bật được Ultracode không.
@@ -1877,6 +1968,7 @@ module.exports = {
   mayChuMcp,
   lenhCua,
   engineCua,
+  lenhTuFileChon,
   thoiDiemMs,
   xepHangEngine,
   // tìm lệnh trên Windows (xuất ra để kiểm thử)

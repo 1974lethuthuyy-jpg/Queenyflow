@@ -2,6 +2,8 @@
 (function () {
   const PCA = window.PCA;
   const { AI, el, maHoa, maMoi } = PCA;
+  // Lời giải thích lỗi từ cli.js viết kiểu Markdown: "**chữ**" → <b>chữ</b>, phần còn lại mã hóa HTML.
+  const chuDam = (t) => maHoa(String(t ?? "")).replace(/\*\*([^*]+?)\*\*/g, "<b>$1</b>");
 
   // ---------------------------------------------------------------- hộp chung
   const ngan = [];
@@ -127,7 +129,7 @@
         <div class="hang-model"><label>Model <select class="chon-model"></select></label><label>Nỗ lực <select class="chon-effort"></select></label></div>
         <input class="model-khac" placeholder="Tên model tự gõ" hidden>
         <div class="ghi-ultracode" hidden></div>
-        <div class="the-ai-nut"><button type="button" class="nut-phu cai">Cài đặt</button><button type="button" class="nut-phu dang-nhap">Đăng nhập</button><button type="button" class="nut-phu thu">Thử kết nối</button><button type="button" class="nut-phu mo-terminal" title="Mở công cụ ở cửa sổ lệnh để cài/quản lý plugin, skill, MCP (/plugin, /mcp…)">Mở terminal</button></div>
+        <div class="the-ai-nut"><button type="button" class="nut-phu cai">Cài đặt</button><button type="button" class="nut-phu dang-nhap">Đăng nhập</button><button type="button" class="nut-phu thu">Thử kết nối</button><button type="button" class="nut-phu mo-terminal" title="Mở công cụ ở cửa sổ lệnh để cài/quản lý plugin, skill, MCP (/plugin, /mcp…)">Mở terminal</button><button type="button" class="nut-phu chon-file" hidden>Chọn file…</button></div>
         <div class="ket-qua-thu" hidden></div>
         <details class="nang-cao"><summary>Nâng cao</summary>
           <label>Lệnh (để trống = mặc định) <input class="lenh" placeholder=""></label>
@@ -185,15 +187,22 @@
         tt.className = "trang-thai";
         tt.title = "";
         const kq = await PCA.kiemTraAi(id);
-        const tenCc = PCA.engine[c.engine]?.ten || "";
+        const eng = PCA.engine[c.engine] || {};
+        const tenCc = eng.ten || "";
+        const tenFile = `${eng.lenh || "claude"}${window.api.nenTang === "win32" ? ".exe" : ""}`;
         daCai = !!kq.daCai;
+        // Không thấy ở đâu ≠ tìm thấy mà chạy lỗi: nói đúng trường hợp, kèm đường dẫn file app đã thử.
         tt.textContent = kq.daCai
           ? `Đã cài · ${kq.phienBan}`
-          : c.lenh
-            ? `Không chạy được lệnh "${c.lenh}" — sửa ở Nâng cao, hoặc bấm Cài đặt rồi Thử kết nối`
-            : `Chưa thấy ${tenCc} trên máy — bấm Cài đặt, cài xong bấm Thử kết nối`;
-        if (kq.daCai && kq.duongDan) tt.title = `Đang dùng: ${kq.duongDan}`;
+          : kq.khongThay !== false
+            ? c.lenh
+              ? `Không thấy "${c.lenh}" trên máy — bấm Chọn file… để chọn lại, hoặc Cài đặt`
+              : `Chưa thấy ${tenCc} trên máy — bấm Cài đặt (cài xong bấm Thử kết nối). Đã cài ở chỗ khác thì bấm Chọn file… và chọn ${tenFile}`
+            : `Tìm thấy ${tenCc} nhưng chạy lỗi${kq.loi ? `: ${kq.loi}` : ""} — bấm Thử kết nối để xem chi tiết`;
+        if (kq.duongDan) tt.title = `${kq.daCai ? "Đang dùng" : "File đã thử"}: ${kq.duongDan}`;
         tt.className = `trang-thai ${kq.daCai ? "tot" : "loi"}`;
+        q(".chon-file").hidden = !!kq.daCai;
+        q(".chon-file").title = `Đã cài ${tenCc} ở chỗ app không tự tìm ra? Chỉ cho app file ${tenFile}`;
         veUltracode(true);
       };
       const luu = () => {
@@ -249,6 +258,22 @@
         await PCA.luuNgay();
         window.api.caiDat(id);
       });
+      q(".chon-file").addEventListener("click", async () => {
+        const kq = await window.api.chonLenh(id);
+        if (!kq) return;
+        const o = q(".ket-qua-thu");
+        if (kq.loi) {
+          o.hidden = false;
+          o.textContent = `⚠️ ${kq.loi}`;
+          return;
+        }
+        c.lenh = kq.lenh;
+        q(".lenh").value = c.lenh;
+        luu();
+        await PCA.luuNgay();
+        o.hidden = true;
+        kiemTra();
+      });
       q(".mo-terminal").addEventListener("click", async () => {
         await PCA.luuNgay();
         window.api.moTerminal(id);
@@ -265,7 +290,8 @@
         kq0.textContent = "Đang hỏi thử… (có thể mất vài chục giây)";
         await PCA.luuNgay();
         const kq = await window.api.hoi({ id, maYeuCau: maMoi(), phong: { id: "thu", quyen: "chat" }, promptDayDu: "Reply with exactly one short Vietnamese sentence saying hello and naming the model you are." });
-        kq0.textContent = kq.ok ? `✅ ${kq.text}${kq.model ? ` (${kq.model})` : ""}` : `⚠️ ${kq.text}`;
+        // Lời giải thích lỗi viết kiểu Markdown (**Cài đặt**): in đậm cho đúng, phần còn lại là chữ thường.
+        kq0.innerHTML = kq.ok ? `✅ ${maHoa(kq.text)}${kq.model ? ` (${maHoa(kq.model)})` : ""}` : `⚠️ ${chuDam(kq.text)}`;
         nut.disabled = false;
         kiemTra();
       });

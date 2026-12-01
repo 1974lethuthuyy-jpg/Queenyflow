@@ -10,7 +10,7 @@ TÀI KHOẢN GÓI THÁNG của bạn (không cần API key):
 
 1. CÀI ĐẶT & MỞ APP
 -------------------
-- Nhấp đúp "Xom-Tro-AI-Setup-2.2.2.exe": app tự cài (không cần quyền quản trị), tạo biểu tượng "Xóm Trọ AI"
+- Nhấp đúp "Xom-Tro-AI-Setup-2.2.3.exe": app tự cài (không cần quyền quản trị), tạo biểu tượng "Xóm Trọ AI"
   ngoài Desktop và trong menu Start, cài xong tự mở. Lần sau mở bằng biểu tượng đó.
 - Windows báo "Windows protected your PC": bấm "More info" -> "Run anyway" (app chưa có chữ ký số).
 - App cài vào %LOCALAPPDATA%\Programs\xom-tro-ai\. Thư mục "kich-ban-mau" trong đó có sẵn các file kịch bản
@@ -29,8 +29,16 @@ TÀI KHOẢN GÓI THÁNG của bạn (không cần API key):
 2. KẾT NỐI AI (nút "Kết nối AI" góc dưới trái)
 ----------------------------------------------
 Mỗi AI: Cài đặt -> Đăng nhập -> Thử kết nối, rồi bật công tắc. Cài xong KHÔNG cần mở lại app: app tự tìm công cụ
-  ở chỗ bộ cài đặt nó (vd. Claude Code ở %USERPROFILE%\.local\bin, công cụ cài bằng npm ở %APPDATA%\npm) và đọc
-  PATH mới nhất của Windows. Rê chuột lên dòng "Đã cài" để xem app đang dùng file nào.
+  ở chỗ bộ cài đặt nó (vd. Claude Code ở %USERPROFILE%\.local\bin, công cụ cài bằng npm ở %APPDATA%\npm, pnpm, bun,
+  Yarn, WinGet, Scoop) và đọc PATH mới nhất của Windows. Rê chuột lên dòng "Đã cài" để xem app đang dùng file nào.
+- Chưa cài Claude Code riêng nhưng có app Claude Desktop (đã dùng tab Code): app dùng luôn Claude Code mà Claude
+  Desktop tải về (%APPDATA%\Claude\claude-code\...). Bấm Đăng nhập một lần (đăng nhập tài khoản gói tháng) rồi
+  Thử kết nối. Muốn chắc chắn thì cứ bấm Cài đặt để cài bản Claude Code riêng — app sẽ ưu tiên bản đó.
+- Đã cài mà app vẫn báo "Chưa thấy": bấm "Chọn file…" rồi chỉ tới file chạy của công cụ (vd. claude.exe). Dòng
+  trạng thái phân biệt "Chưa thấy … trên máy" (không tìm ra file) với "Tìm thấy … nhưng chạy lỗi" (có file nhưng
+  chạy không được — bấm Thử kết nối để xem lỗi).
+- Claude Code trên Windows cần Git for Windows (https://git-scm.com/downloads/win). Thiếu thì Thử kết nối báo rõ;
+  cài Git xong bấm Thử kết nối lại, không cần mở lại app.
 - Gemini: chọn "Antigravity CLI" nếu bạn dùng gói Google AI Pro/Ultra cá nhân (Google đã chuyển gói cá nhân
   sang Antigravity từ 18/06/2026). App cho Gemini chạy lần lượt từng lượt vì Antigravity có lỗi khi chạy song song.
 - Nâng cao: tự đặt đường dẫn lệnh (ví dụ khi app không tìm thấy), thêm tham số dòng lệnh riêng.

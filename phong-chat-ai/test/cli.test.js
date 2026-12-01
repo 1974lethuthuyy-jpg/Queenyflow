@@ -242,6 +242,40 @@ test("giaiLenh/tachLenh và kiemTra", async () => {
   assert.equal((await cli.kiemTra({ engine: "claude", lenh: "lenh-khong-ton-tai-xyz" })).daCai, false);
 });
 
+test("kiemTra phân biệt: không tìm thấy lệnh / tìm thấy mà chạy lỗi (kèm dòng lỗi ngắn) / đã cài", async () => {
+  const khong = await cli.kiemTra({ engine: "claude", lenh: "lenh-khong-ton-tai-xyz" });
+  assert.equal(khong.daCai, false);
+  assert.equal(khong.khongThay, true, JSON.stringify(khong));
+  // Có file, nhưng --version báo lỗi (vd. thiếu Git for Windows, bản hỏng): không được nói "chưa cài".
+  const hong = taoGia(
+    "cc-hong",
+    `process.stderr.write("\\x1b[31mError:\\x1b[0m Claude Code on Windows requires git-bash (https://git-scm.com/downloads/win).\\nchi tiet dong 2\\n");process.exit(1);`,
+  );
+  const loi = await cli.kiemTra({ engine: "claude", lenh: hong });
+  assert.equal(loi.daCai, false);
+  assert.equal(loi.khongThay, false, JSON.stringify(loi));
+  assert.equal(loi.loi, "Error: Claude Code on Windows requires git-bash (https://git-scm.com/downloads/win).", "dòng lỗi đầu, bỏ mã màu");
+  assert.ok(loi.duongDan, "kèm file đã thử");
+  // Thoát mã ≠ 0 mà không in gì: vẫn có lời báo.
+  const imLang = await cli.kiemTra({ engine: "claude", lenh: taoGia("cc-im", "process.exit(3);") });
+  assert.equal(imLang.khongThay, false);
+  assert.match(imLang.loi, /mã 3/);
+  const tot = await cli.kiemTra({ engine: "claude", lenh: taoGia("cc-tot", `console.log("2.1.400 (Claude Code)");`) });
+  assert.deepEqual([tot.daCai, tot.phienBan, tot.khongThay, tot.loi], [true, "2.1.400 (Claude Code)", false, ""]);
+});
+
+test("Lỗi thiếu Git for Windows của Claude Code: giải thích bằng tiếng Việt, chỉ chỗ tải", async () => {
+  const thieuGit = taoGia(
+    "cc-thieu-git",
+    `process.stderr.write("Claude Code on Windows requires git-bash (https://git-scm.com/downloads/win). If installed but not in PATH, set environment variable pointing to your bash.exe, similar to: CLAUDE_CODE_GIT_BASH_PATH=C:\\\\Program Files\\\\Git\\\\bin\\\\bash.exe\\n");process.exit(1);`,
+  );
+  const kq = await hoi("claude", thieuGit);
+  assert.equal(kq.ok, false);
+  assert.match(kq.text, /Git for Windows/);
+  assert.match(kq.text, /https:\/\/git-scm\.com\/downloads\/win/);
+  assert.doesNotMatch(kq.text, /chưa được cài/, "không nhầm thành chưa cài Claude Code");
+});
+
 test("moTaEngine có đủ 4 engine với model và mức nỗ lực", () => {
   const m = cli.moTaEngine();
   for (const k of ["claude", "codex", "gemini-cli", "agy"]) {

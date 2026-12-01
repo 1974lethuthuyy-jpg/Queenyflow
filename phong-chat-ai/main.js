@@ -741,6 +741,26 @@ ipcMain.handle("ai:kiem-tra", async (_e, id) => {
   const cauHinh = docDuLieu().caiDat.ai[id];
   return cauHinh ? cli.kiemTra(cauHinh) : { daCai: false, phienBan: "" };
 });
+// "Chọn file…": người dùng tự chỉ file chạy của công cụ (cài ở chỗ app không tự tìm ra). Lưu vào Lệnh của AI đó.
+ipcMain.handle("ai:chon-lenh", async (_e, id) => {
+  const cauHinh = docDuLieu().caiDat.ai[id];
+  if (!cauHinh) return null;
+  const eng = cli.engineCua(cauHinh);
+  const win = process.platform === "win32";
+  const kq = await dialog.showOpenDialog(cuaSoChinh, {
+    title: `Chọn file chạy ${eng.ten}${win ? ` (${eng.lenh}.exe)` : ""}`,
+    defaultPath: app.getPath("home"),
+    properties: ["openFile", "dontAddToRecent"],
+    filters: win
+      ? [
+          { name: `${eng.ten} (${eng.lenh}.exe, ${eng.lenh}.cmd)`, extensions: ["exe", "cmd", "bat", "com"] },
+          { name: "Mọi file", extensions: ["*"] },
+        ]
+      : [],
+  });
+  if (kq.canceled || !kq.filePaths?.[0]) return null;
+  return cli.lenhTuFileChon(cauHinh, kq.filePaths[0]);
+});
 ipcMain.handle("ai:engine", () => cli.moTaEngine());
 // Cài đặt / Đăng nhập / Mở terminal: lệnh, tiêu đề và biến môi trường (PATH mới nhất, đúng file công cụ) do cli.js dựng.
 function moCuaSoCongCu(loai, cauHinh) {
