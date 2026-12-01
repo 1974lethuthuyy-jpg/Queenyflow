@@ -720,7 +720,7 @@ function dangKy(ngCanh, tuyChon = {}) {
       env,
       gia,
       // powershell.exe không đọc được file nằm trong app.asar → nhac-windows.ps1 ở resources (build.extraResources).
-      fileKichBan: app.isPackaged ? path.join(process.resourcesPath, "nhac-windows.ps1") : path.join(__dirname, "nhac-windows.ps1"),
+      fileKichBan: app.isPackaged ? path.join(process.resourcesPath || __dirname, "nhac-windows.ps1") : path.join(__dirname, "nhac-windows.ps1"),
       cuaSo: cuaSoLucNay(),
       ...tuyChon.boNhac,
     });

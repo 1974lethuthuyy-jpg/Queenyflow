@@ -191,6 +191,19 @@ test("chuanHoaPhien / chuanHoaAnh: lọc giá trị, bỏ phiên của app, bỏ
 });
 
 // ---------------------------------------------------------------- vòng đời với tiến trình giả
+test("Các con số của thiết kế (các test dưới dùng hằng số này, nên ghim giá trị ở đây)", () => {
+  assert.equal(H.BUILD_TOI_THIEU, 17763);
+  assert.equal(H.GIOI_HAN_DONG, 4 * 1024 * 1024);
+  assert.equal(H.HET_GIO_LENH_MS, 8000);
+  assert.deepEqual(H.CHO_CHAY_LAI_MS, [2000, 10000, 60000]);
+  assert.equal(H.CHO_THOAT_MS, 1500);
+  assert.equal(H.AN_LAU_MS, 10 * 60_000);
+  assert.equal(H.NHIP_FOCUS_MS, 1000);
+  assert.equal(H.NHIP_NEN_MS, 3000);
+  assert.equal(H.VONG_TAT_HET, 3);
+  assert.equal(H.CHO_VONG_TAT_HET_MS, 500);
+});
+
 function conGia(pid = 4000) {
   const c = new EventEmitter();
   c.stdin = new PassThrough();
@@ -646,8 +659,10 @@ test("dangKy: IPC kiểm người gửi; không phải Windows → không spawn;
   const lam = ({ isPackaged = false, nenTang = "linux", env = {} } = {}) => {
     const xuLy = new Map();
     const sender = {};
+    const suKienApp = {};
+    const pm = new EventEmitter();
     const ngCanh = {
-      app: { isPackaged, on() {}, whenReady: () => Promise.resolve() },
+      app: { isPackaged, on: (ten, f) => (suKienApp[ten] = f), whenReady: () => Promise.resolve() },
       ipcMain: { handle: (k, f) => xuLy.set(k, f) },
       layCuaSo: () => null,
       nguoiGuiHopLe: (e) => e?.sender === sender,
@@ -661,15 +676,16 @@ test("dangKy: IPC kiểm người gửi; không phải Windows → không spawn;
     n.dangKy(ngCanh, {
       nenTang,
       env,
-      powerMonitor: new EventEmitter(),
+      powerMonitor: pm,
       boNhac: {
         spawn: (lenh, thamSo, tuyChon) => {
-          spawn.push({ lenh, thamSo, tuyChon });
-          return conGia();
+          const con = conGia();
+          spawn.push({ lenh, thamSo, tuyChon, con });
+          return con;
         },
       },
     });
-    return { xuLy, sender, spawn, ngCanh };
+    return { xuLy, sender, spawn, ngCanh, suKienApp, pm };
   };
   const a = lam();
   assert.deepEqual([...a.xuLy.keys()].sort(), ["nhac:bat-dau", "nhac:dung", "nhac:lenh"]);
@@ -693,7 +709,16 @@ test("dangKy: IPC kiểm người gửi; không phải Windows → không spawn;
   assert.deepEqual(c.spawn[0].thamSo, [path.join(GOC, "test", "gia", "nhac-gia.js")]);
   assert.equal(c.spawn[0].tuyChon.env.ELECTRON_RUN_AS_NODE, "1");
   assert.equal(c.spawn[0].tuyChon.windowsHide, true);
+  // máy thức dậy sau khi ngủ (powerMonitor "resume"): script lấy lại manager
+  await nhuong();
+  c.pm.emit("resume");
+  await nhuong();
+  assert.deepEqual(c.spawn[0].con.daGhi.at(-1), { lenh: "dat-lai" });
+  // tiến trình chính sắp kết thúc ("quit"): cái còn sống bị giết ngay, không chờ hẹn giờ
   for (const f of c.ngCanh.khiDonDep) f();
+  assert.equal(c.spawn[0].con.daKill, undefined);
+  c.suKienApp.quit();
+  assert.equal(c.spawn[0].con.daKill, true);
 });
 
 test("Cầu giả thật (test/gia/nhac-gia.js) qua dangKy: tên có dấu + emoji, ảnh bìa, lệnh, nghỉ / tiếp tục, thoát không mồ côi", async () => {
