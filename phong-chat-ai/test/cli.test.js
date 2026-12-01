@@ -213,6 +213,190 @@ test("Antigravity: chạy lần lượt (hàng chờ) và hủy được yêu c�
   assert.deepEqual(dong.map((d) => d.split(" ")[0]), ["start", "end", "start", "end"], "không được chạy chồng nhau");
 });
 
+// Antigravity CLI giả in đúng các dòng cho trước (đối tượng → một dòng JSON, chuỗi → in nguyên), rồi stderr, rồi thoát.
+const agyIn = (ten, { dong = [], loiRa = "", ma = 0 } = {}) =>
+  taoGia(
+    ten,
+    `const L=${JSON.stringify(dong.map((d) => (typeof d === "string" ? d : JSON.stringify(d))))};for(const l of L)process.stdout.write(l+"\\n");process.stderr.write(${JSON.stringify(loiRa)});process.exitCode=${ma};`,
+  );
+// Dạng stream-json THẬT của agy: khóa "event", phần dữ liệu lồng dưới khóa cùng tên.
+const buoc = (o) => ({ event: "step_update", step_update: { conversation_id: "conv-1", ...o } });
+const ketQuaAgy = (o) => ({ event: "result", result: { conversation_id: "conv-1", status: "SUCCESS", duration_seconds: 1.5, usage: { input_tokens: 10, output_tokens: 5 }, ...o } });
+
+test("Antigravity CLI thật (stream-json lồng nhau): đọc được câu trả lời — trước đây ra '(xong, không có lời nhắn)'", async () => {
+  const agy = agyIn("agy-that", {
+    dong: [
+      { event: "init", conversation_id: "conv-1", init: { model: "gemini-4-hydrogen", cwd: "/x", tools: ["read_file"] } },
+      buoc({ step_index: 0, state: "DONE", step_type: "user_input" }),
+      buoc({ step_index: 1, state: "ACTIVE", step_type: "agent_response", text_delta: "Để mình " }),
+      buoc({ step_index: 1, state: "DONE", step_type: "agent_response", text_delta: "xem file.", duration_seconds: 0.4 }),
+      buoc({ step_index: 2, state: "ACTIVE", step_type: "tool", tool_name: "read_file", tool_info: { name: "read_file", parameters: { Path: "/x/a.txt" } } }),
+      buoc({ step_index: 2, state: "DONE", step_type: "tool", tool_name: "read_file", tool_info: { name: "read_file", parameters: { Path: "/x/a.txt" }, output: "42" } }),
+      buoc({ step_index: 3, state: "ERROR", step_type: "tool", tool_name: "read_file", tool_info: { name: "read_file", parameters: { Path: "/x/b.txt" }, error: { type: "TOOL_ERROR", message: "file does not exist" } } }),
+      buoc({ step_index: 4, state: "DONE", step_type: "system_message", text: "lời nhắn hệ thống — không phải câu trả lời" }),
+      buoc({ step_index: 5, state: "ACTIVE", step_type: "subagent", subagent_info: { role: "Researcher" } }),
+      { event: "step_update", step_update: { conversation_id: "conv-2", step_index: 1, state: "DONE", step_type: "agent_response", text_delta: "Chữ của agent con." } },
+      buoc({ step_index: 5, state: "DONE", step_type: "subagent", subagent_info: { role: "Researcher" } }),
+      buoc({ step_index: 6, state: "ACTIVE", step_type: "agent_response", text_delta: "Trong file là " }),
+      buoc({ step_index: 6, state: "DONE", step_type: "agent_response", text_delta: "số 42." }),
+      { event: "mystery" },
+      "{hỏng",
+      ketQuaAgy({ response: "Trong file là số 42." }),
+    ],
+    loiRa: "Warning: một dòng cảnh báo\n",
+  });
+  const sk = [];
+  const kq = await hoi("agy", agy, { id: "gemini", prompt: "xin chào", onSuKien: (e) => sk.push(e) });
+  assert.deepEqual([kq.ok, kq.text, kq.phien], [true, "Trong file là số 42.", "conv-1"]);
+  assert.equal(kq.model, "gemini-4-hydrogen");
+  const chu = sk.filter((e) => e.loai === "chu").map((e) => e.text);
+  assert.equal(chu.at(-1), "Để mình xem file.\n\nTrong file là số 42.", "bản nháp hiện dần, không lẫn chữ agent con / hệ thống");
+  assert.ok(!chu.some((t) => /agent con|hệ thống/.test(t)));
+  const buocs = sk.filter((e) => e.loai === "buoc");
+  assert.deepEqual(
+    buocs.map((e) => [e.id, e.trangThai]),
+    [
+      ["conv-1:2", "dang"],
+      ["conv-1:2", "xong"],
+      ["conv-1:3", "loi"],
+    ],
+  );
+  assert.equal(buocs[2].ketQua, "file does not exist");
+  assert.deepEqual(
+    sk.filter((e) => e.loai === "agent").map((e) => [e.ten, e.trangThai]),
+    [
+      ["Researcher", "dang"],
+      ["Researcher", "xong"],
+    ],
+  );
+});
+
+test("Antigravity CLI: result.response rỗng thì lấy chữ đã nhận (phần sau công cụ cuối); chữ đầy đủ của bước không bị nhân đôi", async () => {
+  const nhap = [];
+  const kq = await hoi(
+    "agy",
+    agyIn("agy-rong", {
+      dong: [
+        { event: "init", conversation_id: "conv-1", init: {} },
+        buoc({ step_index: 1, state: "ACTIVE", step_type: "agent_response", text_delta: "Mình đọc " }),
+        buoc({ step_index: 1, state: "DONE", step_type: "agent_response", text: "Mình đọc file đã." }),
+        buoc({ step_index: 2, state: "DONE", step_type: "tool", tool_info: { name: "read_file", parameters: {}, output: "x" } }),
+        buoc({ step_index: 3, state: "ACTIVE", step_type: "agent_response", text_delta: "Xong rồi." }),
+        ketQuaAgy({ response: "" }),
+      ],
+    }),
+    { id: "gemini", onSuKien: (e) => e.loai === "chu" && nhap.push(e.text) },
+  );
+  assert.deepEqual([kq.ok, kq.text], [true, "Xong rồi."]);
+  // Bản nháp: chữ đầy đủ của bước 1 thay phần đã nhận (không thành "Mình đọc Mình đọc file đã.").
+  assert.equal(nhap.at(-1), "Mình đọc file đã.\n\nXong rồi.");
+  // Không có công cụ: toàn bộ chữ.
+  const kq2 = await hoi(
+    "agy",
+    agyIn("agy-rong2", { dong: [buoc({ step_index: 1, state: "DONE", step_type: "agent_response", text_delta: "Chào bạn!" }), ketQuaAgy({})] }),
+    { id: "gemini" },
+  );
+  assert.deepEqual([kq2.ok, kq2.text, kq2.phien], [true, "Chào bạn!", "conv-1"]);
+  // Agent con (hội thoại riêng) chạy sau cùng, result không kèm conversation_id: phiên để hỏi tiếp vẫn là hội thoại chính.
+  const kq3 = await hoi(
+    "agy",
+    agyIn("agy-phien", {
+      dong: [
+        { event: "init", conversation_id: "conv-1", init: {} },
+        buoc({ step_index: 1, state: "DONE", step_type: "agent_response", text_delta: "Giao việc cho agent con." }),
+        { event: "step_update", step_update: { conversation_id: "conv-2", step_index: 1, state: "DONE", step_type: "agent_response", text_delta: "báo cáo" } },
+        { event: "result", result: { status: "SUCCESS", response: "Xong." } },
+      ],
+    }),
+    { id: "gemini" },
+  );
+  assert.deepEqual([kq3.ok, kq3.text, kq3.phien], [true, "Xong.", "conv-1"]);
+});
+
+test("Antigravity CLI: lỗi / bị dừng / hết giờ / chưa đăng nhập / hết lượt báo đúng, không bao giờ '(xong, không có lời nhắn)'", async () => {
+  const chay = async (ten, tuyChon) => hoi("agy", agyIn(ten, tuyChon), { id: "gemini" });
+  // result báo lỗi (lồng nhau)
+  const loi = await chay("agy-loi", { dong: [ketQuaAgy({ status: "ERROR", error: "authentication failed or timed out" })], ma: 1 });
+  assert.equal(loi.ok, false);
+  assert.match(loi.text, /chưa đăng nhập/);
+  // bị hủy giữa chừng, không có chữ
+  const huy = await chay("agy-huy", { dong: [ketQuaAgy({ status: "CANCELED" })] });
+  assert.equal(huy.ok, false);
+  assert.match(huy.text, /dừng giữa chừng/);
+  // hết giờ (--print-timeout) khi đã có chữ: giữ phần đã có, ghi rõ bị cắt
+  const hetGio = await chay("agy-het-gio", {
+    dong: [buoc({ step_index: 1, state: "ACTIVE", step_type: "agent_response", text_delta: "Phần đầu" }), ketQuaAgy({ response: "Phần đầu", finished_reason: "print_timeout" })],
+  });
+  assert.equal(hetGio.ok, true);
+  assert.match(hetGio.text, /^Phần đầu\n\n⚠️ Câu trả lời bị cắt giữa chừng/);
+  // thoát 0, chỉ có init, chưa đăng nhập báo ở stderr
+  const chuaDangNhap = await chay("agy-chua-dn", {
+    dong: [{ event: "init", conversation_id: "c", init: {} }],
+    loiRa: "Error: not signed in. Run `agy` in a terminal to sign in.\n",
+  });
+  assert.equal(chuaDangNhap.ok, false);
+  assert.match(chuaDangNhap.text, /chưa đăng nhập/);
+  assert.doesNotMatch(chuaDangNhap.text, /không có lời nhắn/);
+  // AGY_ERROR (hết lượt) ở stderr, mã 3
+  const hetLuot = await chay("agy-het-luot", {
+    loiRa: 'AGY_ERROR: {"status":"RESOURCE_EXHAUSTED","code":429,"retryable":false,"message":"Individual quota reached for this model."}\n',
+    ma: 3,
+  });
+  assert.equal(hetLuot.ok, false);
+  assert.match(hetLuot.text, /hết lượt/);
+  // AGY_ERROR khác: hiện lời báo trong đó (dễ đọc), không phải dòng JSON thô.
+  const khac = await chay("agy-loi-khac", { loiRa: 'AGY_ERROR: {"status":"FAILED_PRECONDITION","code":400,"message":"Model gemini-4-argon is not available for your plan."}\n', ma: 3 });
+  assert.equal(khac.ok, false);
+  assert.match(khac.text, /^Model gemini-4-argon is not available for your plan\. · FAILED_PRECONDITION · 400/);
+  // stdout là chữ thường (không phải JSON): đó chính là câu trả lời
+  const thuan = await chay("agy-thuan", { dong: ["Xin chào, mình là Gemini."] });
+  assert.deepEqual([thuan.ok, thuan.text], [true, "Xin chào, mình là Gemini."]);
+  // không đọc được chữ nào, không có lời báo: báo rõ kèm vài dòng cuối (để người hỗ trợ xem), không nói "xong"
+  const la = await chay("agy-la", { dong: [{ event: "init", conversation_id: "c", init: {} }, { event: "dang_moi", payload: { noi_dung: "?" } }, ketQuaAgy({ response: "" })] });
+  assert.equal(la.ok, false);
+  assert.match(la.text, /không nhận được chữ trả lời nào/);
+  assert.match(la.text, /dang_moi/);
+  assert.doesNotMatch(la.text, /không có lời nhắn/);
+});
+
+test("Gemini CLI 0.71 (đúng định dạng trong mã nguồn): bỏ lời nhắn của người dùng, lỗi luồng rỗng báo rõ", async () => {
+  const gem = (ten, dong, ma = 0) =>
+    taoGia(ten, `let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{for(const l of ${JSON.stringify(dong.map((d) => JSON.stringify(d)))})process.stdout.write(l+"\\n");process.exitCode=${ma};});`);
+  const ts = "2026-12-01T00:00:00.000Z";
+  const kq = await hoi(
+    "gemini-cli",
+    gem("gem-071", [
+      { type: "init", timestamp: ts, session_id: "s-71", model: "gemini-3.5-flash" },
+      { type: "message", timestamp: ts, role: "user", content: "xin chào" },
+      { type: "message", timestamp: ts, role: "assistant", content: "Chào ", delta: true },
+      { type: "message", timestamp: ts, role: "assistant", content: "bạn!", delta: true },
+      { type: "result", timestamp: ts, status: "success", stats: { total_tokens: 3 } },
+    ]),
+    { id: "gemini", prompt: "xin chào" },
+  );
+  assert.deepEqual([kq.ok, kq.text, kq.phien], [true, "Chào bạn!", "s-71"]);
+  // NO_RESPONSE_TEXT: sự kiện error (severity error) rồi result error KHÔNG kèm error
+  const rong = await hoi(
+    "gemini-cli",
+    gem(
+      "gem-071-rong",
+      [
+        { type: "init", timestamp: ts, session_id: "s-72", model: "auto" },
+        { type: "error", timestamp: ts, severity: "error", message: "Model stream ended with empty response text." },
+        { type: "result", timestamp: ts, status: "error", stats: {} },
+      ],
+      1,
+    ),
+    { id: "gemini" },
+  );
+  assert.equal(rong.ok, false);
+  assert.match(rong.text, /empty response text/);
+  // Thành công mà không có chữ, không công cụ: báo rõ thay vì "xong".
+  const imLang = await hoi("gemini-cli", gem("gem-071-im", [{ type: "init", timestamp: ts, session_id: "s-73" }, { type: "result", timestamp: ts, status: "success", stats: {} }]), { id: "gemini" });
+  assert.equal(imLang.ok, false);
+  assert.match(imLang.text, /không nhận được chữ trả lời nào/);
+});
+
 test("Dừng giữa chừng và quá thời gian", async () => {
   const p = hoi("codex", cham, { id: "gpt", ma: "m1" });
   setTimeout(() => cli.dung("m1"), 300);

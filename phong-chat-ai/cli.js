@@ -1374,6 +1374,7 @@ const ENGINE = {
     lenh: "gemini",
     tenFileWindows: "gemini.cmd", // chỉ cài bằng npm: không có gemini.exe
     caiDat: "npm install -g @google/gemini-cli",
+    baoKhiTrong: true, // như Antigravity CLI
     dangNhap: "gemini",
     models: [
       ["", "Mặc định (auto)"],
@@ -1457,6 +1458,8 @@ const ENGINE = {
     gioiHanPrompt: 24000,
     xepHang: true,
     khongMayTinh: true,
+    // Không đọc được chữ trả lời nào: báo rõ (stdout thuần / lời báo ở stderr / vài dòng cuối), không nói "xong".
+    baoKhiTrong: true,
     models: [
       ["", "Mặc định của gói"],
       ["gemini-4-argon", "Gemini 4 Argon — mạnh nhất"],
@@ -1478,40 +1481,95 @@ const ENGINE = {
       t.push("-p", ctx.prompt);
       return { thamSo: t, stdin: null, giuStdin: false };
     },
-    // Định dạng stream-json của agy chưa được công bố đầy đủ → đọc phòng thủ nhiều kiểu tên trường.
+    // stream-json của agy (từ 1.1.8; khớp output thật): khóa "event" là loại sự kiện, phần dữ liệu LỒNG dưới khóa cùng tên:
+    //   {"event":"init","conversation_id":"…","init":{"model":"…","cwd":"…","tools":[…]}}
+    //   {"event":"step_update","step_update":{"conversation_id":"…","step_index":1,"state":"ACTIVE|DONE|ERROR",
+    //     "step_type":"agent_response|tool|subagent|user_input|system_message|…","text_delta":"…","tool_name":"…",
+    //     "tool_info":{"name","parameters","output","error":{"message"}},"subagent_info":{…}}}
+    //   {"event":"result","result":{"conversation_id":"…","status":"SUCCESS|ERROR|…","response":"…","error":"…",
+    //     "finished_reason":"print_timeout|interrupted|error"}}
+    // Chữ trả lời đến dần qua text_delta của bước agent_response. Bước của agent con mang conversation_id khác: hiện tiến độ
+    // nhưng không gộp chữ của nó vào câu trả lời. Vẫn đọc các kiểu cũ app từng đoán (trường nằm thẳng ở ngoài, khóa "type",
+    // text / delta). Trước đây app chỉ đọc kiểu cũ → mọi câu trả lời thật thành "(xong, không có lời nhắn)".
     doc(o, tt, phat) {
-      const loai = o.type || o.event || o.kind || "";
-      if (o.conversation_id) tt.phien = o.conversation_id;
+      const loai = String(o.type || o.event || o.kind || "");
+      const trong = loai && o[loai] && typeof o[loai] === "object" && !Array.isArray(o[loai]) ? o[loai] : null;
+      const p = trong ? { ...o, ...trong } : o;
+      const phienCua = typeof p.conversation_id === "string" ? p.conversation_id : "";
+      // Hội thoại chính = hội thoại đầu tiên xuất hiện (init / bước user_input); agent con có hội thoại riêng.
+      if (phienCua && !tt.phienChinh) tt.phienChinh = phienCua;
+      const cuaChinh = !phienCua || phienCua === tt.phienChinh;
+      if (phienCua && (cuaChinh || loai === "result")) tt.phien = phienCua;
       if (loai === "init") {
-        phat({ loai: "thong-tin", model: o.model });
+        phat({ loai: "thong-tin", model: p.model });
         return;
       }
-      if (loai === "result" || (typeof o.response === "string" && o.status)) {
+      if (loai === "result" || (typeof p.response === "string" && p.status)) {
         tt.xong = true;
-        if (String(o.status || "").toUpperCase() === "ERROR" || o.finished_reason === "error") tt.loi = o.error?.message || o.error || o.response || "Lỗi";
-        else tt.cuoi = o.response ?? "";
+        const trangThai = String(p.status || "").toUpperCase();
+        const lyDo = String(p.finished_reason || "").toLowerCase();
+        const traLoi = typeof p.response === "string" ? p.response : "";
+        const daCo = (tt.sauCongCu || "").trim() ? tt.sauCongCu : tt.nhap;
+        const chu = traLoi.trim() ? traLoi : daCo;
+        const loiCua = typeof p.error === "string" ? p.error : typeof p.error?.message === "string" ? p.error.message : "";
+        if (/^(ERROR|FAILED|FAILURE|INVALID|CANCEL+ED|INTERRUPTED)$/.test(trangThai) || lyDo === "error" || lyDo === "interrupted") {
+          tt.loi = loiCua || traLoi || (lyDo === "interrupted" || /CANCEL|INTERRUPT/.test(trangThai) ? "Antigravity CLI bị dừng giữa chừng." : "Lỗi");
+        } else if (lyDo === "print_timeout") {
+          if (chu.trim()) tt.cuoi = `${chu.trim()}\n\n⚠️ Câu trả lời bị cắt giữa chừng vì Antigravity CLI hết giờ.`;
+          else tt.loi = "Antigravity CLI hết giờ mà chưa trả lời.";
+        } else if (trangThai && trangThai !== "SUCCESS" && !chu.trim()) {
+          tt.loi = loiCua || `Antigravity CLI kết thúc ở trạng thái ${trangThai} mà chưa có câu trả lời.`;
+        } else tt.cuoi = chu;
         return;
       }
-      const sa = o.subagent_info || o.subagentInfo;
-      if (sa?.conversation_id) {
-        const ti0 = o.tool_info || {};
-        const xong = /done|complete|finish|success/i.test(String(o.step_status || o.status || ""));
-        const loi = /error|fail/i.test(String(o.step_status || o.status || ""));
-        phat({ loai: "agent", id: sa.conversation_id, ten: catNgan(ti0.parameters?.task || ti0.parameters?.prompt || ti0.parameters?.description || "Subagent", 120), kieu: ti0.parameters?.agent || ti0.parameters?.model || "", trangThai: loi ? "loi" : xong ? "xong" : "dang" });
-      }
-      const ti = o.tool_info || o.toolInfo;
-      if (ti) {
-        const ten = ti.canonical_name || ti.name || "tool";
-        const id = ti.id || ti.call_id || o.step_id || `${ten}-${o.step_index ?? ""}`;
-        const xongChua = ti.output !== undefined || /done|complete|finish|success/i.test(String(o.step_status || o.status || ""));
-        phat({ loai: "buoc", id, ten: tenDep(ten), moTa: moTaCongCu(ten, ti.parameters || ti.args), trangThai: xongChua ? "xong" : "dang" });
+      const kieu = String(p.step_type || "").toLowerCase();
+      const trangThaiBuoc = String(p.state || p.step_status || p.status || "").toUpperCase();
+      const loiBuoc = /ERROR|FAIL|CANCEL/.test(trangThaiBuoc);
+      const xongBuoc = /DONE|COMPLETE|FINISH|SUCCESS/.test(trangThaiBuoc);
+      const viTri = p.step_index ?? p.step_id;
+      const sa = p.subagent_info || p.subagentInfo;
+      const ti = p.tool_info || p.toolInfo;
+      if ((sa && typeof sa === "object") || kieu === "subagent") {
+        const ts = ti?.parameters || {};
+        const id = sa?.conversation_id || `${phienCua}:${viTri ?? ""}`;
+        const ten = sa?.role || sa?.name || ts.task || ts.prompt || ts.description || "Subagent";
+        phat({ loai: "agent", id, ten: catNgan(ten, 120), kieu: sa?.model || ts.agent || ts.model || "", trangThai: loiBuoc ? "loi" : xongBuoc ? "xong" : "dang" });
+        if (cuaChinh) tt.mocCongCu = tt.chuBuoc?.size || 0;
         return;
       }
-      const chu = typeof o.text === "string" ? o.text : typeof o.delta === "string" ? o.delta : o.delta?.text;
-      if (typeof chu === "string" && chu) {
-        tt.nhap += chu;
-        phat({ loai: "chu", text: tt.nhap });
+      if (ti || kieu === "tool") {
+        const t = ti || {};
+        const ten = t.canonical_name || t.name || p.tool_name || "tool";
+        const id = t.id || t.call_id || (viTri !== undefined ? `${phienCua}:${viTri}` : `${ten}-`);
+        const loiCongCu = loiBuoc || !!t.error;
+        const xongChua = loiCongCu || t.output !== undefined || xongBuoc;
+        const ketQua = loiCongCu ? catNgan(String(t.error?.message || t.error || t.output || ""), 200) : "";
+        phat({ loai: "buoc", id, ten: tenDep(ten), moTa: moTaCongCu(ten, t.parameters || t.args), trangThai: loiCongCu ? "loi" : xongChua ? "xong" : "dang", ...(ketQua ? { ketQua } : {}) });
+        // Chữ viết sau công cụ cuối cùng mới là câu trả lời (như Gemini CLI); phần trước vẫn giữ trong bản nháp.
+        if (cuaChinh) tt.mocCongCu = tt.chuBuoc?.size || 0;
+        return;
       }
+      // Bước không mang chữ trả lời (câu hỏi của người dùng, lời nhắn hệ thống, điểm lưu…) và chữ của agent con: bỏ.
+      if (kieu && kieu !== "agent_response") return;
+      if (!cuaChinh) return;
+      const doan = typeof p.text_delta === "string" ? p.text_delta : typeof p.delta === "string" ? p.delta : typeof p.delta?.text === "string" ? p.delta.text : null;
+      const toanBo = typeof p.text === "string" ? p.text : null;
+      if (!doan && !toanBo) return;
+      tt.chuBuoc ||= new Map();
+      // Mỗi bước agent_response là một đoạn; kiểu cũ không có số bước thì gom theo đoạn giữa hai lần dùng công cụ.
+      const khoa = viTri !== undefined ? `${phienCua}:${viTri}` : `doan:${tt.mocCongCu || 0}`;
+      const cu = tt.chuBuoc.get(khoa) ?? "";
+      // text_delta / delta: nối thêm. text: kiểu cũ là từng mẩu (nối thêm); ở bước có số thứ tự mà là toàn bộ chữ của bước
+      // (bắt đầu bằng phần đã có) thì thay, không nhân đôi.
+      const thay = !doan && viTri !== undefined && !!cu && toanBo.startsWith(cu);
+      tt.chuBuoc.set(khoa, thay ? toanBo : cu + (doan ?? toanBo));
+      const ds = [...tt.chuBuoc.values()];
+      tt.nhap = ds.filter((s) => s).join("\n\n");
+      tt.sauCongCu = ds
+        .slice(tt.mocCongCu || 0)
+        .filter((s) => s)
+        .join("\n\n");
+      phat({ loai: "chu", text: tt.nhap });
     },
     ketThuc(_ctx, tt, stdoutThuan) {
       if (tt.cuoi !== null || tt.loi) return;
@@ -1561,7 +1619,19 @@ function lenhCua(cauHinh) {
 // ---------------------------------------------------------------- giải thích lỗi
 
 function giaiThichLoi(tenAi, text, maThoat) {
-  const t = String(text || "");
+  let t = String(text || "");
+  // Antigravity CLI ghi lỗi có cấu trúc ra stderr: "AGY_ERROR: {…}" (trạng thái, mã HTTP/gRPC, lời báo…). Đưa lời báo
+  // trong đó lên đầu để các luật dưới (chưa đăng nhập, hết lượt…) nhận ra, và để phần hiện cho người dùng dễ đọc.
+  const mAgy = /AGY_ERROR:\s*(\{.*\})/.exec(t);
+  if (mAgy) {
+    try {
+      const j = JSON.parse(mAgy[1]);
+      const cac = [j.message, j.error?.message ?? j.error, j.status, j.code].filter((x) => (typeof x === "string" && x.trim()) || typeof x === "number");
+      if (cac.length) t = `${[...new Set(cac.map(String))].join(" · ")}\n${t}`;
+    } catch {
+      // không phải JSON trọn vẹn: giữ nguyên dòng gốc
+    }
+  }
   // Shell của Claude Code trên Windows. Từ 2.1.120 Git for Windows là tùy chọn (không có Git Bash thì dùng PowerShell): lỗi
   // chỉ còn khi không thấy shell nào. Bản cũ hơn bắt buộc Git Bash. Biến CLAUDE_CODE_GIT_BASH_PATH trỏ tới file không có
   // thì bản trước 2.1.219 dừng hẳn (bản mới bỏ qua biến, chỉ ghi cảnh báo khi --debug).
@@ -1584,7 +1654,7 @@ function giaiThichLoi(tenAi, text, maThoat) {
       LA_WINDOWS ? " (không cần mở lại app: app tự tìm công cụ ở chỗ bộ cài đặt nó)" : " (nếu vẫn báo lỗi, tắt hẳn app rồi mở lại)"
     }.`;
   }
-  if (/not logged in|please run \/login|\/login|auth.*(login|required)|unauthenticated|sign in|not authenticated|401|FatalAuthenticationError|credentials/i.test(t)) {
+  if (/not logged in|please run \/login|\/login|auth.*(login|required)|unauthenticated|sign in|not signed in|signed out|authentication failed|not authenticated|401|FatalAuthenticationError|credentials/i.test(t)) {
     return `${tenAi} chưa đăng nhập (hoặc phiên đăng nhập đã hết hạn). Vào **Kết nối AI** và bấm **Đăng nhập**.`;
   }
   if (/IneligibleTier|not eligible|ineligible/i.test(t)) {
@@ -1768,6 +1838,7 @@ function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp,
     let xong = false;
     const phat = (e) => {
       if (e.loai === "thong-tin" && e.model) tt.model = e.model;
+      if (e.loai === "buoc" || e.loai === "agent") tt.coBuoc = true;
       try {
         onSuKien(e);
       } catch {
@@ -1850,7 +1921,10 @@ function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp,
       if (!s) return;
       if (s.startsWith("{")) {
         try {
-          eng.doc(JSON.parse(s), tt, phat);
+          const o = JSON.parse(s);
+          // Vài dòng JSON cuối (đã cắt ngắn) — chỉ để báo rõ khi lượt kết thúc mà không đọc được chữ trả lời nào.
+          tt.jsonCuoi = [...(tt.jsonCuoi || []).slice(-2), catNgan(s, 300)];
+          eng.doc(o, tt, phat);
           henKetThucSom();
           return;
         } catch {
@@ -1901,7 +1975,24 @@ function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp,
       if (cuoi) return ketThuc({ ok: true, text: cuoi });
       if (maThoat === 0 || tt.xong || tt.daCoKetQua) {
         const daLam = tt.daXong.trim() || tt.nhap.trim();
-        return ketThuc({ ok: true, text: daLam || "_(xong, không có lời nhắn)_" });
+        if (daLam) return ketThuc({ ok: true, text: daLam });
+        // Antigravity / Gemini CLI không gửi chữ nào trong luồng JSON: không được nói "xong" khi thật ra app không đọc được
+        // câu trả lời. CLI in thẳng câu trả lời ra stdout → lấy; chỉ có lời báo ở stderr (chưa đăng nhập, hết lượt,
+        // AGY_ERROR, thao tác bị chặn…) → giải thích lời đó; không có gì → báo rõ kèm vài dòng cuối để người hỗ trợ xem.
+        if (eng.baoKhiTrong && !tt.coBuoc) {
+          const thuan = stdoutThuan.trim();
+          if (thuan && !/^[[{]/.test(thuan)) return ketThuc({ ok: true, text: thuan });
+          const loiRa = stderr.trim();
+          if (loiRa) return ketThuc({ ok: false, text: giaiThichLoi(tenAi, loiRa, maThoat) });
+          const dong = [...(tt.jsonCuoi || []), ...(thuan ? [catNgan(thuan, 300)] : [])].slice(-3);
+          return ketThuc({
+            ok: false,
+            text: `${tenAi}: ${eng.ten} chạy xong nhưng app không nhận được chữ trả lời nào. Bấm ↻ Thử lại; nếu vẫn vậy, chụp màn hình tin này gửi người hỗ trợ.${
+              dong.length ? `\n\n\`\`\`\n${dong.join("\n")}\n\`\`\`` : ""
+            }`,
+          });
+        }
+        return ketThuc({ ok: true, text: "_(xong, không có lời nhắn)_" });
       }
       const chiTiet = `${stderr}\n${stdoutThuan}`.trim();
       ketThuc({ ok: false, text: giaiThichLoi(tenAi, tt.canhBao || chiTiet, maThoat), loiPhien: !!phien && LOI_PHIEN.test(chiTiet) });
