@@ -2399,7 +2399,7 @@ textarea.o-nhap::placeholder {
   padding: 0 6px;
   border-radius: var(--bo-sm);
   font-size: var(--co-ui-sm);
-  max-width: 100%;
+  max-width: min(260px, 100%);
 }
 
 .meo {
@@ -3794,14 +3794,15 @@ label.hang-bat {
 }
 
 .thong-bao-nho {
+  position: relative;
   pointer-events: auto;
   max-width: 420px;
   border: 1px solid var(--vien);
-  background: var(--nen-the);
-  border-radius: var(--bo-lg);
+  background: var(--nen-noi);
+  border-radius: var(--bo-md);
   padding: 10px 14px;
-  box-shadow: var(--bong);
-  font-size: 13.5px;
+  box-shadow: var(--bong-noi);
+  font-size: var(--co-ui);
   transition: opacity 0.4s;
   animation: hien 0.2s;
 }
@@ -3991,6 +3992,7 @@ svg.svg-vong {
 /* Ngăn Agents gắn bên phải thân khung (cột hội thoại co lại); khung hẹp thì thành lớp nổi (container query cuối file).
    Phần bên trong ngăn: renderer/agents.css. */
 .ngan-tac-vu {
+  position: relative;
   flex: none;
   width: var(--rong-ngan);
   min-height: 0;
@@ -4380,6 +4382,11 @@ svg.svg-vong {
 @media (max-width: 1000px) {
   :root {
     --rong-ben: 244px;
+  }
+
+  /* thanh bên hẹp: hàng Chat riêng chỉ còn biểu tượng + 3 nút */
+  .hang-rieng .nhanh-nhan > span {
+    display: none;
   }
 
   .meo-keo {

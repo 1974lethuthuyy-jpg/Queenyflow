@@ -75,8 +75,10 @@
     for (const v of PCA.khung.values()) v.capNhat?.("dau");
   };
 
-  PCA.moChiTietHanMuc = (neo, id) => {
-    const hop = el("div", "pop-han-muc");
+  // Chi tiết hạn mức của một AI: dùng trong popover (vòng ở thanh bên) và trong Cài đặt → Hạn mức (lớp gốc khác nhau
+  // để bộ chọn '.pop-han-muc …' không trùng). Chỉ hiện số liệu đã có; làm mới khi bấm.
+  PCA.taoChiTietHanMuc = (id, lop = "pop-han-muc") => {
+    const hop = el("div", lop);
     const ve = (dangTai = false) => {
       const d = PCA.hanMuc[id] || {};
       const ds = (d.cuaSo || []).filter((c) => c.phanTram !== null && c.phanTram !== undefined);
@@ -103,8 +105,9 @@
       });
     };
     ve();
-    PCA.moPopover(neo, hop, { rong: 320 });
+    return hop;
   };
+  PCA.moChiTietHanMuc = (neo, id) => PCA.moPopover(neo, PCA.taoChiTietHanMuc(id), { rong: 320 });
 
   // Cảnh báo một lần mỗi ngưỡng (80%, 95%) cho mỗi chu kỳ reset.
   function kiemTraCanhBao(id) {

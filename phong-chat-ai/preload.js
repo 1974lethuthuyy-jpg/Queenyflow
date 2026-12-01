@@ -50,6 +50,8 @@ contextBridge.exposeInMainWorld("api", {
   },
 
   datChuDe: goi("giao-dien:chu-de"),
+  onHieuUng: (cb) => nghe("giao-dien:hieu-ung", cb),
+  thongTinApp: goi("app:thong-tin"),
 
   // <mo-dun-nhac> điều khiển nhạc Chrome / Cốc Cốc (nhac-windows.js)
   nhac: null,

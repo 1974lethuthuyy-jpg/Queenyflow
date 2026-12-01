@@ -7,16 +7,22 @@
 
   // ---------------------------------------------------------------- hộp chung
   const ngan = [];
-  PCA.moHop = ({ tieuDe, moTa = "", noiDung, rong = 660, nut = [], onDong, khongDongNgoai = false }) => {
+  // lopHop: lớp thêm cho .hop; ben: ngăn điều hướng đặt cạnh phần thân (trang Cài đặt); oDauTien: phần tử nhận focus.
+  PCA.moHop = ({ tieuDe, moTa = "", noiDung, rong = 660, nut = [], onDong, khongDongNgoai = false, lop: lopHop = "", ben = null, oDauTien = null }) => {
     const lop = el("div", "lop-phu");
-    const hop = el("div", "hop");
+    const hop = el("div", `hop${lopHop ? ` ${lopHop}` : ""}`);
     hop.style.width = `min(${rong}px, calc(100vw - 32px))`;
     hop.setAttribute("role", "dialog");
     hop.setAttribute("aria-modal", "true");
     hop.innerHTML = `<div class="hop-dau"><h2>${maHoa(tieuDe)}</h2><button class="nut-dong" type="button" aria-label="Đóng" title="Đóng (Esc)">${PCA.icon ? PCA.icon("x", 18) : "×"}</button></div>${moTa ? `<p class="hop-mo-ta">${moTa}</p>` : ""}`;
     const than = el("div", "hop-than");
     if (noiDung) than.appendChild(noiDung);
-    hop.appendChild(than);
+    if (ben) {
+      const giua = el("div", "hop-giua");
+      giua.appendChild(ben);
+      giua.appendChild(than);
+      hop.appendChild(giua);
+    } else hop.appendChild(than);
     let chan = null;
     if (nut.length) {
       chan = el("div", "hop-chan");
@@ -45,7 +51,7 @@
     lop.addEventListener("pointerdown", (e) => {
       if (e.target === lop && !khongDongNgoai) dong();
     });
-    setTimeout(() => hop.querySelector("input, select, textarea, button:not(.nut-dong)")?.focus(), 30);
+    setTimeout(() => (oDauTien || hop.querySelector("input, select, textarea, button:not(.nut-dong)"))?.focus({ preventScroll: !!oDauTien }), 30);
     return { dong, hop, than, chan };
   };
   PCA.dongHopTren = () => {
@@ -115,8 +121,9 @@
       nd.querySelector(".xn-hieu").addEventListener("change", (e) => (nut[1].el.disabled = !e.target.checked));
     });
 
-  // ---------------------------------------------------------------- Kết nối AI
-  PCA.moHopKetNoi = (tapTrung) => {
+  // ---------------------------------------------------------------- Kết nối AI (mục của trang Cài đặt)
+  // veLai: vẽ lại cả mục (Khôi phục mặc định). Trả về .ket-noi: thẻ Claude là phần tử con đầu tiên.
+  PCA.taoMucKetNoi = (tapTrung, { veLai } = {}) => {
     const nd = el("div", "ket-noi");
     const cd = PCA.duLieu.caiDat;
     for (const id of PCA.DS_AI) {
@@ -324,8 +331,8 @@
         const md = await window.api.macDinh(id);
         Object.assign(c, { ...md, batDau: c.batDau });
         await PCA.luuNgay();
-        h.dong();
-        PCA.moHopKetNoi(id);
+        if (veLai) veLai();
+        else PCA.moHopKetNoi(id);
       });
       nd.appendChild(the);
       veUltracode(false);
@@ -344,6 +351,18 @@
     mayTinh.querySelector(".mt-uv").addEventListener("click", () => window.api.caiMayTinh("uv"));
     nd.appendChild(mayTinh);
 
+    return nd;
+  };
+  // Dùng khi chưa có trang Cài đặt (kiểm thử nạp riêng file này): hộp Kết nối AI như cũ.
+  PCA.moHopKetNoi = (tapTrung) => {
+    const nd = PCA.taoMucKetNoi(tapTrung);
+    PCA.moHop({ tieuDe: "Kết nối AI", noiDung: nd, rong: 760 });
+    if (tapTrung) setTimeout(() => nd.querySelector(".tap-trung")?.scrollIntoView({ block: "center" }), 50);
+  };
+
+  // ---------------------------------------------------------------- Chung (mục của trang Cài đặt)
+  PCA.taoMucChung = () => {
+    const cd = PCA.duLieu.caiDat;
     const chung = el("div", "cai-dat-chung");
     const veChung = () => {
       chung.innerHTML = `<label>Tên của bạn <input class="cd-ten" maxlength="30" value="${maHoa(cd.tenNguoiDung || "")}"></label>
@@ -364,20 +383,10 @@
       });
     };
     veChung();
-    nd.appendChild(chung);
-    nd.appendChild(PCA.taoKhoiChayNgam());
-    const h = PCA.moHop({
-      tieuDe: "Kết nối AI",
-      moTa: `App dùng công cụ chính chủ của từng hãng, đăng nhập bằng <b>tài khoản gói tháng</b> — không cần API key. Bấm <b>Cài đặt</b> → <b>Đăng nhập</b> → <b>Thử kết nối</b>; ${
-        window.api.nenTang === "win32" ? "cài xong không cần mở lại app — app tự tìm công cụ ở chỗ bộ cài đặt nó." : "cài xong nếu vẫn chưa thấy, hãy tắt hẳn app rồi mở lại."
-      }`,
-      noiDung: nd,
-      rong: 760,
-    });
-    if (tapTrung) setTimeout(() => nd.querySelector(".tap-trung")?.scrollIntoView({ block: "center" }), 50);
+    return chung;
   };
 
-  // ---------------------------------------------------------------- ⚙ Chạy ngầm (trong Kết nối AI)
+  // ---------------------------------------------------------------- ⚙ Chạy ngầm (mục Ứng dụng của trang Cài đặt)
   // Tiến trình chính giữ bản gốc của cài đặt (khay cũng đổi được ô "Bấm ✕ thì chạy ngầm"): đọc / ghi qua chayNgam.doc/dat,
   // và vẽ lại khi khay đổi (PCA.ngheChayNgam).
   PCA.taoKhoiChayNgam = () => {
@@ -448,8 +457,14 @@
     });
   };
 
-  // ---------------------------------------------------------------- Giao diện
-  PCA.moHopGiaoDien = () => {
+  // ---------------------------------------------------------------- Giao diện (mục của trang Cài đặt)
+  // Lưu ý bộ thử: '.chon-gd[data-v=…]' được bấm không giới hạn phạm vi → hàng mới KHÔNG dùng lại các giá trị
+  // he-thong / toi / sang / thoang / gon / bong-bong / phang.
+  const hangChon = (nhan, k, ds, g, them = "") =>
+    `<div class="nhom-gd"${them}><div class="nhan-gd">${nhan}</div><div class="hang-chon">${ds
+      .map(([v, t]) => `<button type="button" class="chon-gd ${g[k] === v ? "chon" : ""}" data-k="${k}" data-v="${v}">${t}</button>`)
+      .join("")}</div></div>`;
+  PCA.taoMucGiaoDien = () => {
     const g = PCA.duLieu.caiDat.giaoDien;
     const nd = el("div", "giao-dien");
     const ve = () => {
@@ -473,7 +488,15 @@
         <div class="nhom-gd"><div class="nhan-gd">Màu nhấn</div><div class="hang-chon">${Object.entries(PCA.MAU_NHAN)
           .map(([k, m]) => `<button type="button" class="mau-gd ${g.mauNhan === k ? "chon" : ""}" data-k="mauNhan" data-v="${k}" style="background:linear-gradient(135deg,${m[0]},${m[1]})" title="${k}"></button>`)
           .join("")}<label class="mau-gd mau-tu-chon ${g.mauNhan === "tu-chon" ? "chon" : ""}" title="Tự chọn màu nhấn" ${g.mauNhan === "tu-chon" ? `style="background:${g.mauNhanTuChon}"` : ""}><span>🎨</span><input type="color" data-k="mauNhanTuChon" value="${g.mauNhanTuChon || "#8b7bff"}"></label></div></div>
-        <div class="nhom-gd"><div class="nhan-gd">Cỡ chữ: <b>${g.coChu}px</b></div><input type="range" min="12" max="19" step="0.5" value="${g.coChu}" class="gd-co-chu"></div>
+        ${hangChon("Chất liệu", "chatLieu", [["dac", "Đặc"], ["kinh", "Kính (trong suốt mờ)"]], g)}
+        ${
+          g.chatLieu === "kinh"
+            ? `${hangChon("Độ trong của kính", "kinhTo", [["trong", "Trong"], ["mau", "Tô màu (dễ đọc hơn)"]], g)}
+        <div class="nhom-gd"><label class="hang-bat"><input type="checkbox" class="gd-kinh-tu-tat" ${g.kinhTuTat === false ? "" : "checked"}> Tự tắt kính khi máy không tăng tốc đồ họa, đang chạy pin, hoặc Windows bật giảm trong suốt / tương phản cao</label><p class="chu-mo gd-ly-do-kinh" hidden></p></div>`
+            : ""
+        }
+        ${hangChon("Chữ tin nhắn của AI", "phongTinAi", [["co-chan", "Có chân (dễ đọc, như sách)"], ["khong-chan", "Không chân"]], g)}
+        <div class="nhom-gd"><div class="nhan-gd">Cỡ chữ: <b class="gd-co-chu-nhan">${g.coChu}px</b></div><input type="range" min="12" max="19" step="0.5" value="${g.coChu}" class="gd-co-chu"></div>
         <div class="nhom-gd"><div class="nhan-gd">Mật độ</div><div class="hang-chon">${[
           ["thoang", "Thoáng"],
           ["gon", "Gọn"],
@@ -489,8 +512,8 @@
         <div class="nhom-gd"><div class="nhan-gd">Chia khung (kéo phòng từ thanh bên vào cạnh trái/phải khung để chia)</div><div class="hang-chon">${[1, 2, 3, 4]
           .map((n) => `<button type="button" class="chon-gd ${PCA.bocCuc.khung.length === n ? "chon" : ""}" data-khung="${n}">${"▮".repeat(n)} ${n} khung</button>`)
           .join("")}</div></div>
-        <div class="nhom-gd"><label class="hang-bat"><input type="checkbox" class="gd-thanh-ben" ${g.thanhBen === false ? "" : "checked"}> Hiện thanh bên (Ctrl+B)</label></div>
-        <p class="chu-mo">Phím tắt: Ctrl+N phòng mới · Ctrl+B ẩn/hiện thanh bên · Ctrl+\\ chia đôi khung đang chọn · Ctrl+W đóng khung · Esc đóng hộp thoại.</p>`;
+        <div class="nhom-gd"><label class="hang-bat"><input type="checkbox" class="gd-thanh-ben" ${g.thanhBen === false ? "" : "checked"}> Hiện thanh bên (Ctrl+B)</label></div>`;
+      PCA.capNhatKinh?.();
     };
     ve();
     nd.addEventListener("click", (e) => {
@@ -523,7 +546,7 @@
         g.coChu = Number(e.target.value);
         PCA.apDungGiaoDien();
         PCA.luu();
-        nd.querySelector(".nhan-gd b").textContent = `${g.coChu}px`;
+        nd.querySelector(".gd-co-chu-nhan").textContent = `${g.coChu}px`;
       }
     });
     nd.addEventListener("change", (e) => {
@@ -536,17 +559,22 @@
         g.thanhBen = e.target.checked;
         PCA.apDungGiaoDien();
         PCA.luu();
+      } else if (e.target.classList.contains("gd-kinh-tu-tat")) {
+        g.kinhTuTat = e.target.checked;
+        PCA.apDungGiaoDien();
+        PCA.luu();
       }
     });
-    PCA.moHop({ tieuDe: "Giao diện", noiDung: nd, rong: 620 });
+    return nd;
   };
+  PCA.moHopGiaoDien = () => PCA.moHop({ tieuDe: "Giao diện", noiDung: PCA.taoMucGiaoDien(), rong: 620 });
 
   // ---------------------------------------------------------------- Dịch & tóm tắt
   const GOI_Y_MODEL_DICH = { claude: "haiku", gemini: "gemini-3.8-flash", gpt: "gpt-6-luna" };
-  PCA.moHopDich = async () => {
+  PCA.taoMucDich = () => {
     const d = PCA.duLieu.caiDat.dich;
     const nd = el("div", "hop-dich");
-    const goiY = await window.api.dich.goiY().catch(() => []);
+    let goiY = [];
     let ollama = { chay: false, models: [] };
     let dangTai = null; // model đang tải về (giữ qua các lần vẽ lại hộp)
     let tienDoTai = "";
@@ -649,13 +677,16 @@
     };
     ve();
     kiem();
-    PCA.moHop({
-      tieuDe: "Dịch & tóm tắt trên máy",
-      moTa: "Dịch lời tiếng Anh, tóm tắt tin nhắn và giải thích code sang tiếng Việt. <b>Không bắt buộc Ollama</b>: chọn Ollama nếu muốn chạy miễn phí trên máy bạn, hoặc chọn một AI trong app (không cài gì thêm). Nút <b>Dịch</b> / <b>Tóm tắt</b> nằm dưới mỗi tin, nút <b>Giải thích</b> nằm trên mỗi khối code.",
-      noiDung: nd,
-      rong: 680,
-    });
+    window.api.dich
+      .goiY()
+      .catch(() => [])
+      .then((ds) => {
+        goiY = Array.isArray(ds) ? ds : [];
+        ve();
+      });
+    return nd;
   };
+  PCA.moHopDich = () => PCA.moHop({ tieuDe: "Dịch & tóm tắt trên máy", noiDung: PCA.taoMucDich(), rong: 680 });
 
   // ---------------------------------------------------------------- Mô phỏng mới
   PCA.moHopMoPhongMoi = async (batDau = null) => {

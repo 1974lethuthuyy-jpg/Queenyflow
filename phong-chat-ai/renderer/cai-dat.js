@@ -138,7 +138,6 @@
       ben,
       oDauTien: theMuc.get(muc)?.nut || ben.firstElementChild,
       onDong: () => {
-        quanSat?.disconnect();
         dangMo = null;
       },
     });
@@ -147,7 +146,8 @@
     const cuonToi = (id, tt) => {
       const m = theMuc.get(id) || theMuc.get("chung");
       if (!m) return;
-      than.scrollTop = Math.max(0, m.sec.offsetTop - 8);
+      // Vị trí của mục TRONG phần cuộn (offsetTop tính theo phần tử định vị gần nhất — ở đây là lớp phủ — nên lố).
+      than.scrollTop = Math.max(0, m.sec.getBoundingClientRect().top - than.getBoundingClientRect().top + than.scrollTop - 4);
       chon(m.sec.dataset.muc);
       if (id === "ket-noi" && tt) {
         for (const t of m.sec.querySelectorAll(".the-ai.tap-trung")) t.classList.remove("tap-trung");
@@ -166,20 +166,15 @@
       m.sec.scrollIntoView({ block: "start", behavior: PCA.cuaSo?.an ? "auto" : "smooth" });
       chon(nut.dataset.muc);
     });
-    // Tô mục đang xem ở thanh điều hướng.
-    let quanSat = null;
-    if (typeof IntersectionObserver === "function") {
-      const dangThay = new Map();
-      quanSat = new IntersectionObserver(
-        (ds2) => {
-          for (const x of ds2) dangThay.set(x.target.dataset.muc, x.isIntersecting ? x.intersectionRect.top : null);
-          const dau = [...theMuc.keys()].find((k) => dangThay.get(k) !== null && dangThay.get(k) !== undefined);
-          if (dau) chon(dau);
-        },
-        { root: than, threshold: [0, 0.2] },
-      );
-      for (const { sec } of theMuc.values()) quanSat.observe(sec);
-    }
+    // Tô mục đang xem ở thanh điều hướng: mục cuối cùng có đầu đã cuộn tới (gần) mép trên phần cuộn. Tính ngay trong
+    // sự kiện cuộn (vài mục, rẻ) — không dùng requestAnimationFrame.
+    const tinhMucDangXem = () => {
+      const tren = than.getBoundingClientRect().top;
+      let dangXem = null;
+      for (const [k, v] of theMuc) if (v.sec.getBoundingClientRect().top - tren <= 56) dangXem = k;
+      chon(dangXem || theMuc.keys().next().value);
+    };
+    than.addEventListener("scroll", tinhMucDangXem, { passive: true });
     dangMo = { hop: h.hop, than, cuonToi, dong: h.dong };
     cuonToi(muc, tapTrung);
     return dangMo;

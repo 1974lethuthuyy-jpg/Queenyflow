@@ -808,8 +808,8 @@
       if (p.rieng) {
         chao.innerHTML = `<div class="chao-logo">${PCA.avatar(p.rieng, "lon")}</div><h1>Chat riêng với ${AI[p.rieng].ten}</h1><p>Chỉ bạn và ${AI[p.rieng].ten}. Chọn <b>thư mục</b> và <b>mức quyền</b> ở hàng dưới ô soạn nếu muốn ${AI[p.rieng].ten} làm việc trực tiếp trên máy.</p>`;
       } else {
-        const gio = new Date().getHours();
-        const buoi = gio < 5 ? "buổi tối" : gio < 11 ? "buổi sáng" : gio < 13 ? "buổi trưa" : gio < 18 ? "buổi chiều" : "buổi tối";
+        const bayGio = new Date().getHours();
+        const buoi = bayGio < 5 ? "buổi tối" : bayGio < 11 ? "buổi sáng" : bayGio < 13 ? "buổi trưa" : bayGio < 18 ? "buổi chiều" : "buổi tối";
         chao.innerHTML = `<div class="chao-logo"><img src="logo.svg" width="44" height="44" alt="" aria-hidden="true" /></div><h1>Chào ${buoi}, ${maHoa(cd.tenNguoiDung || "bạn")}</h1><p>Ba AI cùng một phòng. Gõ <b>@claude</b>, <b>@gemini</b>, <b>@gpt</b> để gọi riêng, hoặc <b>@all</b> để hỏi cả nhóm. Chọn <b>thư mục</b> và <b>mức quyền</b> ở hàng dưới ô soạn để các AI làm việc thật trên máy.</p>`;
         const the = el("div", "chao-ai");
         for (const id of PCA.DS_AI) {

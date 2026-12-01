@@ -109,6 +109,32 @@
     document.body.classList.toggle("an-thanh-ben", g.thanhBen === false);
     PCA.capNhatKinh?.();
   };
+  // Chất liệu Kính tự tắt (html[data-kinh="tat"]): tiến trình chính báo { gpu, pin, giamTrongSuot, tuongPhan }.
+  PCA.hieuUng = { gpu: true, pin: false, giamTrongSuot: false, tuongPhan: false };
+  PCA.lyDoTatKinh = () => {
+    const g = PCA.duLieu?.caiDat?.giaoDien || {};
+    if (g.chatLieu !== "kinh" || g.kinhTuTat === false) return "";
+    const h = PCA.hieuUng;
+    if (!h.gpu) return "máy đang không tăng tốc đồ họa (GPU)";
+    if (h.giamTrongSuot) return "Windows đang bật giảm hiệu ứng trong suốt";
+    if (h.tuongPhan) return "Windows đang dùng chủ đề tương phản cao";
+    if (h.pin) return "máy đang chạy pin";
+    return "";
+  };
+  PCA.capNhatKinh = () => {
+    const ly = PCA.lyDoTatKinh();
+    const r = document.documentElement;
+    if (ly) r.dataset.kinh = "tat";
+    else delete r.dataset.kinh;
+    for (const o of document.querySelectorAll?.(".gd-ly-do-kinh") || []) {
+      o.hidden = !ly;
+      o.textContent = ly ? `Kính đang tạm tắt vì ${ly}. Bỏ ô "Tự tắt kính" nếu vẫn muốn dùng.` : "";
+    }
+  };
+  window.api?.onHieuUng?.((h) => {
+    PCA.hieuUng = { ...PCA.hieuUng, ...(h || {}) };
+    PCA.capNhatKinh();
+  });
   // "Theo Windows": Windows đổi sáng/tối thì đổi luôn màu nền đã chọn cho chủ đề tương ứng.
   heThongSang.addEventListener("change", () => PCA.duLieu && PCA.apDungGiaoDien());
 

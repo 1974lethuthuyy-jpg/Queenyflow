@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, nativeTheme, dialog, Menu, Tray, Notification, nativeImage } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, nativeTheme, dialog, Menu, Tray, Notification, nativeImage, powerMonitor } = require("electron");
 const { exec, execFile } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -62,6 +62,26 @@ const DU_LIEU_MAC_DINH = {
 // trên nền mặc định của từng chủ đề (≈ 11:1).
 function lopPhuTieuDe(toi) {
   return { color: "#00000000", symbolColor: toi ? "#c9c8c2" : "#3d3c38", height: 48 };
+}
+
+// Chất liệu Kính (backdrop-filter) chỉ đẹp khi có tăng tốc đồ họa; giao diện tự tắt kính khi người dùng bật "Tự tắt"
+// và máy không tăng tốc / chạy pin / Windows bật giảm trong suốt hoặc tương phản cao. Chưa có số liệu GPU (trước sự
+// kiện "gpu-info-update") thì coi như có, tránh tắt nhầm lúc mở app.
+function trangThaiHieuUng() {
+  let gpu = true;
+  try {
+    const v = app.getGPUFeatureStatus()?.gpu_compositing;
+    if (v !== undefined && v !== null) gpu = String(v).startsWith("enabled");
+  } catch {
+    // chưa đọc được
+  }
+  let pin = false;
+  try {
+    pin = powerMonitor.isOnBatteryPower();
+  } catch {
+    // nền tảng không hỗ trợ
+  }
+  return { gpu, pin, giamTrongSuot: !!nativeTheme.prefersReducedTransparency, tuongPhan: !!(nativeTheme.inForcedColorsMode || nativeTheme.shouldUseHighContrastColors) };
 }
 
 // Chủ đề của app quyết định cả phần do Windows vẽ (nút thu nhỏ/đóng, thanh cuộn, hộp chọn màu…).
@@ -636,6 +656,7 @@ function ganChayNgamChoCuaSo(win) {
   });
   for (const ten of ["show", "hide", "minimize", "restore", "maximize", "unmaximize", "focus", "blur"]) win.on(ten, baoTrangThaiCuaSo);
   win.webContents.on("did-finish-load", baoTrangThaiCuaSo);
+  win.webContents.on("did-finish-load", () => guiLen("giao-dien:hieu-ung", trangThaiHieuUng()));
   // Giao diện tải lại / sập / bị hủy: các chuỗi lượt nó điều phối không còn nữa.
   const boPhongChat = () => {
     soPhongChat = 0;
@@ -840,6 +861,7 @@ ipcMain.handle("may-tinh:cai", (_e, loai) => {
 });
 
 // ---------------------------------------------------------------- giao diện
+ipcMain.handle("app:thong-tin", () => ({ phienBan: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome }));
 ipcMain.handle("giao-dien:chu-de", (e, { chuDe, nen } = {}) => {
   const toi = apChuDeHeThong(chuDe);
   const win = BrowserWindow.fromWebContents(e.sender);
@@ -996,6 +1018,16 @@ app.whenReady().then(() => {
       dongHopThoai();
       app.quit();
     });
+  } catch {
+    // nền tảng không hỗ trợ
+  }
+  // Kính tự tắt: báo lại khi GPU / nguồn điện / cài đặt trong suốt, tương phản của Windows đổi.
+  const baoHieuUng = () => guiLen("giao-dien:hieu-ung", trangThaiHieuUng());
+  app.on("gpu-info-update", baoHieuUng);
+  nativeTheme.on("updated", baoHieuUng);
+  try {
+    powerMonitor.on("on-battery", baoHieuUng);
+    powerMonitor.on("on-ac", baoHieuUng);
   } catch {
     // nền tảng không hỗ trợ
   }
