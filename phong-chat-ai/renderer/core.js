@@ -321,24 +321,18 @@
       v.veDau?.(); // nút ✕ / ⧉ phụ thuộc số khung
     });
     vung.dataset.soKhung = String(bc.khung.length);
-    theoDoiAnPhai(vung);
+    giuKhungCuoiTrongMan(vung);
   };
 
-  // Vùng làm việc tràn ngang (nhiều khung, cửa sổ hẹp): phần phải của khung cuối bị khuất. Đầu khung cuối chừa thêm đúng phần
-  // khuất (--an-phai, styles.css) để nút Chia đôi / Đóng khung luôn thấy và không nằm dưới nút ─ □ ✕ của Windows.
-  let daTheoDoiAnPhai = false;
-  function capNhatAnPhai(vung) {
-    const an = Math.max(0, Math.round(vung.scrollWidth - vung.clientWidth - vung.scrollLeft));
-    const gt = `${an}px`;
-    if (vung.style.getPropertyValue("--an-phai") !== gt) vung.style.setProperty("--an-phai", gt);
-  }
-  function theoDoiAnPhai(vung) {
-    capNhatAnPhai(vung);
-    if (daTheoDoiAnPhai) return;
-    daTheoDoiAnPhai = true;
-    vung.addEventListener("scroll", () => capNhatAnPhai(vung), { passive: true });
-    window.addEventListener("resize", () => capNhatAnPhai(vung));
-    if (typeof ResizeObserver === "function") new ResizeObserver(() => capNhatAnPhai(vung)).observe(vung);
+  // Vùng làm việc tràn ngang (nhiều khung, cửa sổ hẹp — mỗi khung rộng tối thiểu 340px): đưa khung cuối vào trọn màn hình
+  // (cuộn hết sang phải). Khung cuối mới là khung nằm dưới nút ─ □ ✕ của Windows và chừa chỗ cho chúng; để nó khuất một
+  // phần thì nút Chia đôi / Đóng khung của nó nằm ngay dưới nút cửa sổ (bấm nhầm thu nhỏ / đóng cửa sổ).
+  let daTheoDoiTran = false;
+  function giuKhungCuoiTrongMan(vung) {
+    if (vung.scrollWidth > vung.clientWidth + 1) vung.scrollLeft = vung.scrollWidth;
+    if (daTheoDoiTran) return;
+    daTheoDoiTran = true;
+    if (typeof ResizeObserver === "function") new ResizeObserver(() => vung.scrollWidth > vung.clientWidth + 1 && (vung.scrollLeft = vung.scrollWidth)).observe(vung);
   }
 
   function taoThanhChia(i) {

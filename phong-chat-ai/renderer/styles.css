@@ -1213,14 +1213,14 @@ body.dang-keo-chia {
   container-type: inline-size;
 }
 
-/* chừa chỗ cho ba nút cửa sổ (Window Controls Overlay; 0 khi không có) ở khung ngoài cùng bên phải, cộng phần khung cuối
-   đang khuất khi vùng làm việc tràn ngang (--an-phai, core.js) */
+/* chừa chỗ cho ba nút cửa sổ (Window Controls Overlay; 0 khi không có) ở khung ngoài cùng bên phải (vùng làm việc tràn
+   ngang thì core.js cuộn để khung cuối nằm trọn màn hình) */
 .vung-lam-viec > .khung-phong:last-child .dau {
-  padding-right: calc(var(--du-nut-cua-so) + 12px + var(--an-phai, 0px));
+  padding-right: calc(var(--du-nut-cua-so) + 12px);
 }
 
 .khung:has(> .ngan-trinh-duyet:not([hidden])) .vung-lam-viec > .khung-phong:last-child .dau {
-  padding-right: calc(10px + var(--an-phai, 0px));
+  padding-right: 10px;
 }
 
 .dau-trai {
