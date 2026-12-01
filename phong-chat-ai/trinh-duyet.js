@@ -113,10 +113,8 @@ function docDevToolsActivePort(noiDung) {
   const cong = dong1.trim();
   const duong = dong2.trim();
   if (!/^\d{1,5}$/.test(cong)) return null;
-  const so = Number(cong);
-  if (so < 1 || so > 65535) return null;
-  if (!/^\/devtools\/browser\/[0-9a-f-]{36}$/.test(duong)) return null;
-  const ws = `ws://127.0.0.1:${so}${duong}`;
+  const ws = `ws://127.0.0.1:${Number(cong)}${duong}`;
+  // laDiaChiCdp kiểm đường dẫn /devtools/browser/<uuid> lẫn cổng 1–65535 — một chỗ duy nhất, dùng chung với client CDP.
   return cdpKetNoi.laDiaChiCdp(ws) ? ws : null;
 }
 
@@ -151,14 +149,13 @@ function kiemDiaChi(s) {
   if (typeof s !== "string" || s.length > 4096 || /[\0-\x1f\x7f]/.test(s)) return null;
   const t = s.trim();
   if (t === "about:blank") return t;
+  // Phải mở đầu đúng "http://" / "https://" (nên giao thức sau khi phân tích chắc chắn là http / https).
   if (!/^https?:\/\//i.test(t)) return null;
-  let u;
   try {
-    u = new URL(t);
+    return new URL(t).href;
   } catch {
     return null;
   }
-  return u.protocol === "http:" || u.protocol === "https:" ? u.href : null;
 }
 
 // ---------------------------------------------------------------- chuột / phím người dùng gửi qua bảng (Bước 21)

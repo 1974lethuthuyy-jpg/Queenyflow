@@ -207,6 +207,9 @@ test("kiemDiaChi: chỉ http(s):// và about:blank", () => {
     "blob:https://x.com/abc",
     "https://exa\nmple.com",
     "https:",
+    "https:example.com",
+    "http:/example.com",
+    "https:\\\\example.com",
     "",
     null,
     42,
@@ -683,4 +686,15 @@ test("kiểm tĩnh: chỉ trinh-duyet.js có '--remote-debugging-port'; không a
   const pkg = JSON.parse(fs.readFileSync(path.join(goc, "package.json"), "utf8"));
   assert.ok(!JSON.stringify(pkg.scripts).includes("remote-debugging"));
   assert.ok(pkg.build.files.includes("trinh-duyet.js") && pkg.build.files.includes("cdp-ket-noi.js"), "đóng gói cả hai mô-đun");
+});
+
+test("kiểm tĩnh main.js: hoiAi đưa cho cli.hoi đúng phong đã làm sạch của trinhDuyet.damBao, xong lượt thì nhả", () => {
+  const s = fs.readFileSync(path.join(__dirname, "..", "main.js"), "utf8");
+  const ham = s.slice(s.indexOf("async function hoiAi("), s.indexOf('ipcMain.handle("ai:dung"'));
+  assert.ok(ham.length > 200);
+  assert.match(ham, /const luotTd = await trinhDuyet\.damBao\(phong, \{ cauHinh, onSuKien \}\);/);
+  assert.match(ham, /const chung = \{[^}]*phong: luotTd\.phong[^}]*\}/);
+  assert.ok(!/phong: phong\b|\.\.\.phong\b|phong\.trinhDuyetCdp/.test(ham), "cli.hoi không được nhận phong thô của giao diện");
+  assert.equal(ham.indexOf("trinhDuyet.damBao") < ham.indexOf("cli.hoi("), true, "mở trình duyệt TRƯỚC khi chạy CLI");
+  assert.match(ham, /finally \{\s*luotTd\.xong\(\);\s*\}/);
 });
