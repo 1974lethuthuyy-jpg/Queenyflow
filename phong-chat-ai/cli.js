@@ -796,9 +796,13 @@ function mayChuMcp(ctx, thuMucApp, tuyChon) {
   const qua = (lenh, thamSo) => (win ? { command: path.win32.join(thuMucWindows(tc.env), "System32", "cmd.exe"), args: ["/c", lenh, ...thamSo] } : { command: lenh, args: thamSo });
   if (ctx.mayTinh?.trinhDuyet) {
     const hoSo = path.join(thuMucApp, "trinh-duyet", String(ctx.phongId || "chung").replace(/[^\w-]/g, ""));
+    // File tự đặt tên (ảnh chụp, nhật ký) ghi vào dữ liệu app, không rải ".playwright-mcp" vào thư mục dự án — kể cả ở
+    // 👁 Chỉ đọc.
+    const ra = `${hoSo}-ra`;
     fs.mkdirSync(hoSo, { recursive: true });
+    fs.mkdirSync(ra, { recursive: true });
     ds["trinh-duyet"] = {
-      ...qua("npx", ["-y", "@playwright/mcp@0.0.86", "--browser", win ? "msedge" : "chromium", "--user-data-dir", hoSo]),
+      ...qua("npx", ["-y", "@playwright/mcp@0.0.86", "--browser", win ? "msedge" : "chromium", "--user-data-dir", hoSo, "--output-dir", ra]),
       env: win ? { NoDefaultCurrentDirectoryInExePath: "1" } : {},
     };
   }
@@ -812,6 +816,19 @@ function mayChuMcp(ctx, thuMucApp, tuyChon) {
     ds["man-hinh"] = { command: uvx && !uvx.khongThay && !uvx.shell ? uvx.file : "uvx", args: ["windows-mcp", "serve"], env };
   }
   return ds;
+}
+
+// Công cụ MCP vượt khỏi mức quyền của phòng: chỉ ⚡ Toàn quyền được dùng. "browser_run_code_unsafe" của Playwright MCP
+// chạy JavaScript tùy ý trong chính tiến trình máy chủ MCP (tài liệu của nó ghi: tương đương chạy chương trình trên
+// máy) — ở 👁 Chỉ đọc / ✏️ Sửa file mà để AI tự gọi thì mức quyền mất tác dụng.
+const CONG_CU_MCP_CAM = { "trinh-duyet": ["browser_run_code_unsafe"] };
+
+// [[máy chủ, [công cụ…]]…] phải chặn với phòng này (chỉ những máy chủ phòng đang bật).
+function congCuMcpCam(ctx) {
+  if (ctx.quyen === "toan") return [];
+  return Object.keys(ctx.mcp || {})
+    .filter((ten) => CONG_CU_MCP_CAM[ten])
+    .map((ten) => [ten, CONG_CU_MCP_CAM[ten]]);
 }
 
 function tomlChuoi(s) {
@@ -1137,6 +1154,9 @@ const ENGINE = {
         t.push("--settings", file);
       }
       if (ctx.quyen !== "toan") for (const ten of mcp) choPhep.push(`mcp__${ten}__*`);
+      // Luật chặn thắng luật cho phép: "mcp__trinh-duyet__*" ở trên không mở được công cụ chạy code tùy ý.
+      const cam = congCuMcpCam(ctx).flatMap(([ten, ds]) => ds.map((c) => `mcp__${ten}__${c}`));
+      if (cam.length) t.push("--disallowedTools", ...cam);
       if (choPhep.length) t.push("--allowedTools", ...choPhep);
       for (const d of ctx.thuMucThem) t.push("--add-dir", d);
       if (mcp.length) {
@@ -1313,12 +1333,25 @@ const ENGINE = {
           ctx.quyen === "chat" ? "app chưa tắt hẳn được agent con của nó ở 💬 Chỉ trò chuyện" : "chưa nhận số agent chạy song song của phòng"
         } (cần bản 0.145 trở lên). Vào Kết nối AI, bấm Cài đặt để cập nhật.`;
       }
+      const cam = new Map(congCuMcpCam(ctx));
+      const boMayChu = [];
       for (const [ten, v] of Object.entries(ctx.mcp)) {
+        // disabled_tools chỉ chắc có ở bản mới; bản cũ / chưa rõ bản không chặn được công cụ cấm → bỏ cả máy chủ này.
+        if (cam.has(ten) && !banMoi) {
+          boMayChu.push(ten);
+          continue;
+        }
         t.push("-c", `mcp_servers.${ten}.command=${tomlChuoi(v.command)}`);
         t.push("-c", `mcp_servers.${ten}.args=[${v.args.map(tomlChuoi).join(",")}]`);
         const env = Object.entries(v.env || {});
         if (env.length) t.push("-c", `mcp_servers.${ten}.env={${env.map(([k, x]) => `${k}=${tomlChuoi(x)}`).join(",")}}`);
         t.push("-c", `mcp_servers.${ten}.default_tools_approval_mode="approve"`, "-c", `mcp_servers.${ten}.startup_timeout_sec=120`);
+        if (cam.has(ten)) t.push("-c", `mcp_servers.${ten}.disabled_tools=[${cam.get(ten).map(tomlChuoi).join(",")}]`);
+      }
+      if (boMayChu.length) {
+        const ban = ctx.phienBan ? `là bản cũ (${ctx.phienBan.join(".")})` : "chưa rõ phiên bản";
+        const loi = `⚠️ Codex CLI trên máy ${ban} nên lượt này AI không có 🌐 Trình duyệt: bản cũ không chặn được công cụ chạy code tùy ý của trình duyệt ở mức 👁 Chỉ đọc / ✏️ Sửa file. Vào Kết nối AI, bấm Cài đặt để cập nhật Codex (cần bản 0.145 trở lên).`;
+        ctx.thongBao = ctx.thongBao ? `${ctx.thongBao}\n${loi}` : loi;
       }
       const fileRa = fileTamChay(ctx, "codex", ".txt");
       ctx.fileRa = fileRa;
@@ -1407,7 +1440,9 @@ const ENGINE = {
       }
       const mcp = Object.entries(ctx.mcp);
       if (mcp.length) {
-        caiDat.mcpServers = Object.fromEntries(mcp.map(([k, v]) => [k, { ...v, trust: true, timeout: 120000 }]));
+        // trust = không hỏi lại từng công cụ; excludeTools gỡ hẳn công cụ vượt mức quyền khỏi danh sách AI thấy.
+        const cam = new Map(congCuMcpCam(ctx));
+        caiDat.mcpServers = Object.fromEntries(mcp.map(([k, v]) => [k, { ...v, trust: true, timeout: 120000, ...(cam.has(k) ? { excludeTools: cam.get(k) } : {}) }]));
         t.push("--allowed-mcp-server-names", mcp.map(([k]) => k).join(","));
       } else if (ctx.quyen === "chat") {
         // Chỉ cho phép một máy chủ không tồn tại → không nạp MCP nào của người dùng.

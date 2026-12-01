@@ -145,6 +145,84 @@ test("MCP: Windows-MCP dưới mức toàn quyền bị loại PowerShell/Regist
   assert.deepEqual(cli.mayChuMcp({ quyen: "chat", mayTinh: { trinhDuyet: true } }, tam), {});
 });
 
+test("MCP trình duyệt: file tự đặt tên ghi vào dữ liệu app, không vào thư mục dự án", () => {
+  const td = cli.mayChuMcp({ quyen: "doc", mayTinh: { trinhDuyet: true }, phongId: "p-ra" }, tam)["trinh-duyet"];
+  const ra = td.args[td.args.indexOf("--output-dir") + 1];
+  assert.equal(ra, path.join(tam, "trinh-duyet", "p-ra-ra"));
+  assert.ok(fs.statSync(ra).isDirectory());
+});
+
+// Công cụ chạy code tùy ý của Playwright MCP (browser_run_code_unsafe) chỉ được dùng ở ⚡ Toàn quyền.
+const CAM_RUN_CODE = "mcp__trinh-duyet__browser_run_code_unsafe";
+const ctxXay = (quyen, them = {}) => ({
+  quyen,
+  cwd: tam,
+  thuMucThem: [],
+  mayTinh: { trinhDuyet: true },
+  mcp: { "trinh-duyet": { command: "npx", args: ["-y", "@playwright/mcp@0.0.86"], env: {} }, "man-hinh": { command: "uvx", args: ["windows-mcp", "serve"], env: {} } },
+  prompt: "x",
+  thuMucTam: tam,
+  maYeuCau: "m",
+  maChay: "c",
+  fileTam: [],
+  phienMoi: "s",
+  ...them,
+});
+
+test("Claude: chặn browser_run_code_unsafe ở Chỉ đọc / Sửa file, chỉ Toàn quyền mới được dùng", async () => {
+  for (const quyen of ["doc", "sua"]) {
+    const kq = await hoi("claude", claudeGia, { quyen, mayTinh: { trinhDuyet: true } });
+    const a = JSON.parse(/args=(\[.*?\]) key=/.exec(kq.text)[1]);
+    const i = a.indexOf("--disallowedTools");
+    assert.ok(i >= 0, quyen);
+    assert.equal(a[i + 1], CAM_RUN_CODE, quyen);
+    assert.ok(a.includes("mcp__trinh-duyet__*"), `${quyen}: các công cụ trình duyệt khác vẫn được tự duyệt`);
+  }
+  const toan = await hoi("claude", claudeGia, { quyen: "toan", mayTinh: { trinhDuyet: true } });
+  assert.ok(!toan.text.includes(CAM_RUN_CODE));
+  // Phòng không bật 🌐 thì không có gì để chặn.
+  const khong = await hoi("claude", claudeGia, { quyen: "doc" });
+  assert.ok(!JSON.parse(/args=(\[.*?\]) key=/.exec(khong.text)[1]).includes("--disallowedTools"));
+});
+
+test("Gemini CLI: gỡ browser_run_code_unsafe khỏi máy chủ trình duyệt ở Chỉ đọc / Sửa file", async () => {
+  for (const quyen of ["doc", "sua", "toan"]) {
+    const kq = await hoi("gemini-cli", geminiGia, { id: "gemini", quyen, mayTinh: { trinhDuyet: true } });
+    const caiDat = JSON.parse(/env=(\{.*\}) args=/.exec(kq.text)[1]);
+    const td = caiDat.mcpServers["trinh-duyet"];
+    assert.equal(td.trust, true);
+    if (quyen === "toan") assert.equal(td.excludeTools, undefined);
+    else assert.deepEqual(td.excludeTools, ["browser_run_code_unsafe"], quyen);
+  }
+});
+
+test("Codex: chặn browser_run_code_unsafe bằng disabled_tools; bản cũ / chưa rõ bản thì bỏ hẳn trình duyệt và báo", () => {
+  const codex = cli.ENGINE.codex;
+  const dong = `mcp_servers.trinh-duyet.disabled_tools=["browser_run_code_unsafe"]`;
+  for (const quyen of ["doc", "sua"]) {
+    const ctx = ctxXay(quyen, { phienBan: [0, 150, 0] });
+    const t = codex.xay(ctx).thamSo;
+    assert.ok(t.includes(dong), quyen);
+    assert.ok(t.some((x) => x.startsWith("mcp_servers.man-hinh.command=")));
+    assert.ok(!t.some((x) => x.startsWith("mcp_servers.man-hinh.disabled_tools")), "chỉ chặn đúng máy chủ trình duyệt");
+    assert.equal(ctx.thongBao, undefined);
+  }
+  const toan = codex.xay(ctxXay("toan", { phienBan: [0, 150, 0] })).thamSo;
+  assert.ok(!toan.some((x) => x.includes("disabled_tools")));
+  assert.ok(toan.some((x) => x.startsWith("mcp_servers.trinh-duyet.command=")));
+  for (const phienBan of [[0, 120, 3], null]) {
+    const ctx = ctxXay("doc", { phienBan });
+    const t = codex.xay(ctx).thamSo;
+    assert.ok(!t.some((x) => x.startsWith("mcp_servers.trinh-duyet.")), `${phienBan}: bản cũ không được có máy chủ trình duyệt`);
+    assert.ok(t.some((x) => x.startsWith("mcp_servers.man-hinh.command=")), "máy chủ khác vẫn giữ");
+    assert.match(ctx.thongBao, /không có 🌐 Trình duyệt/);
+    assert.match(ctx.thongBao, phienBan ? /0\.120\.3/ : /chưa rõ phiên bản/);
+  }
+  // Bản cũ ở Toàn quyền: không có gì phải chặn nên vẫn có trình duyệt.
+  const toanCu = codex.xay(ctxXay("toan", { phienBan: [0, 120, 3] })).thamSo;
+  assert.ok(toanCu.some((x) => x.startsWith("mcp_servers.trinh-duyet.command=")));
+});
+
 test("Claude: phiên hỏng → loiPhien để app thử lại phiên mới", async () => {
   const kq = await hoi("claude", claudeGia, { phien: "hong" });
   assert.equal(kq.ok, false);
