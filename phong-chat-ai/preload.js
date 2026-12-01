@@ -50,6 +50,15 @@ contextBridge.exposeInMainWorld("api", {
   },
 
   datChuDe: goi("giao-dien:chu-de"),
+
+  // <mo-dun-nhac> điều khiển nhạc Chrome / Cốc Cốc (nhac-windows.js)
+  nhac: null,
+  // </mo-dun-nhac>
+
+  // <mo-dun-trinh-duyet> trình duyệt riêng của phòng (trinh-duyet.js)
+  trinhDuyet: null,
+  // </mo-dun-trinh-duyet>
+
   // dịch & tóm tắt trên máy
   dich: {
     kiemTra: goi("dich:kiem-tra"),

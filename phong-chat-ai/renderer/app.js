@@ -38,6 +38,7 @@
   PCA.veThanhBen();
   for (const id of PCA.aiDangBat()) PCA.kiemTraAi(id);
   if (!PCA.aiDangBat().length) PCA.moHopKetNoi();
+  PCA.goiMoc(PCA.khiKhoiDong);
 
   // ---------------------------------------------------------------- thanh bên
   $("#nut-phong-moi").addEventListener("click", () => PCA.taoPhongChat());

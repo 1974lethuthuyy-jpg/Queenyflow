@@ -5,6 +5,10 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'" />
     <title>Xóm Trọ AI</title>
     <link rel="stylesheet" href="styles.css" />
+    <!-- CSS riêng của từng mô-đun tính năng (agents, trình duyệt của AI, nhạc) -->
+    <link rel="stylesheet" href="agents.css" />
+    <link rel="stylesheet" href="trinh-duyet.css" />
+    <link rel="stylesheet" href="nhac.css" />
   </head>
   <body>
     <div class="khung">
@@ -28,9 +32,14 @@
         </div>
         <button id="nut-mo-phong-moi" class="nut-mo-phong" type="button">🧪 Mô phỏng mới</button>
         <input id="tim-phong" class="tim-phong" placeholder="Tìm phòng…" spellcheck="false" />
+        <!-- khe cắm của mô-đun: nút Agents, nút Trình duyệt (tự ẩn khi trống) -->
+        <div id="khe-agent" class="khe"></div>
+        <div id="khe-trinh-duyet" class="khe"></div>
         <div class="tieu-de-nhom" title="Kéo một phòng vào cạnh trái/phải của khung để chia đôi; bấm ⧉ để mở ở khung mới">Gần đây</div>
         <nav id="ds-phong" class="ds-phong"></nav>
         <div class="chan-ben">
+          <!-- khe cắm của mô-đun: trình phát nhạc mini (tự ẩn khi trống) -->
+          <div id="khe-nhac" class="khe"></div>
           <div id="vong-han-muc" class="vong-han-muc" title="Hạn mức gói: vòng ngoài 5 giờ, vòng trong tuần" hidden></div>
           <button id="nut-ket-noi" class="nut-ket-noi" type="button">
             <span class="cham-trang-thai" id="cham-tong"></span>
@@ -156,9 +165,12 @@
     <script src="core.js"></script>
     <script src="dich-ui.js"></script>
     <script src="han-muc-ui.js"></script>
+    <script src="agent-cay.js"></script>
     <script src="phong-chat.js"></script>
     <script src="phong-mo-phong.js"></script>
     <script src="hop-thoai.js"></script>
+    <script src="nhac-ui.js"></script>
+    <script src="trinh-duyet-ui.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

@@ -2,6 +2,11 @@
   display: none !important;
 }
 
+/* khe cắm của mô-đun (index.html): trống thì không chiếm chỗ */
+.khe:empty {
+  display: none;
+}
+
 /* ------------------------------------------------------------------ màu & chủ đề */
 :root {
   --nen: #0b0d14;

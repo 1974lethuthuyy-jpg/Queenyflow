@@ -398,13 +398,50 @@ function trangThaiCuaSo() {
 // thể báo sự kiện khi trạng thái chưa đổi xong (vd. focus trước khi hết thu nhỏ): gửi lại một lần sau khi đã ổn định.
 let henBaoCuaSo = null;
 function baoTrangThaiCuaSo() {
-  guiLen("chay-ngam:cua-so", trangThaiCuaSo());
+  const tt = trangThaiCuaSo();
+  guiLen("chay-ngam:cua-so", tt);
+  baoMoDunCuaSo(tt);
   clearTimeout(henBaoCuaSo);
   henBaoCuaSo = setTimeout(() => {
     henBaoCuaSo = null;
-    guiLen("chay-ngam:cua-so", trangThaiCuaSo());
+    const sau = trangThaiCuaSo();
+    guiLen("chay-ngam:cua-so", sau);
+    baoMoDunCuaSo(sau);
   }, 300);
 }
+
+// ---------------------------------------------------------------- mô-đun tính năng (nhạc, trình duyệt của AI)
+// Mỗi mô-đun (nhac-windows.js, trinh-duyet.js) tự đăng ký IPC và tự dọn tiến trình con của nó; main.js chỉ báo vòng đời
+// qua hai tập móc dưới đây. IPC của mô-đun phải kiểm người gửi bằng nguoiGuiHopLe(e).
+const khiDonDepMoDun = new Set(); // () — thoát thật / tắt máy / đóng hết cửa sổ
+const khiDoiCuaSoMoDun = new Set(); // ({ an, focus }) — cửa sổ ẩn / hiện / thu nhỏ / được chọn
+function goiMocMoDun(tap, ...thamSo) {
+  for (const f of tap) {
+    try {
+      f(...thamSo);
+    } catch (e) {
+      console.error(e);
+    }
+  }
+}
+function baoMoDunCuaSo(tt) {
+  goiMocMoDun(khiDoiCuaSoMoDun, tt);
+}
+function donDepMoDun() {
+  goiMocMoDun(khiDonDepMoDun);
+}
+const ngCanhMoDun = {
+  app,
+  ipcMain,
+  layCuaSo: () => cuaSoChinh,
+  nguoiGuiHopLe: (e) => !!cuaSoChinh && !cuaSoChinh.isDestroyed() && e?.sender === cuaSoChinh.webContents,
+  guiLen: (...a) => guiLen(...a),
+  docDuLieu: () => docDuLieu(),
+  thuMucApp: () => thuMucApp(),
+  khiDonDep: khiDonDepMoDun,
+  khiDoiCuaSo: khiDoiCuaSoMoDun,
+};
+for (const moDun of [require("./nhac-windows"), require("./trinh-duyet")]) moDun.dangKy(ngCanhMoDun);
 
 // Hộp thoại gốc của hệ điều hành. Cửa sổ đang ẩn / thu nhỏ thì hiện hộp riêng (không gắn vào cửa sổ không nhìn thấy);
 // thoát thật thì tự đóng.
@@ -607,6 +644,7 @@ function ganChayNgamChoCuaSo(win) {
     dongHopThoai();
     moPhong.dungTatCa();
     cli.dungTatCa();
+    donDepMoDun();
     app.quit();
   });
   for (const ten of ["show", "hide", "minimize", "restore", "maximize", "unmaximize", "focus", "blur"]) win.on(ten, baoTrangThaiCuaSo);
@@ -988,6 +1026,7 @@ app.on("before-quit", () => {
   dongHopThoai();
   moPhong.dungTatCa();
   cli.dungTatCa();
+  donDepMoDun();
 });
 
 app.on("will-quit", () => {
@@ -1001,5 +1040,6 @@ app.on("will-quit", () => {
 app.on("window-all-closed", () => {
   moPhong.dungTatCa();
   cli.dungTatCa();
+  donDepMoDun();
   if (process.platform !== "darwin") app.quit();
 });

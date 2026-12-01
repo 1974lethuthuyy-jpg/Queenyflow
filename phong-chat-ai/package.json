@@ -30,6 +30,9 @@
       "cli.js",
       "han-muc.js",
       "dich.js",
+      "nhac-windows.js",
+      "trinh-duyet.js",
+      "cdp-ket-noi.js",
       "mo-phong/**/*.js",
       "renderer/**",
       "package.json"

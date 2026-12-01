@@ -470,6 +470,7 @@
       if (this.phong) chuanHoaPhong(this.phong);
       this.ve();
       this.henDongHo = setInterval(() => this.capNhatDongHoLive(), 1000);
+      PCA.goiMoc(PCA.khiTaoKhung, this);
     }
 
     get phong() {
@@ -1232,6 +1233,7 @@
         p.quyen = moi;
         PCA.luu();
         this.veCongCu();
+        PCA.goiMoc(PCA.khiDoiPhong, p, "quyen");
       });
       for (const [ten, k] of [
         ["bat-trinh-duyet", "trinhDuyet"],
@@ -1242,6 +1244,7 @@
           p.mayTinh = { ...p.mayTinh, [k]: e[ten].checked };
           PCA.luu();
           this.veCongCu();
+          PCA.goiMoc(PCA.khiDoiPhong, p, k);
           if (e[ten].checked) {
             const ct = await window.api.kiemTraMayTinh();
             if (k === "trinhDuyet" && !ct.npx) PCA.bao("Cần cài Node.js (có npx) để AI điều khiển trình duyệt.", "loi");

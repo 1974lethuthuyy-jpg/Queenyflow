@@ -190,6 +190,7 @@
     if (p.loai === "mo-phong") PCA.xoaDemMoPhong?.(id);
     if (p.loai === "mo-phong") await window.api.moPhong.xoa(id);
     PCA.duLieu.phong = PCA.duLieu.phong.filter((x) => x.id !== id);
+    PCA.goiMoc(PCA.khiXoaPhong, id);
     for (const k of PCA.bocCuc.khung) if (k.phongId === id) k.phongId = null;
     if (!PCA.duLieu.phong.length) PCA.taoPhongChat();
     for (const k of PCA.bocCuc.khung) if (!k.phongId) k.phongId = PCA.duLieu.phong[0]?.id;
@@ -548,6 +549,23 @@
   // Cửa sổ không bị hãm khi ẩn (backgroundThrottling tắt) nên document.hidden luôn false: trạng thái ẩn / được chọn
   // lấy từ tiến trình chính.
   PCA.cuaSo = { an: false, focus: true };
+  // ---------------------------------------------------------------- móc cho mô-đun tính năng (agents, trình duyệt, nhạc)
+  // Mô-đun nạp sau core.js tự đăng ký vào đây; core/phong-chat/app chỉ gọi các móc, không biết mô-đun nào tồn tại.
+  PCA.khiKhoiDong = new Set(); // () — giao diện dựng xong lần đầu (app.js)
+  PCA.khiTaoKhung = new Set(); // (view) — vừa tạo một khung phòng chat (KhungChat)
+  PCA.khiXoaPhong = new Set(); // (phongId) — phòng vừa bị xóa
+  PCA.khiDoiPhong = new Set(); // (phong, truong) — đổi mức quyền / 🌐 / 🖥 ở hàng công cụ: truong = "quyen" | "trinhDuyet" | "manHinh"
+  // Mục thêm cho trang Cài đặt: { id, ten, icon, thuTu, tao: () => HTMLElement }.
+  PCA.mucCaiDatThem = [];
+  PCA.goiMoc = (tap, ...thamSo) => {
+    for (const f of tap) {
+      try {
+        f(...thamSo);
+      } catch (e) {
+        console.error(e);
+      }
+    }
+  };
   PCA.khongXemApp = () => document.hidden || PCA.cuaSo.an || !PCA.cuaSo.focus;
   // Cửa sổ ẩn ở khay / thu nhỏ: không ai nhìn mà Chromium vẫn vẽ đủ 60 khung/giây (backgroundThrottling tắt) — dừng hiệu
   // ứng CSS lặp (lớp "cua-so-an" trên <html>) và bỏ qua phần vẽ trực tiếp; dữ liệu vẫn nhận đủ. Hiện lại thì các phần
