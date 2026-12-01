@@ -1213,13 +1213,14 @@ body.dang-keo-chia {
   container-type: inline-size;
 }
 
-/* chừa chỗ cho ba nút cửa sổ (Window Controls Overlay; 0 khi không có) ở khung ngoài cùng bên phải */
+/* chừa chỗ cho ba nút cửa sổ (Window Controls Overlay; 0 khi không có) ở khung ngoài cùng bên phải, cộng phần khung cuối
+   đang khuất khi vùng làm việc tràn ngang (--an-phai, core.js) */
 .vung-lam-viec > .khung-phong:last-child .dau {
-  padding-right: calc(var(--du-nut-cua-so) + 12px);
+  padding-right: calc(var(--du-nut-cua-so) + 12px + var(--an-phai, 0px));
 }
 
 .khung:has(> .ngan-trinh-duyet:not([hidden])) .vung-lam-viec > .khung-phong:last-child .dau {
-  padding-right: 10px;
+  padding-right: calc(10px + var(--an-phai, 0px));
 }
 
 .dau-trai {
@@ -4464,16 +4465,6 @@ svg.svg-vong {
   }
 }
 
-@container (max-width: 320px) {
-  .chip-tv .mui-xuong {
-    display: none;
-  }
-
-  .chip-tv {
-    padding: 0 3px;
-  }
-}
-
 @container (max-width: 500px) {
   .chip-tv > span:not(.mui-xuong) {
     display: none;
@@ -4493,6 +4484,17 @@ svg.svg-vong {
 
   .thanh-mp .nut-phu {
     padding: 0 8px;
+  }
+}
+
+/* đầu khung rất hẹp: chip gọn hơn (đứng sau khối 500px để thắng padding 0 4px của nó) */
+@container (max-width: 320px) {
+  .chip-tv .mui-xuong {
+    display: none;
+  }
+
+  .chip-tv {
+    padding: 0 3px;
   }
 }
 

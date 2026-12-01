@@ -184,11 +184,13 @@ test("MCP trình duyệt: workspace là thư mục ra của app chứ không ph�
       assert.equal(out, path.join(ra, "tep"));
       assert.ok(!path.join(ra, "node_modules").startsWith(out + path.sep));
       assert.ok(fs.statSync(path.join(ra, "node_modules")).isFile(), "node_modules trong ra là FILE (không cắm được .bin)");
-      assert.equal(fs.existsSync(path.join(ra, ".npmrc")), false);
+      assert.ok(fs.statSync(path.join(ra, ".npmrc")).isDirectory(), ".npmrc lạ bị thay bằng thư mục chặn");
       assert.equal(fs.existsSync(path.join(ra, "package.json")), false);
       assert.ok(fs.statSync(goc).isDirectory());
     }
   }
+  // ".npmrc" luôn là thư mục chặn (npx.cmd đọc .npmrc của thư mục hiện tại khi tìm prefix).
+  assert.ok(fs.statSync(path.join(ra, ".npmrc")).isDirectory());
   // "tep" bị biến thành file (AI ghi filename "tep") → lần sau dựng lại thành thư mục.
   fs.rmSync(path.join(ra, "tep"), { recursive: true, force: true });
   fs.writeFileSync(path.join(ra, "tep"), "x");
@@ -196,9 +198,42 @@ test("MCP trình duyệt: workspace là thư mục ra của app chứ không ph�
   assert.ok(fs.statSync(path.join(ra, "tep")).isDirectory());
 });
 
-test("MCP trình duyệt (Windows): AppData trên ổ mạng (\\\\máy\\…) → thư mục chạy ở %TEMP% cục bộ (cmd không cd vào UNC được)", () => {
+test("MCP trình duyệt ở ✏️: thư mục làm việc là thư mục CHA của dữ liệu app (vd. thư mục người dùng) → không bật 🌐 lượt đó, có thông báo", () => {
+  const nha = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "nha-"));
+  const app = path.join(nha, "AppData", "Roaming", "Xom Tro AI");
+  fs.mkdirSync(app, { recursive: true });
+  const conRieng = path.join(nha, "Documents", "du-an");
+  fs.mkdirSync(conRieng, { recursive: true });
+  const thu = (quyen, cwd, thuMucThem = []) => {
+    const ctx = { quyen, cwd, thuMucThem, mayTinh: { trinhDuyet: true }, phongId: "p1" };
+    return { mcp: cli.mayChuMcp(ctx, app), thongBao: ctx.thongBao || "" };
+  };
+  for (const cwd of [nha, path.join(nha, "AppData"), app]) {
+    const kq = thu("sua", cwd);
+    assert.equal(kq.mcp["trinh-duyet"], undefined, cwd);
+    assert.match(kq.thongBao, /không có 🌐 Trình duyệt: thư mục làm việc .* chứa cả dữ liệu của app/, cwd);
+  }
+  assert.equal(thu("sua", conRieng, [nha]).mcp["trinh-duyet"], undefined, "thư mục phụ cũng tính");
+  // Thư mục con bình thường, 👁 (AI không ghi được), ⚡ (AI vốn làm được mọi thứ): vẫn có trình duyệt.
+  assert.ok(thu("sua", conRieng).mcp["trinh-duyet"]);
+  assert.equal(thu("sua", conRieng).thongBao, "");
+  assert.ok(thu("doc", nha).mcp["trinh-duyet"]);
+  assert.ok(thu("toan", nha).mcp["trinh-duyet"]);
+  fs.rmSync(nha, { recursive: true, force: true });
+});
+
+test("MCP trình duyệt (Windows): AppData trên ổ mạng (\\\\máy\\…) → thư mục chạy ở %LOCALAPPDATA% (không phải %TEMP% — sandbox Codex ghi được)", () => {
   const unc = "\\\\fs01\\redir$\\An\\AppData\\Roaming\\Xóm Trọ AI";
-  assert.equal(cli.thuMucChayTrinhDuyet(unc, { nenTang: "win32", env: { TEMP: "C:\\Users\\An\\AppData\\Local\\Temp" } }), "C:\\Users\\An\\AppData\\Local\\Temp\\Xom Tro AI\\trinh-duyet");
+  const env = { LOCALAPPDATA: "C:\\Users\\An\\AppData\\Local", TEMP: "C:\\Users\\An\\AppData\\Local\\Temp", TMP: "C:\\Users\\An\\AppData\\Local\\Temp" };
+  const goc = cli.thuMucChayTrinhDuyet(unc, { nenTang: "win32", env });
+  assert.equal(goc, "C:\\Users\\An\\AppData\\Local\\Xom Tro AI\\trinh-duyet");
+  // %TEMP% không được là thư mục cha của thư mục chạy (npm đặt node_modules\.bin của mọi thư mục cha lên PATH).
+  assert.ok(path.win32.relative(env.TEMP, goc).startsWith(".."));
+  // Không có thư mục cục bộ dùng được → null (tắt 🌐 lượt đó).
+  assert.equal(cli.thuMucChayTrinhDuyet(unc, { nenTang: "win32", env: { TEMP: env.TEMP } }), null);
+  assert.equal(cli.thuMucChayTrinhDuyet(unc, { nenTang: "win32", env: { LOCALAPPDATA: "\\\\fs01\\local" } }), null);
+  const td = cli.mayChuMcp({ quyen: "doc", mayTinh: { trinhDuyet: true }, phongId: "p1" }, unc, { nenTang: "win32", env: { SystemRoot: "C:\\Windows" } });
+  assert.equal(td["trinh-duyet"], undefined);
   assert.equal(cli.thuMucChayTrinhDuyet("C:\\Users\\An\\AppData\\Roaming\\Xóm Trọ AI", { nenTang: "win32", env: {} }), path.join("C:\\Users\\An\\AppData\\Roaming\\Xóm Trọ AI", "trinh-duyet"));
   assert.equal(cli.thuMucChayTrinhDuyet(tam, { nenTang: "linux", env: {} }), path.join(tam, "trinh-duyet"));
 });

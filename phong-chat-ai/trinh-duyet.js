@@ -677,7 +677,7 @@ async function xoaDuLieuPhong(phongId) {
     ...new Set([
       ...Object.keys(LOAI).map((loai) => thuMucHoSo(ngc.thuMucApp(), phongId, loai)),
       `${thuMucHoSo(ngc.thuMucApp(), phongId, "edge")}-ra`,
-      path.join(gocChay, `${phongId}-ra`),
+      ...(gocChay ? [path.join(gocChay, `${phongId}-ra`)] : []),
     ]),
   ];
   const rm = pt.fs.promises?.rm || fs.promises.rm;

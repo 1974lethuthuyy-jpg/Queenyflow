@@ -797,13 +797,24 @@ function diaChiCdpHopLe(s) {
 const RA_TOI_DA = 200 * 1024 * 1024;
 
 // Gốc các thư mục chạy của máy chủ trình duyệt (thư mục ra của từng phòng, .npx-goc). Bình thường nằm trong dữ liệu app.
-// Windows có AppData chuyển hướng lên máy chủ (\\máy\chia-sẻ\…): cmd.exe không "cd" vào được đường dẫn mạng, nên dùng thư
-// mục tạm cục bộ (%TEMP% không bao giờ bị chuyển hướng).
+// Windows có AppData\Roaming chuyển hướng lên máy chủ (\\máy\chia-sẻ\…): cmd.exe không "cd" vào được đường dẫn mạng, nên
+// dùng %LOCALAPPDATA% (không bao giờ bị chuyển hướng). KHÔNG dùng %TEMP%: sandbox ✏️ của Codex ghi được vào đó, mà npm đặt
+// node_modules\.bin của MỌI thư mục cha của thư mục ra lên PATH. Không có thư mục cục bộ dùng được → null (tắt 🌐).
 function thuMucChayTrinhDuyet(thuMucApp, tuyChon) {
   const tc = { nenTang: process.platform, env: process.env, ...(tuyChon || {}) };
+  const laMang = (p) => /^[\\/]{2}/.test(p);
   const goc = path.join(thuMucApp, "trinh-duyet");
-  if (tc.nenTang !== "win32" || !/^[\\/]{2}/.test(goc)) return goc;
-  return path.win32.join(tc.env.TEMP || tc.env.TMP || os.tmpdir(), "Xom Tro AI", "trinh-duyet");
+  if (tc.nenTang !== "win32" || !laMang(goc)) return goc;
+  const cucBo = tc.env.LOCALAPPDATA;
+  if (!cucBo || laMang(cucBo) || !path.win32.isAbsolute(cucBo)) return null;
+  return path.win32.join(cucBo, "Xom Tro AI", "trinh-duyet");
+}
+
+// a là chính b hoặc thư mục cha của b (Windows: không phân biệt hoa thường).
+function laChaHoacChinh(a, b, win) {
+  const p = win ? path.win32 : path.posix;
+  const rel = p.relative(p.resolve(a), p.resolve(b));
+  return rel === "" || (!rel.startsWith("..") && !p.isAbsolute(rel));
 }
 
 // Thư mục ra = thư mục hiện tại và workspace của máy chủ trình duyệt ở 👁 / ✏️, nên AI ghi được file vào đây (tham số
@@ -813,7 +824,8 @@ function thuMucChayTrinhDuyet(thuMucApp, tuyChon) {
 //    dung nhưng không xóa / đổi tên được;
 //  - file tự đặt tên (ảnh chụp…) vào thư mục con "tep" (--output-dir): cơ chế dọn khi quá ngưỡng (--output-max-size) xóa
 //    file cũ nhất TRONG thư mục output — file chặn nằm ngoài nên không bao giờ bị dọn;
-//  - .npmrc / package.json lạ bỏ đi (npx-cli đã dùng --prefix, npx.cmd đã có npm_config_prefix — chỉ là thêm một lớp).
+//  - ".npmrc" luôn là một THƯ MỤC: npx.cmd (npm-prefix.js) đọc .npmrc của thư mục hiện tại khi tìm prefix — thư mục thì npm
+//    bỏ qua, và công cụ trình duyệt không ghi file đè lên thư mục được; package.json lạ bỏ đi.
 // Trả về thư mục "tep".
 function chuanBiThuMucRa(ra) {
   fs.mkdirSync(ra, { recursive: true });
@@ -828,12 +840,16 @@ function chuanBiThuMucRa(ra) {
   const st = lstat(chan);
   if (st && !st.isFile()) fs.rmSync(chan, { recursive: true, force: true });
   if (!st || !st.isFile()) fs.writeFileSync(chan, "Xom Tro AI: file chan (khong xoa).\n");
-  for (const ten of [".npmrc", "package.json"]) fs.rmSync(path.join(ra, ten), { force: true, recursive: true });
-  const tep = path.join(ra, "tep");
-  const st2 = lstat(tep);
-  if (st2 && !st2.isDirectory()) fs.rmSync(tep, { recursive: true, force: true });
-  fs.mkdirSync(tep, { recursive: true });
-  return tep;
+  fs.rmSync(path.join(ra, "package.json"), { force: true, recursive: true });
+  const laThuMuc = (ten) => {
+    const f = path.join(ra, ten);
+    const st2 = lstat(f);
+    if (st2 && !st2.isDirectory()) fs.rmSync(f, { recursive: true, force: true });
+    fs.mkdirSync(f, { recursive: true });
+    return f;
+  };
+  laThuMuc(".npmrc");
+  return laThuMuc("tep");
 }
 
 // Hai máy chủ MCP dùng chung cho mọi AI: Playwright (trình duyệt) và Windows-MCP (chuột, bàn phím, màn hình).
@@ -845,10 +861,22 @@ function mayChuMcp(ctx, thuMucApp, tuyChon) {
   const win = tc.nenTang === "win32";
   // Windows: npx là file .cmd nên chạy qua cmd.exe, mà cmd.exe (và việc tìm "cmd") mặc định tìm lệnh trong thư mục hiện
   // tại TRƯỚC PATH: gọi cmd.exe bằng đường dẫn tuyệt đối và đặt NoDefaultCurrentDirectoryInExePath (xem bên dưới).
-  if (ctx.mayTinh?.trinhDuyet) {
+  const gocChay = ctx.mayTinh?.trinhDuyet ? thuMucChayTrinhDuyet(thuMucApp, tc) : null;
+  // ✏️ Sửa file: AI ghi được vào thư mục làm việc (và thư mục phụ). Nếu đó là thư mục CHA của dữ liệu app (vd. thư mục người
+  // dùng C:\Users\…), AI cắm được <thư mục>\node_modules\.bin\node.cmd — npm đặt node_modules\.bin của mọi thư mục cha lên
+  // PATH khi chạy máy chủ trình duyệt → lệnh tùy ý ngoài sandbox. Lượt đó không bật 🌐 (báo rõ trong phòng).
+  const chuaDuLieuApp = gocChay && ctx.quyen === "sua" ? [ctx.cwd, ...(ctx.thuMucThem || [])].find((d) => d && laChaHoacChinh(d, gocChay, win)) : null;
+  const vuongTd = !ctx.mayTinh?.trinhDuyet
+    ? ""
+    : !gocChay
+      ? "⚠️ Lượt này AI không có 🌐 Trình duyệt: thư mục dữ liệu của Windows nằm trên ổ mạng và không có thư mục cục bộ (%LOCALAPPDATA%) để chạy trình duyệt an toàn."
+      : chuaDuLieuApp
+        ? `⚠️ Lượt này AI không có 🌐 Trình duyệt: thư mục làm việc (${chuaDuLieuApp}) chứa cả dữ liệu của app, nên ở ✏️ Sửa file AI có thể cài lệnh chạy lúc mở trình duyệt. Chọn một thư mục con (vd. Documents\\dự án), hoặc dùng 👁 Chỉ đọc / ⚡ Toàn quyền.`
+        : "";
+  if (vuongTd) ctx.thongBao = ctx.thongBao ? `${ctx.thongBao}\n${vuongTd}` : vuongTd;
+  if (ctx.mayTinh?.trinhDuyet && !vuongTd) {
     const maPhong = String(ctx.phongId || "chung").replace(/[^\w-]/g, "");
     const hoSo = path.join(thuMucApp, "trinh-duyet", maPhong);
-    const gocChay = thuMucChayTrinhDuyet(thuMucApp, tc);
     // Thư mục "ra" của phòng: ở 👁 / ✏️ là nơi DUY NHẤT máy chủ trình duyệt được ghi file (ảnh chụp, nhật ký, và mọi
     // tham số `filename` AI truyền vào). Xem chuanBiThuMucRa.
     const ra = path.join(gocChay, `${maPhong}-ra`);
@@ -881,7 +909,9 @@ function mayChuMcp(ctx, thuMucApp, tuyChon) {
       String(RA_TOI_DA),
     ];
     // 👁 / ✏️: chạy npx với thư mục hiện tại = ra (không phải thư mục phòng). ⚡ Toàn quyền: giữ thư mục hiện tại của CLI
-    // (thư mục phòng) — CLI không khai roots (Codex) thì Playwright lấy thư mục hiện tại làm workspace.
+    // (thư mục phòng) — CLI không khai roots (Codex) thì Playwright lấy thư mục hiện tại làm workspace. Ở ⚡ chỉ gói
+    // @playwright/mcp và .npmrc được tách khỏi thư mục phòng (--prefix); node_modules\.bin của thư mục phòng và các thư mục
+    // cha vẫn nằm trên PATH của npm — chấp nhận vì ở ⚡ AI vốn chạy được mọi lệnh trong thư mục đó.
     // Windows: qua cmd.exe theo đường dẫn tuyệt đối; /d bỏ AutoRun; NoDefaultCurrentDirectoryInExePath để cmd (và cmd con
     // của npx.cmd) không tìm lệnh trong thư mục hiện tại; npm_config_prefix (biến môi trường thắng .npmrc của dự án) để
     // npx.cmd không bị .npmrc lạ trỏ sang npx-cli.js khác.
@@ -1441,9 +1471,10 @@ const ENGINE = {
         if (datSoAgent && banMoi) t.push(...thamSoGioiHanCodex(ctx.gioiHanAgent));
       }
       if ((ctx.quyen === "chat" || datSoAgent) && ctx.phienBan && !banMoi) {
-        ctx.thongBao = `⚠️ Codex CLI trên máy là bản cũ (${ctx.phienBan.join(".")}) nên ${
+        const cu = `⚠️ Codex CLI trên máy là bản cũ (${ctx.phienBan.join(".")}) nên ${
           ctx.quyen === "chat" ? "app chưa tắt hẳn được agent con của nó ở 💬 Chỉ trò chuyện" : "chưa nhận số agent chạy song song của phòng"
         } (cần bản 0.145 trở lên). Vào Kết nối AI, bấm Cài đặt để cập nhật.`;
+        ctx.thongBao = ctx.thongBao ? `${ctx.thongBao}\n${cu}` : cu;
       }
       const cam = new Map(congCuMcpCam(ctx));
       const boMayChu = [];
