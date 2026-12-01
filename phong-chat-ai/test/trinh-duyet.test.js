@@ -384,8 +384,15 @@ function cdpGia(moiTruong) {
   return c;
 }
 
+// Thư mục tạm của các môi trường giả: xóa cả khi test đỏ giữa chừng.
+const thuMucTam = [];
+test.after(() => {
+  for (const d of thuMucTam) fs.rmSync(d, { recursive: true, force: true });
+});
+
 function dungMoiTruong({ coFile = true, thoatKhiDong = true, phong = null, caiDat = null } = {}) {
   const thuMucApp = fs.mkdtempSync(path.join(os.tmpdir(), "pca-td-"));
+  thuMucTam.push(thuMucApp);
   const fileGia = path.join(thuMucApp, "trinh-duyet-gia");
   fs.writeFileSync(fileGia, "");
   const m = {
