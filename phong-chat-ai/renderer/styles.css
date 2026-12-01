@@ -172,11 +172,21 @@
 :root[data-chat-lieu="kinh"] .thanh-chia {
   background: transparent;
 }
+/* bảng Trình duyệt của AI: tấm kính bo góc như thanh bên; trình phát nhạc nằm trên thanh bên kính: nền trong mờ nhẹ,
+   không blur lần hai */
+:root[data-chat-lieu="kinh"] .ngan-trinh-duyet {
+  border: 0;
+  border-radius: var(--bo-kinh);
+}
+:root[data-chat-lieu="kinh"] #trinh-nhac .tn {
+  background: color-mix(in oklab, var(--nen-the) 55%, transparent);
+  border-color: var(--kinh-vien-duoi);
+}
 
 /* bề mặt kính — KHÔNG đổi position ở đây (.popover fixed, .nut-cuon-cuoi absolute, .ngan-tac-vu absolute khi khung hẹp);
-   CSS nền đặt sẵn position:relative cho .thanh-ben, .thong-bao-nho, .trinh-nhac, .tdv-thanh để ::before bám đúng.
+   CSS nền đặt sẵn position:relative cho .thanh-ben, .ngan-tac-vu, .thong-bao-nho, .ngan-trinh-duyet để ::before bám đúng.
    Phần cuộn nằm BÊN TRONG (#ds-phong, .ntv-ds) để viền ::before không trôi theo nội dung. */
-:root[data-chat-lieu="kinh"] :is(.thanh-ben, .ngan-tac-vu, .soan, .popover, .thong-bao-nho, .trinh-nhac, .nut-cuon-cuoi, .tdv-thanh) {
+:root[data-chat-lieu="kinh"] :is(.thanh-ben, .ngan-tac-vu, .soan, .popover, .thong-bao-nho, .ngan-trinh-duyet, .nut-cuon-cuoi) {
   isolation: isolate;
   border-color: transparent;
   background:
@@ -189,15 +199,15 @@
     inset 0 -1px 0 var(--kinh-vien-duoi),
     var(--kinh-bong);
 }
-:root[data-chat-lieu="kinh"] :is(.popover, .thong-bao-nho, .trinh-nhac, .nut-cuon-cuoi) {
+:root[data-chat-lieu="kinh"] :is(.popover, .thong-bao-nho, .nut-cuon-cuoi) {
   -webkit-backdrop-filter: blur(var(--kinh-mo-nho)) saturate(var(--kinh-bao-hoa)) brightness(var(--kinh-sang));
   backdrop-filter: blur(var(--kinh-mo-nho)) saturate(var(--kinh-bao-hoa)) brightness(var(--kinh-sang));
 }
-:root[data-chat-lieu="kinh"] :is(.soan, .trinh-nhac) {
+:root[data-chat-lieu="kinh"] .soan {
   border-radius: 26px; /* viên thuốc; nút bên trong: 26 − 6 = 20px (đồng tâm) */
 }
 /* viền bắt sáng 1px (mask XOR) — các phần tử này chưa dùng ::before */
-:root[data-chat-lieu="kinh"] :is(.thanh-ben, .ngan-tac-vu, .soan, .popover, .thong-bao-nho, .trinh-nhac, .nut-cuon-cuoi, .tdv-thanh)::before {
+:root[data-chat-lieu="kinh"] :is(.thanh-ben, .ngan-tac-vu, .soan, .popover, .thong-bao-nho, .ngan-trinh-duyet, .nut-cuon-cuoi)::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -222,7 +232,7 @@
 }
 
 /* tự tắt & trợ năng */
-:root[data-chat-lieu="kinh"][data-kinh="tat"] :is(.thanh-ben, .ngan-tac-vu, .soan, .popover, .thong-bao-nho, .trinh-nhac, .nut-cuon-cuoi, .tdv-thanh) {
+:root[data-chat-lieu="kinh"][data-kinh="tat"] :is(.thanh-ben, .ngan-tac-vu, .soan, .popover, .thong-bao-nho, .ngan-trinh-duyet, .nut-cuon-cuoi) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
@@ -236,7 +246,7 @@
     --kinh-to: var(--kinh-to-dac);
     --kinh-soi: transparent;
   }
-  :root[data-chat-lieu="kinh"] :is(.thanh-ben, .ngan-tac-vu, .soan, .popover, .thong-bao-nho, .trinh-nhac, .nut-cuon-cuoi, .tdv-thanh, .lop-phu) {
+  :root[data-chat-lieu="kinh"] :is(.thanh-ben, .ngan-tac-vu, .soan, .popover, .thong-bao-nho, .ngan-trinh-duyet, .nut-cuon-cuoi, .lop-phu) {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
@@ -255,7 +265,7 @@
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
-  :root[data-chat-lieu="kinh"] :is(.thanh-ben, .ngan-tac-vu, .soan, .popover, .thong-bao-nho, .trinh-nhac, .nut-cuon-cuoi, .tdv-thanh, .hop) {
+  :root[data-chat-lieu="kinh"] :is(.thanh-ben, .ngan-tac-vu, .soan, .popover, .thong-bao-nho, .ngan-trinh-duyet, .nut-cuon-cuoi, .hop) {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
     background: Canvas;
@@ -263,7 +273,7 @@
     border: 1px solid CanvasText;
     box-shadow: none;
   }
-  :root[data-chat-lieu="kinh"] :is(.thanh-ben, .ngan-tac-vu, .soan, .popover, .thong-bao-nho, .trinh-nhac, .nut-cuon-cuoi, .tdv-thanh)::before {
+  :root[data-chat-lieu="kinh"] :is(.thanh-ben, .ngan-tac-vu, .soan, .popover, .thong-bao-nho, .ngan-trinh-duyet, .nut-cuon-cuoi)::before {
     display: none;
   }
 }
