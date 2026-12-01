@@ -271,7 +271,7 @@
     if (laKhe) khoi.id = "trinh-nhac";
     khoi.innerHTML = `<div class="tn" role="group" aria-label="Nhạc đang phát trên trình duyệt">
         <div class="tn-anh" aria-hidden="true">${ICON.nhac}</div>
-        <div class="tn-chu"><div class="tn-ten"></div><div class="tn-phu"></div></div>
+        <div class="tn-chu"><div class="tn-ten"></div><div class="tn-phu"><span class="tn-nghe-si"></span><span class="tn-nguon"></span></div></div>
         <div class="tn-nut">
           <button type="button" class="tn-lui" aria-label="Bài trước" title="Bài trước">${ICON.lui}</button>
           <button type="button" class="tn-doi" aria-label="Tạm dừng" title="Tạm dừng">${ICON.dung}</button>
@@ -280,7 +280,7 @@
       </div>
       <div class="tn-hang-phu" hidden><span class="tn-dem"></span><button type="button" class="tn-tat-het" title="Tạm dừng mọi nguồn đang phát">${ICON.dung}<span>Tắt hết</span></button></div>`;
     const $ = (s) => khoi.querySelector(s);
-    const t = { khoi, tn: $(".tn"), anh: $(".tn-anh"), ten: $(".tn-ten"), phu: $(".tn-phu"), lui: $(".tn-lui"), doi: $(".tn-doi"), tiep: $(".tn-tiep"), hangPhu: $(".tn-hang-phu"), dem: $(".tn-dem"), tatHet: $(".tn-tat-het"), phienId: null, dangPhat: true, src: "" };
+    const t = { khoi, tn: $(".tn"), anh: $(".tn-anh"), ten: $(".tn-ten"), phu: $(".tn-phu"), ngheSi: $(".tn-nghe-si"), nguon: $(".tn-nguon"), lui: $(".tn-lui"), doi: $(".tn-doi"), tiep: $(".tn-tiep"), hangPhu: $(".tn-hang-phu"), dem: $(".tn-dem"), tatHet: $(".tn-tat-het"), phienId: null, dangPhat: null, src: "" };
     t.lui.addEventListener("click", () => bam(t, "lui"));
     t.doi.addEventListener("click", () => bam(t, "doi"));
     t.tiep.addEventListener("click", () => bam(t, "tiep"));
@@ -293,9 +293,11 @@
     const ten = p.tieuDe || "Không rõ tên bài";
     datChu(t.ten, ten);
     datThuocTinh(t.ten, "title", ten);
-    const phu = [p.ngheSi, tenNguon(p, cd)].filter(Boolean).join(" · ");
-    datChu(t.phu, phu);
-    datThuocTinh(t.phu, "title", phu);
+    // "nghệ sĩ · Chrome": tên nghệ sĩ co lại (…), tên trình duyệt luôn thấy.
+    const nguon = tenNguon(p, cd);
+    datChu(t.ngheSi, p.ngheSi || "");
+    datChu(t.nguon, p.ngheSi ? ` · ${nguon}` : nguon);
+    datThuocTinh(t.phu, "title", [p.ngheSi, nguon].filter(Boolean).join(" · "));
     const dangPhat = p.trangThai === "Playing";
     if (t.dangPhat !== dangPhat) {
       t.dangPhat = dangPhat;
@@ -394,11 +396,17 @@
       "pointerdown",
       (e) => {
         popMoKhiBam = !!(popGoc?.isConnected && nutNoi.contains(e.target));
-        setTimeout(capNhatMoRong, 0);
       },
       true,
     );
-    window.addEventListener("keydown", (e) => e.key === "Escape" && setTimeout(capNhatMoRong, 0), true);
+    // Popover đóng (bấm ra ngoài, Esc, PCA.dongPopover…) = nó rời <body>: cập nhật aria-expanded ngay (microtask).
+    new MutationObserver(() => {
+      if (popGoc && !popGoc.isConnected) {
+        popGoc = null;
+        trinhPop = null;
+      }
+      capNhatMoRong();
+    }).observe(document.body, { childList: true });
     nutNoi.addEventListener("click", () => {
       if (popMoKhiBam) {
         popMoKhiBam = false;
@@ -478,6 +486,7 @@
     const bangKhung = goc.querySelector(".nhac-bang-khung");
     const demPhien = goc.querySelector(".nhac-dem-phien");
     const loiQuet = goc.querySelector(".nhac-loi-quet");
+    const chanDoan = goc.querySelector(".nhac-chan-doan");
     let htmlBang = null;
 
     const veNoiDung = () => {
@@ -493,6 +502,7 @@
       if (dongTT.dataset.loai !== tt.loai) dongTT.dataset.loai = tt.loai;
       datAn(nutThuLai, !tt.thuLai);
       datChu(demPhien, cd.bat && phien.length ? `· ${phien.length} phiên` : "");
+      datAn(chanDoan, !cd.bat); // tắt: không có gì để chẩn đoán
       let html;
       if (!cd.bat) html = `<p class="nhac-trong">Đang tắt.</p>`;
       else if (!phien.length) {
