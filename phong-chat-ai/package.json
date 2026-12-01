@@ -37,6 +37,12 @@
       "renderer/**",
       "package.json"
     ],
+    "extraResources": [
+      {
+        "from": "nhac-windows.ps1",
+        "to": "nhac-windows.ps1"
+      }
+    ],
     "extraFiles": [
       {
         "from": "HUONG-DAN.txt",

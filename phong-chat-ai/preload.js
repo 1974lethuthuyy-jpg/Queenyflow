@@ -52,7 +52,14 @@ contextBridge.exposeInMainWorld("api", {
   datChuDe: goi("giao-dien:chu-de"),
 
   // <mo-dun-nhac> điều khiển nhạc Chrome / Cốc Cốc (nhac-windows.js)
-  nhac: null,
+  nhac: {
+    batDau: (yc) => ipcRenderer.invoke("nhac:bat-dau", yc), // ({ thuLai }) → { hoTro, ly }
+    lenh: (yc) => ipcRenderer.invoke("nhac:lenh", yc), // ({ lenh, phien | chiId }) → { ok, loi, soDung? }
+    dung: goi("nhac:dung"),
+    onTrangThai: (cb) => nghe("nhac:trang-thai", cb), // { phien: [{ id, tieuDe, ngheSi, trangThai, nguon, … }] }
+    onAnh: (cb) => nghe("nhac:anh", cb), // { id, khoa, src } — ảnh bìa (data: URL)
+    onTinhTrang: (cb) => nghe("nhac:tinh-trang", cb), // { tinhTrang, ma, chiTiet, … }
+  },
   // </mo-dun-nhac>
 
   // <mo-dun-trinh-duyet> trình duyệt riêng của phòng (trinh-duyet.js)

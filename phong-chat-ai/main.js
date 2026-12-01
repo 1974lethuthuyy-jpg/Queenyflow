@@ -33,6 +33,7 @@ const cli = require("./cli");
 const moPhong = require("./main-mo-phong");
 
 const hanMuc = require("./han-muc");
+const { chuanHoaCaiDatNhac } = require("./nhac-windows"); // caiDat.nhac: trình phát nhạc Chrome / Cốc Cốc
 
 let dich = null;
 function dichVu() {
@@ -52,6 +53,8 @@ const DU_LIEU_MAC_DINH = {
     tenNguoiDung: "Bạn",
     dich: { nguon: "ollama", diaChi: "http://127.0.0.1:11434", model: "qwen3:8b", ai: "claude", modelAi: "", dichTrongCode: false, tuDong: false },
     giaoDien: { chuDe: "toi", mauNhan: "tim", mauNhanTuChon: "#8b7bff", nenToi: "#0b0d14", nenSang: "#f4f5fa", coChu: 15, matDo: "thoang", kieuTin: "bong-bong", thanhBen: true, banMau: 2 },
+    // Nhạc: { bat, nguon: { chrome, coccoc, edge, pwa, khac }, ghim: { <AUMID>: "chrome" | "coccoc" } } (nhac-windows.js).
+    nhac: chuanHoaCaiDatNhac(null),
     // Chạy ngầm: chayNgam, thongBaoKhiAn, moCungWindows, daBaoChayNgam (tiến trình chính giữ bản gốc, xem "chạy ngầm").
     ...chayNgam.MAC_DINH,
   },
@@ -113,6 +116,7 @@ function docDuLieu() {
       ...d.caiDat,
       dich: { ...DU_LIEU_MAC_DINH.caiDat.dich, ...(d.caiDat?.dich || {}) },
       giaoDien: chuanHoaGiaoDien(d.caiDat?.giaoDien),
+      nhac: chuanHoaCaiDatNhac(d.caiDat?.nhac),
       // Dữ liệu cũ chưa có (hoặc hỏng): chạy ngầm bật, thông báo bật, mở cùng Windows tắt.
       ...chayNgam.chuanHoaCaiDat(d.caiDat),
       ai: {},
