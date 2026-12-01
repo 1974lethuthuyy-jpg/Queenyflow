@@ -543,6 +543,25 @@ test("damBao: tắt 🌐 (đóng phòng) hay app thoát trong lúc trình duyệ
   }
 });
 
+test("damBao: ✏️ với thư mục làm việc là thư mục cha của dữ liệu app → không mở trình duyệt (cli.js cũng không bật máy chủ)", async () => {
+  const m = dungMoiTruong();
+  const cha = path.dirname(m.thuMucApp);
+  for (const [quyen, thuMuc, thuMucThem, moi] of [
+    ["sua", cha, [], false],
+    ["sua", m.thuMucApp, [], false],
+    ["sua", path.join(m.thuMucApp, "phong-trong"), [cha], false],
+    ["sua", path.join(m.thuMucApp, "phong-trong"), [], true],
+    ["doc", cha, [], true],
+  ]) {
+    const truoc = m.tienTrinh.length;
+    const kq = await td.damBao({ id: "p1", quyen, thuMuc, thuMucThem, mayTinh: { trinhDuyet: true } }, { cauHinh: { engine: "claude" } });
+    assert.equal(m.tienTrinh.length > truoc || td._trangThai().chay.size > 0, moi, `${quyen} ${thuMuc} ${thuMucThem}`);
+    assert.equal(!!kq.cdp, moi);
+    kq.xong();
+  }
+  m.don();
+});
+
 test("xóa phòng: đóng trình duyệt của phòng rồi xóa hồ sơ Edge / Chrome / Cốc Cốc và thư mục ra; phòng khác không đụng", async () => {
   const m = dungMoiTruong();
   const goc = path.join(m.thuMucApp, "trinh-duyet");

@@ -852,6 +852,25 @@ function chuanBiThuMucRa(ra) {
   return laThuMuc("tep");
 }
 
+// Lý do lượt này KHÔNG được bật máy chủ trình duyệt dù phòng bật 🌐 ("" = được). ctx: { quyen, cwd, thuMucThem, mayTinh }.
+// Dùng cả ở tiến trình chính (trinh-duyet.js damBao: khỏi mở trình duyệt vô ích).
+//  - không có thư mục chạy cục bộ dùng được (AppData trên ổ mạng, không có %LOCALAPPDATA%);
+//  - ✏️ Sửa file: AI ghi được vào thư mục làm việc (và thư mục phụ). Nếu đó là thư mục CHA của dữ liệu app (vd. thư mục
+//    người dùng C:\Users\…), AI cắm được <thư mục>\node_modules\.bin\node.cmd — npm đặt node_modules\.bin của mọi thư mục
+//    cha lên PATH khi chạy máy chủ trình duyệt → lệnh tùy ý ngoài sandbox.
+function lyDoChanTrinhDuyet(ctx, thuMucApp, tuyChon) {
+  if (!ctx?.mayTinh?.trinhDuyet || ctx.quyen === "chat") return "";
+  const tc = { nenTang: process.platform, env: process.env, ...(tuyChon || {}) };
+  const gocChay = thuMucChayTrinhDuyet(thuMucApp, tc);
+  if (!gocChay) return "⚠️ Lượt này AI không có 🌐 Trình duyệt: thư mục dữ liệu của Windows nằm trên ổ mạng và không có thư mục cục bộ (%LOCALAPPDATA%) để chạy trình duyệt an toàn.";
+  if (ctx.quyen !== "sua") return "";
+  const win = tc.nenTang === "win32";
+  const cha = [ctx.cwd, ...(ctx.thuMucThem || [])].find((d) => typeof d === "string" && d && laChaHoacChinh(d, gocChay, win));
+  return cha
+    ? `⚠️ Lượt này AI không có 🌐 Trình duyệt: thư mục làm việc (${cha}) chứa cả dữ liệu của app, nên ở ✏️ Sửa file AI có thể cài lệnh chạy lúc mở trình duyệt. Chọn một thư mục con (vd. Documents\\dự án), hoặc dùng 👁 Chỉ đọc / ⚡ Toàn quyền.`
+    : "";
+}
+
 // Hai máy chủ MCP dùng chung cho mọi AI: Playwright (trình duyệt) và Windows-MCP (chuột, bàn phím, màn hình).
 // tuyChon (cho kiểm thử): { nenTang, env }.
 function mayChuMcp(ctx, thuMucApp, tuyChon) {
@@ -862,17 +881,7 @@ function mayChuMcp(ctx, thuMucApp, tuyChon) {
   // Windows: npx là file .cmd nên chạy qua cmd.exe, mà cmd.exe (và việc tìm "cmd") mặc định tìm lệnh trong thư mục hiện
   // tại TRƯỚC PATH: gọi cmd.exe bằng đường dẫn tuyệt đối và đặt NoDefaultCurrentDirectoryInExePath (xem bên dưới).
   const gocChay = ctx.mayTinh?.trinhDuyet ? thuMucChayTrinhDuyet(thuMucApp, tc) : null;
-  // ✏️ Sửa file: AI ghi được vào thư mục làm việc (và thư mục phụ). Nếu đó là thư mục CHA của dữ liệu app (vd. thư mục người
-  // dùng C:\Users\…), AI cắm được <thư mục>\node_modules\.bin\node.cmd — npm đặt node_modules\.bin của mọi thư mục cha lên
-  // PATH khi chạy máy chủ trình duyệt → lệnh tùy ý ngoài sandbox. Lượt đó không bật 🌐 (báo rõ trong phòng).
-  const chuaDuLieuApp = gocChay && ctx.quyen === "sua" ? [ctx.cwd, ...(ctx.thuMucThem || [])].find((d) => d && laChaHoacChinh(d, gocChay, win)) : null;
-  const vuongTd = !ctx.mayTinh?.trinhDuyet
-    ? ""
-    : !gocChay
-      ? "⚠️ Lượt này AI không có 🌐 Trình duyệt: thư mục dữ liệu của Windows nằm trên ổ mạng và không có thư mục cục bộ (%LOCALAPPDATA%) để chạy trình duyệt an toàn."
-      : chuaDuLieuApp
-        ? `⚠️ Lượt này AI không có 🌐 Trình duyệt: thư mục làm việc (${chuaDuLieuApp}) chứa cả dữ liệu của app, nên ở ✏️ Sửa file AI có thể cài lệnh chạy lúc mở trình duyệt. Chọn một thư mục con (vd. Documents\\dự án), hoặc dùng 👁 Chỉ đọc / ⚡ Toàn quyền.`
-        : "";
+  const vuongTd = lyDoChanTrinhDuyet(ctx, thuMucApp, tc);
   if (vuongTd) ctx.thongBao = ctx.thongBao ? `${ctx.thongBao}\n${vuongTd}` : vuongTd;
   if (ctx.mayTinh?.trinhDuyet && !vuongTd) {
     const maPhong = String(ctx.phongId || "chung").replace(/[^\w-]/g, "");
@@ -2485,6 +2494,7 @@ module.exports = {
   dungTienTrinh,
   mayChuMcp,
   thuMucChayTrinhDuyet,
+  lyDoChanTrinhDuyet,
   lenhCua,
   engineCua,
   lenhTuFileChon,

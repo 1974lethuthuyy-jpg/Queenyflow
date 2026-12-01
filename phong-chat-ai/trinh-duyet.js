@@ -702,6 +702,9 @@ async function xoaDuLieuPhong(phongId) {
 async function damBao(phong, { cauHinh, onSuKien } = {}) {
   const sach = lamSachPhong(phong);
   if (!ngc || !canTrinhDuyet(sach, cauHinh)) return { phong: sach, cdp: null, xong: boQua };
+  // cli.js sẽ không bật máy chủ trình duyệt lượt này (✏️ với thư mục làm việc chứa dữ liệu app…): khỏi mở trình duyệt.
+  const chan = cli.lyDoChanTrinhDuyet({ quyen: sach.quyen, cwd: sach.thuMuc, thuMucThem: sach.thuMucThem, mayTinh: sach.mayTinh }, ngc.thuMucApp(), { nenTang: pt.nenTang, env: pt.env });
+  if (chan) return { phong: sach, cdp: null, xong: boQua };
   const phongId = sach.id;
   try {
     const muc = await moTrinhDuyet(phongId);
