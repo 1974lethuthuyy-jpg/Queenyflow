@@ -748,7 +748,7 @@ ipcMain.handle("ai:chon-lenh", async (_e, id) => {
   const eng = cli.engineCua(cauHinh);
   const win = process.platform === "win32";
   const kq = await dialog.showOpenDialog(cuaSoChinh, {
-    title: `Chọn file chạy ${eng.ten}${win ? ` (${eng.lenh}.exe)` : ""}`,
+    title: `Chọn file chạy ${eng.ten}${win ? ` (${eng.tenFileWindows || `${eng.lenh}.exe`})` : ""}`,
     defaultPath: app.getPath("home"),
     properties: ["openFile", "dontAddToRecent"],
     filters: win

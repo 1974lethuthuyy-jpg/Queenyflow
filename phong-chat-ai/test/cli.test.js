@@ -264,6 +264,70 @@ test("kiemTra phân biệt: không tìm thấy lệnh / tìm thấy mà chạy l
   assert.deepEqual([tot.daCai, tot.phienBan, tot.khongThay, tot.loi], [true, "2.1.400 (Claude Code)", false, ""]);
 });
 
+test("kiemTra: file có thật nhưng lệnh/trình thông dịch bên trong không có (mã 127, 9009) → 'tìm thấy mà chạy lỗi', kèm dòng lỗi", async () => {
+  // vd. shim gọi node mà máy chưa có Node.js, file .bat tự viết gọi chương trình đã gỡ: file app tìm được vẫn ở đó
+  // (title "File đã thử: …"), nên không được nói "Chưa thấy … trên máy" (HUONG-DAN: "Chưa thấy" = không tìm ra file).
+  const thieu = taoGia("cc-thieu-ben-trong", `process.stderr.write("/usr/bin/env: 'node': No such file or directory\\n");process.exit(127);`);
+  const kq = await cli.kiemTra({ engine: "claude", lenh: thieu });
+  assert.equal(kq.daCai, false);
+  assert.equal(kq.khongThay, false, JSON.stringify(kq));
+  assert.equal(kq.loi, "/usr/bin/env: 'node': No such file or directory");
+  assert.ok(kq.duongDan);
+});
+
+test("kiemTra: file có thật nhưng không khởi chạy được (ENOENT vì trình thông dịch trong #! không có) → 'tìm thấy mà chạy lỗi'", async () => {
+  const f = path.join(tam, "cc-thong-dich-mat");
+  fs.writeFileSync(f, "#!/khong/co/trinh-thong-dich-nay\necho 2.1.400\n");
+  fs.chmodSync(f, 0o755);
+  const kq = await cli.kiemTra({ engine: "claude", lenh: f });
+  assert.equal(kq.daCai, false);
+  assert.equal(kq.khongThay, false, JSON.stringify(kq));
+  assert.match(kq.loi, /ENOENT/);
+  assert.equal(kq.duongDan, f);
+  // File không có thật (đường dẫn hay tên lệnh) thì vẫn là "không thấy".
+  assert.equal((await cli.kiemTra({ engine: "claude", lenh: path.join(tam, "khong-co", "claude") })).khongThay, true);
+  assert.equal((await cli.kiemTra({ engine: "claude", lenh: "lenh-khong-co-xyz-123" })).khongThay, true);
+});
+
+test("Shim npm (Codex / Gemini CLI) tìm thấy nhưng máy không có Node.js: báo thiếu Node.js, không nói 'Chưa thấy' / 'chưa được cài'", async () => {
+  // Windows: shim codex.cmd có, node.exe không thấy ở đâu → giaiShim trả { file: "node", thamSoDau: [codex.js] }.
+  const js = path.join(tam, "codex-can-node.js");
+  fs.writeFileSync(js, "console.log('codex-cli 0.150.0')");
+  const rong = fs.mkdtempSync(path.join(tam, "khong-co-node-"));
+  const pathCu = process.env.PATH;
+  process.env.PATH = rong;
+  try {
+    const kq = await cli.kiemTra({ engine: "codex", lenh: `node ${JSON.stringify(js)}` });
+    assert.equal(kq.daCai, false);
+    assert.equal(kq.khongThay, false, JSON.stringify(kq));
+    assert.match(kq.loi, /chưa có Node\.js/);
+    assert.equal(kq.duongDan, js, "hover: file của công cụ, không phải 'node'");
+    // Lượt chat / Thử kết nối: "spawn node ENOENT" được giải thích là thiếu Node.js (Cài đặt bằng npm cũng cần Node.js).
+    const chat = await hoi("codex", `node ${JSON.stringify(js)}`);
+    assert.equal(chat.ok, false);
+    assert.match(chat.text, /chưa có Node\.js/);
+    assert.match(chat.text, /nodejs\.org/);
+    assert.doesNotMatch(chat.text, /chưa được cài/);
+    // Lệnh khác không có: vẫn "chưa được cài"; lệnh "node" không kèm script: vẫn "không thấy".
+    assert.match((await hoi("codex", "lenh-khong-co-abc")).text, /chưa được cài/);
+    assert.equal((await cli.kiemTra({ engine: "codex", lenh: "node" })).khongThay, true);
+  } finally {
+    process.env.PATH = pathCu;
+  }
+});
+
+test("kiemTra: chương trình in không ngừng (chọn nhầm file) không làm bộ nhớ của app phình theo", async () => {
+  // 60 MB ra stdout rồi thoát lỗi. Giữ hết thì tiến trình phình thêm hơn 150 MB; chỉ giữ phần đầu thì vài MB.
+  const lu = taoGia("cc-lu", `const b=Buffer.alloc(1<<20,97);let n=0;const g=()=>{while(n<60){n++;if(!process.stdout.write(b))return process.stdout.once("drain",g);}process.exit(1);};g();`);
+  const truoc = process.memoryUsage().rss;
+  const kq = await cli.kiemTra({ engine: "claude", lenh: lu });
+  const tang = (process.memoryUsage().rss - truoc) / 1e6;
+  assert.equal(kq.daCai, false);
+  assert.equal(kq.khongThay, false);
+  assert.equal(kq.phienBan, "a".repeat(80));
+  assert.ok(tang < 60, `bộ nhớ tăng ${Math.round(tang)} MB`);
+});
+
 test("Lỗi thiếu Git for Windows của Claude Code: giải thích bằng tiếng Việt, chỉ chỗ tải", async () => {
   const thieuGit = taoGia(
     "cc-thieu-git",
@@ -276,6 +340,89 @@ test("Lỗi thiếu Git for Windows của Claude Code: giải thích bằng ti�
   assert.doesNotMatch(kq.text, /chưa được cài/, "không nhầm thành chưa cài Claude Code");
 });
 
+test("Lỗi shell của Claude Code trên Windows: Git for Windows là tùy chọn (từ 2.1.120) — giải thích đúng từng trường hợp", async () => {
+  const loiCua = async (ten, stderr) => {
+    const f = taoGia(ten, `process.stderr.write(${JSON.stringify(stderr)});process.exit(1);`);
+    const kq = await hoi("claude", f);
+    assert.equal(kq.ok, false);
+    return kq.text;
+  };
+  // (a) Bản hiện tại (nguyên văn trong Claude Code 2.1.332): không thấy cả PowerShell lẫn Git Bash.
+  const moi = await loiCua(
+    "cc-shell-moi",
+    "Claude Code on Windows requires either Git for Windows (for bash) or PowerShell. Install one of:\n  - Git for Windows: https://git-scm.com/downloads/win\n  - PowerShell 7: https://aka.ms/powershell\nOr set CLAUDE_CODE_GIT_BASH_PATH to your bash.exe location.\n",
+  );
+  assert.match(moi, /PowerShell/);
+  assert.ok(moi.includes("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\"), moi);
+  assert.match(moi, /https:\/\/aka\.ms\/powershell/);
+  assert.match(moi, /Git for Windows/);
+  assert.match(moi, /\*\*Thử kết nối\*\*/);
+  assert.doesNotMatch(moi, /cần \*\*Git for Windows\*\*|chưa được cài|bản Claude Code này cũ/i, moi);
+  // (b) Bản cũ (trước 2.1.120) còn đòi Git: lên bản mới (không cần Git) hoặc cài Git.
+  const cu = await loiCua(
+    "cc-shell-cu",
+    "Claude Code on Windows requires git-bash (https://git-scm.com/downloads/win). If installed but not in PATH, set environment variable pointing to your bash.exe, similar to: CLAUDE_CODE_GIT_BASH_PATH=C:\\Program Files\\Git\\bin\\bash.exe\n",
+  );
+  assert.match(cu, /trước 2\.1\.120/);
+  assert.match(cu, /\*\*Cài đặt\*\*/);
+  assert.match(cu, /Git for Windows/);
+  assert.match(cu, /https:\/\/git-scm\.com\/downloads\/win/);
+  assert.doesNotMatch(cu, /chưa được cài|PowerShell lẫn/, cu);
+  // (c) Biến CLAUDE_CODE_GIT_BASH_PATH trỏ tới file không có (bản trước 2.1.219 dừng hẳn): sửa / xóa biến, không phải cài Git.
+  const bien = await loiCua("cc-shell-bien", 'Claude Code was unable to find CLAUDE_CODE_GIT_BASH_PATH path "D:\\Git\\bin\\bash.exe"\n');
+  assert.match(bien, /CLAUDE_CODE_GIT_BASH_PATH/);
+  assert.match(bien, /settings\.json/);
+  assert.match(bien, /tắt hẳn app/);
+  assert.doesNotMatch(bien, /git-scm\.com|chưa được cài|trước 2\.1\.120/, bien);
+  // Dòng nhắc tới biến đó trong lỗi KHÁC (vd. cảnh báo bị bỏ qua) không che lời giải thích đúng (chưa đăng nhập).
+  const dangNhap = await loiCua("cc-shell-canh-bao", 'warn: CLAUDE_CODE_GIT_BASH_PATH "D:\\x\\git-bash.exe" is not bash.exe; ignoring it\nInvalid API key · Please run /login\n');
+  assert.match(dangNhap, /chưa đăng nhập/);
+  assert.doesNotMatch(dangNhap, /Git/);
+});
+
+test("Đăng nhập Claude Code: bản cũ chưa có 'claude auth login' (trước 2.1.41) thì mở chính Claude Code; bản mới / chưa rõ bản giữ 'claude auth login'", async () => {
+  // "claude" giả trong một thư mục đứng đầu PATH (lệnh mặc định, không tự đặt đường dẫn).
+  const thuMuc = fs.mkdtempSync(path.join(tam, "dang-nhap-"));
+  const f = path.join(thuMuc, "claude");
+  const datBan = (ban) => {
+    fs.writeFileSync(f, `#!/bin/sh\necho "${ban} (Claude Code)"\n`);
+    fs.chmodSync(f, 0o755);
+  };
+  const pathCu = process.env.PATH;
+  process.env.PATH = `${thuMuc}${path.delimiter}${pathCu}`;
+  try {
+    datBan("2.1.40");
+    const cc = { engine: "claude", lenh: "" };
+    assert.equal(cli.cuaSoLenh("dang-nhap", cc).lenh, "claude auth login", "chưa rõ bản: giữ lệnh mới");
+    assert.equal((await cli.kiemTra(cc)).phienBan, "2.1.40 (Claude Code)");
+    const cu = cli.cuaSoLenh("dang-nhap", cc);
+    assert.equal(cu.lenh, "claude");
+    assert.match(cu.tieuDe, /\/login/);
+    assert.ok(!/"/.test(cu.tieuDe), "tiêu đề nằm trong start \"…\" của cmd.exe");
+    assert.equal(cli.cuaSoLenh("dang-nhap", { engine: "claude", lenh: "claude" }).lenh, "claude", "lệnh = tên mặc định cũng vậy");
+    // Lệnh tự đặt: như cũ (mở chính lệnh đó); Mở terminal không đổi.
+    assert.equal(cli.cuaSoLenh("dang-nhap", { engine: "claude", lenh: f }).lenh, f);
+    assert.equal(cli.cuaSoLenh("terminal", cc).lenh, "claude");
+    datBan("2.1.41");
+    await cli.kiemTra(cc);
+    assert.equal(cli.cuaSoLenh("dang-nhap", cc).lenh, "claude auth login");
+    datBan("10.0.0");
+    await cli.kiemTra(cc);
+    assert.equal(cli.cuaSoLenh("dang-nhap", cc).lenh, "claude auth login");
+    // Đọc phiên bản lỗi (không còn chạy được): quên bản cũ đã biết → chưa rõ bản → giữ lệnh mới.
+    datBan("2.1.12");
+    await cli.kiemTra(cc);
+    assert.equal(cli.cuaSoLenh("dang-nhap", cc).lenh, "claude");
+    fs.writeFileSync(f, "#!/bin/sh\nexit 3\n");
+    assert.equal((await cli.kiemTra(cc)).daCai, false);
+    assert.equal(cli.cuaSoLenh("dang-nhap", cc).lenh, "claude auth login");
+    // Codex / Gemini không bị ảnh hưởng.
+    assert.equal(cli.cuaSoLenh("dang-nhap", { engine: "codex" }).lenh, "codex login");
+  } finally {
+    process.env.PATH = pathCu;
+  }
+});
+
 test("moTaEngine có đủ 4 engine với model và mức nỗ lực", () => {
   const m = cli.moTaEngine();
   for (const k of ["claude", "codex", "gemini-cli", "agy"]) {
@@ -283,6 +430,19 @@ test("moTaEngine có đủ 4 engine với model và mức nỗ lực", () => {
     assert.ok(Array.isArray(m[k].efforts), k);
   }
   assert.equal(m.agy.khongMayTinh, true);
+});
+
+test("Gợi ý file chạy trên Windows (nút Chọn file…) đúng với cách cài từng công cụ", () => {
+  const m = cli.moTaEngine();
+  // Gemini CLI chỉ cài bằng npm (không có gemini.exe); Codex cài bằng nút Cài đặt (npm) là codex.cmd.
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(m).map(([k, e]) => [k, e.tenFileWindows])),
+    { claude: "claude.exe", codex: "codex.cmd hoặc codex.exe", "gemini-cli": "gemini.cmd", agy: "agy.exe" },
+  );
+  for (const [k, e] of Object.entries(cli.ENGINE)) {
+    if (/^npm /.test(e.caiDat)) assert.match(e.tenFileWindows, new RegExp(`\\b${e.lenh}\\.cmd\\b`), `${k}: cài bằng npm thì có ${e.lenh}.cmd`);
+    else assert.match(e.tenFileWindows, new RegExp(`^${e.lenh}\\.exe`), k);
+  }
 });
 
 // ---------------------------------------------------------------- các lỗi từ đợt soát (cli-engines)

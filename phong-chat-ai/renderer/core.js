@@ -441,10 +441,16 @@
   };
 
   // ---------------------------------------------------------------- trạng thái AI (kết nối)
+  // Kết quả của lần kiểm tra cũ về SAU lần mới (lệnh cũ chạy chậm / treo tới 20 giây, người dùng vừa chọn file khác)
+  // không được đè lên trạng thái mới.
+  const lanKiemTraAi = {};
   PCA.kiemTraAi = async (id) => {
+    const lan = (lanKiemTraAi[id] = (lanKiemTraAi[id] || 0) + 1);
     const kq = await window.api.kiemTra(id);
-    PCA.trangThaiAi[id] = kq;
-    PCA.capNhatChamTong();
+    if (lan === lanKiemTraAi[id]) {
+      PCA.trangThaiAi[id] = kq;
+      PCA.capNhatChamTong();
+    }
     return kq;
   };
   PCA.capNhatChamTong = () => {

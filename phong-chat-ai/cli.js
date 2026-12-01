@@ -78,9 +78,12 @@ const HAN_BO_NHO_PATH_MS = 10_000;
 const HAN_BO_NHO_PATH_LOI_MS = 5 * 60_000;
 
 // Lệnh trùng tên nhưng KHÔNG phải công cụ cần tìm.
-// claude.exe trong ...\Microsoft\WindowsApps là alias của app Claude Desktop (chạy sẽ mở Desktop): bỏ hẳn.
+// claude.exe trong ...\Microsoft\WindowsApps là alias của app Claude Desktop (chạy sẽ mở Desktop): bỏ hẳn. Chính app
+// Claude Desktop cũng là claude.exe: %LOCALAPPDATA%\AnthropicClaude\… (bộ cài thường) hoặc C:\Program Files\WindowsApps\…
+// (bản Microsoft Store) — cũng bỏ. (Claude Code mà Desktop tải về nằm trong thư mục dữ liệu của Desktop — %APPDATA%\Claude,
+// %LOCALAPPDATA%\Claude-Data\…, %LOCALAPPDATA%\Packages\…\LocalCache — không bị bỏ; xem thuMucClaudeDesktop.)
 // agy.exe trong ...\Programs\Antigravity là launcher của Antigravity IDE: chỉ dùng khi không còn chỗ nào khác.
-const LOAI_TRU = { claude: /\\Microsoft\\WindowsApps\\/i };
+const LOAI_TRU = { claude: /\\WindowsApps\\|\\AnthropicClaude\\/i };
 const XEP_SAU = { agy: /\\Programs\\Antigravity\\/i };
 
 // Đọc biến môi trường không phân biệt hoa thường (env giả trong kiểm thử là object thường).
@@ -299,67 +302,113 @@ function thuMucBietTruoc(ten, tc) {
     if (phan.every(Boolean)) ds.push(P.join(...phan));
   };
   them(home, ".local", "bin"); // Claude Code (bộ cài gốc: irm https://claude.ai/install.ps1 | iex), uv/uvx
+  const programFiles = b("ProgramFiles") || "C:\\Program Files";
   if (ten === "claude") {
-    const goiWinget = local ? P.join(local, "Microsoft", "WinGet", "Packages") : "";
-    if (goiWinget) for (const d of tc.dsThuMuc(goiWinget)) if (/^Anthropic\.ClaudeCode_/i.test(d)) ds.push(P.join(goiWinget, d));
+    // Có biến HOME khác USERPROFILE (Cygwin/MSYS2, máy công ty…) thì bộ cài gốc của Claude Code cài vào %HOME%\.local\bin
+    // (dù vẫn in ra %USERPROFILE%\.local\bin). Chỉ nhận HOME là đường dẫn Windows đầy đủ (C:\… hoặc \\máy\…).
+    const homeRieng = b("HOME");
+    if (/^(?:[a-z]:[\\/]|\\\\[^\\/])/i.test(homeRieng) && khoaSoSanh(P.normalize(homeRieng)) !== khoaSoSanh(P.normalize(home || "."))) them(homeRieng, ".local", "bin");
+    // WinGet (gói portable): cài cho riêng người dùng, rồi cài cho cả máy (--scope machine).
+    for (const goiWinget of [local ? P.join(local, "Microsoft", "WinGet", "Packages") : "", P.join(programFiles, "WinGet", "Packages")])
+      if (goiWinget) for (const d of dsThuMucCon(goiWinget, tc)) if (/^Anthropic\.ClaudeCode_/i.test(d)) ds.push(P.join(goiWinget, d));
     them(home, ".claude", "local", "node_modules", ".bin"); // bản cài cục bộ đời cũ
   }
   if (ten === "agy") them(local, "agy", "bin"); // Antigravity CLI (irm https://antigravity.google/cli/install.ps1 | iex)
   if (ten === "codex") them(local, "Programs", "OpenAI", "Codex", "bin"); // Codex bộ cài độc lập
   if (ten === "uv" || ten === "uvx") them(home, ".cargo", "bin");
-  // npm -g: prefix tự đặt (biến môi trường hoặc .npmrc), mặc định của bộ cài Node (%APPDATA%\npm), nvm-windows, Volta.
+  // npm -g: prefix tự đặt (biến môi trường hoặc .npmrc), mặc định của bộ cài Node (%APPDATA%\npm), nvm-windows, Volta,
+  // fnm (npm -g cài vào thư mục Node mặc định; thư mục fnm_multishells trong PATH chỉ có ở cửa sổ lệnh đã chạy fnm env).
   if (b("NPM_CONFIG_PREFIX")) ds.push(b("NPM_CONFIG_PREFIX"));
   const tuNpmrc = prefixNpmrc(home, tc);
   if (tuNpmrc) ds.push(tuNpmrc);
   them(appData, "npm");
   if (b("NVM_SYMLINK")) ds.push(b("NVM_SYMLINK"));
-  them(b("ProgramFiles") || "C:\\Program Files", "nodejs");
+  them(programFiles, "nodejs");
   them(local, "Volta", "bin");
-  // WinGet, Scoop (cài cho riêng người dùng)
+  them(b("FNM_DIR") || (appData ? P.join(appData, "fnm") : ""), "aliases", "default");
+  // WinGet (cho riêng người dùng, rồi cho cả máy), Scoop (cài cho riêng người dùng)
   them(local, "Microsoft", "WinGet", "Links");
+  them(programFiles, "WinGet", "Links");
   them(home, "scoop", "shims");
-  // Công cụ cài bằng trình quản lý gói JavaScript khác: pnpm (PNPM_HOME), bun, Yarn.
+  // Công cụ cài bằng trình quản lý gói JavaScript khác: pnpm (pnpm 11: PNPM_HOME\bin; pnpm 10 trở về trước: PNPM_HOME),
+  // bun (BUN_INSTALL_BIN nếu đặt), Yarn.
   if (ten === "claude" || ten === "codex" || ten === "gemini") {
-    if (b("PNPM_HOME")) ds.push(b("PNPM_HOME"));
+    if (b("PNPM_HOME")) ds.push(P.join(b("PNPM_HOME"), "bin"), b("PNPM_HOME"));
+    them(local, "pnpm", "bin");
     them(local, "pnpm");
+    if (b("BUN_INSTALL_BIN")) ds.push(b("BUN_INSTALL_BIN"));
     them(home, ".bun", "bin");
     them(local, "Yarn", "bin");
   }
-  // Cuối cùng: Claude Code do app Claude Desktop tải về và tự cập nhật (chỉ khi không có bản cài riêng nào).
-  if (ten === "claude") ds.push(...thuMucClaudeDesktop(appData, local, tc));
+  // Cuối cùng: Claude Code do app Claude Desktop tải về và tự cập nhật (chỉ khi không có bản cài riêng nào), rồi bản riêng
+  // của tiện ích Claude Code cho VS Code.
+  if (ten === "claude") ds.push(...thuMucClaudeDesktop(appData, local, tc), ...thuMucClaudeVsCode(home, tc));
   return ds.filter((d) => P.isAbsolute(d));
 }
 
-// Claude Code mà app Claude Desktop tự tải về (tab Code chạy trên máy): %APPDATA%\Claude\claude-code\<phiên bản>\claude.exe;
-// bản Claude Desktop từ Microsoft Store (MSIX) thì thư mục Roaming bị ảo hóa vào
-// %LOCALAPPDATA%\Packages\Claude_…\LocalCache\Roaming\Claude\claude-code\<phiên bản>. Desktop có thể để lại bản cũ khi tự
-// cập nhật: bản mới nhất đứng trước.
+// Danh sách thư mục con; thư mục không có / không đọc được → [].
+function dsThuMucCon(thuMuc, tc) {
+  try {
+    return tc.dsThuMuc(thuMuc) || [];
+  } catch {
+    return [];
+  }
+}
+
+// Claude Code mà app Claude Desktop tự tải về và tự cập nhật (tab Code, Cowork): <gốc>\claude-code\<phiên bản>\<build-id>\
+// claude.exe — build-id là thư mục 12 ký tự, đổi theo từng bản dựng (Desktop từ khoảng 10/2026); Desktop đời trước để
+// thẳng <gốc>\claude-code\<phiên bản>\claude.exe. <gốc> là thư mục dữ liệu của Desktop, tùy bộ cài và phiên bản:
+//   %APPDATA%\Claude                                              bộ cài thường (và bản MSIX trên một số máy)
+//   %LOCALAPPDATA%\Packages\<gói>\LocalCache\Roaming\Claude        bản MSIX (Roaming bị ảo hóa vào gói)
+//   %LOCALAPPDATA%\Claude-Data\<tên gói, chữ thường>               bản MSIX 3.x trở đi
+//   …\Claude-3p                                                    Desktop chạy chế độ 3P (%LOCALAPPDATA%, %APPDATA% đời
+//                                                                  cũ, LocalCache\Local|Roaming của gói MSIX)
+// <gói> là Claude_pzs8sxrjxfjjc (tải từ trang chủ) hoặc AnthropicPBC.Claude_fnn82j28hfe8t (Microsoft Store).
+// Desktop có thể để lại bản cũ khi tự cập nhật / đổi bộ cài: bản mới nhất đứng trước, xét CHUNG mọi chỗ — chuyển từ bộ cài
+// thường sang bản MSIX thì %APPDATA% còn sót bản cũ (app MSIX xóa file ở chỗ thật thì chỉ bị ẩn với chính nó), không được
+// đứng trước bản Desktop đang dùng. Cùng phiên bản: thư mục build-id Desktop đã kiểm tra xong (có file .verified) trước,
+// rồi build-id khác (có thể đang tải dở), rồi kiểu cũ; cùng hạng thì theo thứ tự gốc ở trên.
 function thuMucClaudeDesktop(appData, local, tc) {
   const P = path.win32;
+  const goi = local ? P.join(local, "Packages") : "";
+  const dsGoi = goi ? dsThuMucCon(goi, tc).filter((d) => /^(?:AnthropicPBC\.)?Claude_/i.test(d)) : [];
+  const duLieu = local ? P.join(local, "Claude-Data") : "";
   const goc = [];
   if (appData) goc.push(P.join(appData, "Claude", "claude-code"));
-  const goi = local ? P.join(local, "Packages") : "";
-  if (goi) {
-    let dsGoi = [];
-    try {
-      dsGoi = tc.dsThuMuc(goi);
-    } catch {
-      dsGoi = [];
-    }
-    for (const d of dsGoi) if (/^Claude_/i.test(d)) goc.push(P.join(goi, d, "LocalCache", "Roaming", "Claude", "claude-code"));
-  }
+  for (const d of dsGoi) goc.push(P.join(goi, d, "LocalCache", "Roaming", "Claude", "claude-code"));
+  if (duLieu) for (const d of dsThuMucCon(duLieu, tc)) if (/^(?:anthropicpbc\.)?claude_/i.test(d)) goc.push(P.join(duLieu, d, "claude-code"));
+  if (local) goc.push(P.join(local, "Claude-3p", "claude-code"));
+  if (appData) goc.push(P.join(appData, "Claude-3p", "claude-code"));
+  for (const d of dsGoi) for (const r of ["Local", "Roaming"]) goc.push(P.join(goi, d, "LocalCache", r, "Claude-3p", "claude-code"));
   const ds = [];
   for (const g of goc) {
-    let dsBan = [];
-    try {
-      dsBan = tc.dsThuMuc(g);
-    } catch {
-      dsBan = [];
+    for (const v of dsThuMucCon(g, tc)) {
+      if (!/^\d+(\.\d+)*$/.test(v)) continue;
+      const thuMucBan = P.join(g, v);
+      for (const id of dsThuMucCon(thuMucBan, tc)) {
+        if (!/^[0-9a-z]{12}$/i.test(id)) continue;
+        const thuMuc = P.join(thuMucBan, id);
+        ds.push({ phienBan: v, hang: tc.laFile(P.join(thuMuc, ".verified")) ? 0 : 1, thuMuc });
+      }
+      ds.push({ phienBan: v, hang: 2, thuMuc: thuMucBan });
     }
-    const ban = dsBan.filter((v) => /^\d+(\.\d+)*$/.test(v)).sort((a, b2) => soSanhPhienBan(b2, a));
-    for (const v of ban) ds.push(P.join(g, v));
   }
-  return ds;
+  // sort của JavaScript giữ nguyên thứ tự các phần tử bằng nhau.
+  return ds.sort((a, b2) => soSanhPhienBan(b2.phienBan, a.phienBan) || a.hang - b2.hang).map((x) => x.thuMuc);
+}
+
+// Bản Claude Code riêng của tiện ích Claude Code cho VS Code (dùng cho khung chat của tiện ích, không vào PATH):
+// %USERPROFILE%\.vscode\extensions\anthropic.claude-code-<phiên bản>-win32-<kiến trúc>\resources\native-binary\claude.exe.
+// VS Code có thể giữ bản cũ của tiện ích tới lần mở lại: bản mới nhất đứng trước.
+function thuMucClaudeVsCode(home, tc) {
+  if (!home) return [];
+  const P = path.win32;
+  const goc = P.join(home, ".vscode", "extensions");
+  return dsThuMucCon(goc, tc)
+    .map((d) => /^anthropic\.claude-code-(\d+(?:\.\d+)*)(?:-[a-z0-9_-]+)?$/i.exec(d))
+    .filter(Boolean)
+    .sort((a, b2) => soSanhPhienBan(b2[1], a[1]))
+    .map((m) => P.join(goc, m[0], "resources", "native-binary"));
 }
 
 // So sánh "2.1.332" với "2.0.31" theo từng số (không theo chữ).
@@ -408,9 +457,19 @@ const FS_THAT = {
       return [];
     }
   },
+  // Có mục ở đường dẫn này, kể cả lối tắt App Execution Alias (…\Microsoft\WindowsApps\claude.exe): đó là reparse point
+  // mà fs.stat không mở được (laFile = false) nhưng cmd.exe vẫn chạy được. lstat thì đọc được chính mục đó.
+  coMuc: (p) => {
+    try {
+      fs.lstatSync(p);
+      return true;
+    } catch {
+      return false;
+    }
+  },
 };
 
-// tuyChon (cho kiểm thử): { nenTang, env, chayReg, laFile, docChu, docDau, dsThuMuc, pathChuoi }
+// tuyChon (cho kiểm thử): { nenTang, env, chayReg, laFile, docChu, docDau, dsThuMuc, coMuc, pathChuoi }
 function tuyChonTim(tuyChon) {
   return { nenTang: process.platform, env: process.env, chayReg: chayRegDongBo, ...FS_THAT, ...(tuyChon || {}) };
 }
@@ -484,15 +543,25 @@ function chonUngVien(ds, ten, thamSoDau, tc, xepSau = false) {
 // mục chưa có thì nối vào cuối; chỉ khi một file trùng tên KHÁC đứng trước (claude.exe của Claude Desktop, launcher của
 // Antigravity IDE…) mới chuyển thư mục của lệnh lên ngay trước thư mục đó. Không đẩy lên đầu PATH: System32 và các thư
 // mục đứng trước giữ nguyên thứ tự, nên file lạ trong thư mục công cụ không che được lệnh hệ thống.
+// Lối tắt App Execution Alias (…\Microsoft\WindowsApps\claude.exe của Claude Desktop đời cũ) là reparse point: fs.stat
+// không mở được nên timTrongPath không thấy, nhưng cmd.exe vẫn chạy nó — thư mục có lối tắt trùng tên như vậy (xét bằng
+// lstat: coMuc) đứng trước thư mục của lệnh cũng tính là file trùng tên.
 function chenThuMucLenh(dsPath, thuMuc, ten, tc) {
-  const k = (d) => khoaSoSanh(String(d).replace(/^"|"$/g, ""));
+  const P = path.win32;
+  const bo = (d) => String(d).replace(/^"|"$/g, "");
+  const k = (d) => khoaSoSanh(bo(d));
   const cua = new Set(thuMuc.map(k));
   const coSan = new Set(dsPath.map(k));
   const ds = [...dsPath, ...thuMuc.filter((d) => !coSan.has(k(d)))];
   const dau = timTrongPath(ten, { ...tc, pathChuoi: ds.join(";") }).find((f) => /\.(exe|com|cmd|bat)$/i.test(f));
-  if (!dau || cua.has(k(path.win32.dirname(dau)))) return ds;
+  const tenAlias = /[\\/]/.test(ten) ? "" : /\.exe$/i.test(ten) ? ten : /\.[^.]+$/.test(ten) ? "" : `${ten}.exe`;
+  const iCua = ds.findIndex((d) => cua.has(k(d)));
+  const iAlias = tenAlias && tc.coMuc ? ds.findIndex((d, i) => i < iCua && !cua.has(k(d)) && tc.coMuc(P.join(bo(d), tenAlias))) : -1;
+  let doiThu = dau && !cua.has(k(P.dirname(dau))) ? ds.findIndex((d) => k(d) === k(P.dirname(dau))) : -1;
+  if (iAlias >= 0 && (doiThu < 0 || iAlias < doiThu)) doiThu = iAlias;
+  if (doiThu < 0) return ds;
   const khac = ds.filter((d) => !cua.has(k(d)));
-  const i = khac.findIndex((d) => k(d) === k(path.win32.dirname(dau)));
+  const i = khac.findIndex((d) => k(d) === k(ds[doiThu]));
   return i < 0 ? ds : [...khac.slice(0, i), ...thuMuc, ...khac.slice(i)];
 }
 
@@ -508,7 +577,9 @@ function giaiLenh(lenhDayDu, tuyChon) {
   if (tc.nenTang !== "win32") return { file: lenhGoc, thamSoDau, shell: false };
   const P = path.win32;
   // Lệnh tự đặt có thể viết kiểu cmd.exe (%USERPROFILE%\.local\bin\claude.exe): mở rộng biến môi trường rồi mới tìm.
-  const chuongTrinh = moRongBien(lenhGoc, bangBien(tc.env));
+  // Trừ khi chính đường dẫn nguyên văn là file có thật (file chọn bằng "Chọn file…" nằm trong thư mục tên có "%…%", vd.
+  // thư mục "%APPDATA%" mà npm đặt prefix sai tạo ra): mở rộng thì thành đường dẫn khác, không còn là file đã chọn.
+  const chuongTrinh = lenhGoc.includes("%") && P.isAbsolute(lenhGoc) && tc.laFile(lenhGoc) ? lenhGoc : moRongBien(lenhGoc, bangBien(tc.env));
   if (/\.(exe|com)$/i.test(chuongTrinh) && tc.laFile(chuongTrinh)) return { file: chuongTrinh, thamSoDau, shell: false, thuMuc: [P.dirname(chuongTrinh)] };
   const ten = P.basename(chuongTrinh)
     .replace(/\.(exe|com|cmd|bat)$/i, "")
@@ -537,13 +608,15 @@ function giaiLenh(lenhDayDu, tuyChon) {
 // Biến môi trường cho cửa sổ lệnh app mở (Cài đặt, Đăng nhập, Mở terminal): PATH mới nhất trong registry để công cụ cài
 // sau lúc mở app vẫn gõ được (vd. npm ngay sau khi cài Node), và thư mục của file app đã chọn được chen vào PATH để
 // cmd.exe trong cửa sổ — vốn tìm theo PATH — chạy đúng file đó (không phải claude.exe của Claude Desktop…).
-function moiTruongChoLenh(lenh, tuyChon) {
+// lenhGiai: lệnh dùng để tìm file (mặc định chính `lenh`); cửa sổ gõ tên lệnh trần cho lệnh tự đặt trỏ tới file của công cụ
+// (xem cuaSoLenh) thì đây là lệnh tự đặt đó.
+function moiTruongChoLenh(lenh, tuyChon, lenhGiai = lenh) {
   const tc = tuyChonTim(tuyChon);
   const env = { ...tc.env };
   if (tc.nenTang !== "win32") return env;
   ghepPathRegistry(env, tuyChon);
   try {
-    const giai = giaiLenh(lenh, tuyChon);
+    const giai = giaiLenh(lenhGiai, tuyChon);
     if (giai?.thuMuc?.length) {
       const dsPath = String(layBien(env, "PATH") || "")
         .split(";")
@@ -556,21 +629,54 @@ function moiTruongChoLenh(lenh, tuyChon) {
   return env;
 }
 
+// Windows: lệnh tự đặt là ĐƯỜNG DẪN tới chính file của công cụ (vd. "Chọn file…" lưu "C:\…\claude.exe"), có thể kèm tham
+// số. Trả về phần sau đường dẫn (giữ nguyên chữ gốc; "" nếu không có) để cửa sổ cmd gõ tên lệnh trần ("claude …") — PATH
+// của cửa sổ (moiTruongChoLenh) dẫn tới đúng file đó. Dán nguyên đường dẫn vào "cmd /k" thì thư mục có ( ) & ^ % bị
+// cmd.exe cắt / mở rộng sai (vd. "C:\Program Files (x86)\…" thành "C:\Program"). null: không phải trường hợp này.
+function thamSoSauFileCongCu(lenhRieng, eng, tc) {
+  const P = path.win32;
+  const m = /^(?:"([^"]+)"|([^\s"']+))(\s[\s\S]*)?$/.exec(String(lenhRieng || "").trim());
+  if (!m) return null;
+  const chuongTrinh = m[1] ?? m[2];
+  if (!/[\\/]/.test(chuongTrinh) || !P.isAbsolute(chuongTrinh)) return null;
+  const file = timTrongPath(chuongTrinh, tc).find((f) => /\.(exe|com|cmd|bat)$/i.test(f));
+  if (!file || LOAI_TRU[eng.lenh]?.test(file.replace(/\//g, "\\"))) return null;
+  if (P.basename(file).replace(/\.(exe|com|cmd|bat)$/i, "").toLowerCase() !== eng.lenh) return null;
+  // Trong thư mục đó, tìm tên trần (như cmd.exe, theo PATHEXT) phải ra đúng file này: chọn claude.cmd mà cạnh nó có
+  // claude.exe thì không đổi.
+  const theoTen = timTrongPath(eng.lenh, { ...tc, pathChuoi: P.dirname(file) }).find((f) => /\.(exe|com|cmd|bat)$/i.test(f));
+  if (!theoTen || khoaSoSanh(theoTen) !== khoaSoSanh(file)) return null;
+  return m[3] || "";
+}
+
 // Cửa sổ lệnh app mở cho người dùng tự thao tác: "cai-dat" (Cài đặt), "dang-nhap" (Đăng nhập), "terminal" (Mở terminal).
 // Trả về { lenh, tieuDe, env } để main.js mở.
 function cuaSoLenh(loai, cauHinh, tuyChon) {
   const eng = engineCua(cauHinh);
   const lenhRieng = (cauHinh?.lenh || "").trim();
-  let lenh = lenhCua(cauHinh);
+  const tc = tuyChonTim(tuyChon);
+  // Lệnh tự đặt trỏ thẳng tới file của công cụ: cửa sổ gõ tên lệnh trần, PATH tìm theo lệnh tự đặt (thamSoSauFileCongCu).
+  const sau = tc.nenTang === "win32" && lenhRieng ? thamSoSauFileCongCu(lenhRieng, eng, tc) : null;
+  const lenhCongCu = sau === null ? lenhCua(cauHinh) : `${eng.lenh}${sau}`;
+  let lenh = lenhCongCu;
   let tieuDe = eng.ten;
   if (loai === "cai-dat") {
     lenh = eng.caiDat;
     tieuDe = `Cai ${eng.ten}`;
   } else if (loai === "dang-nhap") {
-    lenh = lenhRieng && lenhRieng !== eng.lenh ? lenhRieng : eng.dangNhap;
+    // Lệnh tự đặt kiểu khác (kèm tham số riêng, chạy qua chương trình khác…): mở chính lệnh đó. Chỉ là file của công cụ
+    // (vd. chọn bằng "Chọn file…"): dùng lệnh đăng nhập như mặc định.
+    lenh = lenhRieng && lenhRieng !== eng.lenh && sau !== "" ? lenhCongCu : eng.dangNhap;
     tieuDe = `Dang nhap ${eng.ten}`;
+    // Lệnh đăng nhập riêng chỉ có từ một bản (claude auth login: Claude Code 2.1.41). Biết chắc bản trên máy cũ hơn thì mở
+    // chính công cụ: chưa đăng nhập thì nó tự hiện màn hình đăng nhập, đã đăng nhập mà hết hạn thì gõ /login.
+    const pb = lenh === eng.dangNhap && eng.dangNhapTuBan ? phienBanDaBiet(lenhCua(cauHinh), tuyChon) : null;
+    if (pb && !duPhienBan(pb, eng.dangNhapTuBan)) {
+      lenh = lenhCongCu;
+      tieuDe = `Dang nhap ${eng.ten} - go /login`;
+    }
   }
-  return { lenh, tieuDe, env: moiTruongChoLenh(lenh, tuyChon) };
+  return { lenh, tieuDe, env: moiTruongChoLenh(lenh, tuyChon, sau !== null && loai !== "cai-dat" ? lenhRieng : lenh) };
 }
 
 function chayTienTrinh(giai, thamSo, tuyChon = {}) {
@@ -875,6 +981,23 @@ const QUA_GIO_PHIEN_BAN_MS = 10_000;
 // Lượt chat chờ đọc phiên bản tối đa chừng này; quá thì chạy luôn như chưa rõ bản (việc đọc vẫn chạy tiếp để lần sau dùng).
 const CHO_PHIEN_BAN_MS = 5_000;
 const boNhoPhienBan = new Map(); // khóa lệnh → { hetHan, hua: Promise<[chính, phụ, vá] | null> }
+// Phiên bản đọc được gần nhất của từng lệnh, cho chỗ cần biết NGAY mà không chờ đọc (nút Đăng nhập). Đọc lỗi → bỏ (chưa rõ).
+const phienBanDaDoc = new Map(); // khóa lệnh → [chính, phụ, vá]
+
+function nhoPhienBan(khoa, pb) {
+  if (pb) phienBanDaDoc.set(khoa, pb);
+  else phienBanDaDoc.delete(khoa);
+}
+
+// Phiên bản đã biết của lệnh (không chạy gì): null nếu chưa đọc lần nào / đọc lỗi / không tìm thấy lệnh.
+function phienBanDaBiet(lenh, tuyChon) {
+  try {
+    const giai = giaiLenh(lenh, tuyChon);
+    return giai && !giai.khongThay ? phienBanDaDoc.get(khoaPhienBan(giai)) || null : null;
+  } catch {
+    return null;
+  }
+}
 
 function soPhienBan(chu) {
   const m = /(\d+)\.(\d+)\.(\d+)/.exec(String(chu || ""));
@@ -894,6 +1017,7 @@ function khoaPhienBan(giai) {
 
 function ghiPhienBan(giai, pb) {
   boNhoPhienBan.set(khoaPhienBan(giai), { hetHan: Date.now() + (pb ? HAN_PHIEN_BAN_MS : HAN_PHIEN_BAN_LOI_MS), hua: Promise.resolve(pb) });
+  nhoPhienBan(khoaPhienBan(giai), pb);
 }
 
 // "<lệnh> --version": số phiên bản ở dòng đầu (dòng đầu không có số = không phải câu trả lời của --version).
@@ -936,7 +1060,10 @@ function phienBanLenh(giai, cwd) {
   if (cu && Date.now() < cu.hetHan) return cu.hua;
   const muc = { hetHan: Infinity, hua: null };
   muc.hua = chayPhienBan(giai, cwd).then((pb) => {
-    if (boNhoPhienBan.get(khoa) === muc) muc.hetHan = Date.now() + (pb ? HAN_PHIEN_BAN_MS : HAN_PHIEN_BAN_LOI_MS);
+    if (boNhoPhienBan.get(khoa) === muc) {
+      muc.hetHan = Date.now() + (pb ? HAN_PHIEN_BAN_MS : HAN_PHIEN_BAN_LOI_MS);
+      nhoPhienBan(khoa, pb);
+    }
     return pb;
   });
   boNhoPhienBan.set(khoa, muc);
@@ -950,8 +1077,11 @@ const ENGINE = {
   claude: {
     ten: "Claude Code",
     lenh: "claude",
+    // File chạy để chỉ cho người dùng khi app không tự tìm ra (nút "Chọn file…" trên Windows).
+    tenFileWindows: "claude.exe",
     caiDat: 'powershell -NoExit -ExecutionPolicy Bypass -Command "irm https://claude.ai/install.ps1 | iex"',
     dangNhap: "claude auth login",
+    dangNhapTuBan: [2, 1, 41], // "claude auth login" có từ 2.1.41 (bản cũ hơn: mở claude rồi gõ /login)
     models: [
       ["", "Mặc định của gói"],
       ["opus", "Opus 5.5 — mạnh nhất"],
@@ -1133,6 +1263,7 @@ const ENGINE = {
   codex: {
     ten: "Codex CLI",
     lenh: "codex",
+    tenFileWindows: "codex.cmd hoặc codex.exe", // cài bằng npm (nút Cài đặt) là codex.cmd; bộ cài độc lập là codex.exe
     caiDat: "npm install -g @openai/codex",
     dangNhap: "codex login",
     models: [
@@ -1241,6 +1372,7 @@ const ENGINE = {
   "gemini-cli": {
     ten: "Gemini CLI",
     lenh: "gemini",
+    tenFileWindows: "gemini.cmd", // chỉ cài bằng npm: không có gemini.exe
     caiDat: "npm install -g @google/gemini-cli",
     dangNhap: "gemini",
     models: [
@@ -1319,6 +1451,7 @@ const ENGINE = {
   agy: {
     ten: "Antigravity CLI",
     lenh: "agy",
+    tenFileWindows: "agy.exe",
     caiDat: 'powershell -NoExit -ExecutionPolicy Bypass -Command "irm https://antigravity.google/cli/install.ps1 | iex"',
     dangNhap: "agy",
     gioiHanPrompt: 24000,
@@ -1413,8 +1546,8 @@ function lenhTuFileChon(cauHinh, file, nenTang = process.platform) {
   if (!f) return { loi: "Chưa chọn file." };
   const eng = engineCua(cauHinh);
   if (nenTang === "win32") {
-    if (LOAI_TRU[eng.lenh]?.test(f))
-      return { loi: `File này là lối tắt mở app Claude Desktop, không phải ${eng.ten}. Chọn file ${eng.lenh}.exe của ${eng.ten} (vd. trong %USERPROFILE%\\.local\\bin).` };
+    if (LOAI_TRU[eng.lenh]?.test(f.replace(/\//g, "\\")))
+      return { loi: `File này là app Claude Desktop (hoặc lối tắt mở nó), không phải ${eng.ten}. Chọn file ${eng.lenh}.exe của ${eng.ten} (vd. trong %USERPROFILE%\\.local\\bin).` };
     if (!/\.(exe|com|cmd|bat)$/i.test(f)) return { loi: "Hãy chọn file chương trình (.exe, .cmd hoặc .bat)." };
   }
   if (/"/.test(f)) return { loi: "Đường dẫn có dấu ngoặc kép — đổi tên thư mục rồi chọn lại." };
@@ -1429,9 +1562,22 @@ function lenhCua(cauHinh) {
 
 function giaiThichLoi(tenAi, text, maThoat) {
   const t = String(text || "");
-  // Claude Code trên Windows chạy lệnh qua Git Bash: máy chưa có Git for Windows thì báo lỗi này ngay khi chạy.
-  if (/requires git-bash|CLAUDE_CODE_GIT_BASH_PATH/i.test(t)) {
-    return `${tenAi}: Claude Code trên Windows cần **Git for Windows**. Tải ở https://git-scm.com/downloads/win, cài (cứ để mặc định), rồi bấm **Thử kết nối** — không cần mở lại app.`;
+  // Shell của Claude Code trên Windows. Từ 2.1.120 Git for Windows là tùy chọn (không có Git Bash thì dùng PowerShell): lỗi
+  // chỉ còn khi không thấy shell nào. Bản cũ hơn bắt buộc Git Bash. Biến CLAUDE_CODE_GIT_BASH_PATH trỏ tới file không có
+  // thì bản trước 2.1.219 dừng hẳn (bản mới bỏ qua biến, chỉ ghi cảnh báo khi --debug).
+  if (/requires either Git for Windows/i.test(t)) {
+    return `${tenAi}: Claude Code không tìm thấy PowerShell lẫn Git Bash trên máy. Thêm C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\ vào PATH, hoặc cài PowerShell 7 (https://aka.ms/powershell) hay Git for Windows (https://git-scm.com/downloads/win), rồi bấm **Thử kết nối**.`;
+  }
+  if (/requires git-bash/i.test(t)) {
+    return `${tenAi}: bản Claude Code này cũ (trước 2.1.120) nên còn đòi Git for Windows. Bấm **Cài đặt** để lên bản mới (không cần Git), hoặc cài Git for Windows (https://git-scm.com/downloads/win), rồi bấm **Thử kết nối** — không cần mở lại app.`;
+  }
+  if (/unable to find CLAUDE_CODE_GIT_BASH_PATH/i.test(t)) {
+    return `${tenAi}: biến CLAUDE_CODE_GIT_BASH_PATH trỏ tới file không có. Sửa cho đúng đường dẫn bash.exe hoặc xóa biến đó — trong khối "env" của %USERPROFILE%\\.claude\\settings.json thì bấm **Thử kết nối** ngay; trong Biến môi trường của Windows thì tắt hẳn app rồi mở lại.`;
+  }
+  // Shim npm (Codex / Gemini CLI cài bằng npm) tìm thấy nhưng không có node.exe để chạy script của nó (gỡ Node.js sau khi
+  // cài công cụ…): bấm Cài đặt (npm) cũng không được khi chưa có Node.js.
+  if (/spawn node(?:\.exe)? ENOENT/i.test(t)) {
+    return `${tenAi}: máy chưa có Node.js — công cụ này cài bằng npm nên cần Node.js để chạy. Cài Node.js bản LTS (https://nodejs.org) rồi bấm **Thử kết nối**.`;
   }
   if (/not recognized|command not found|ENOENT|is not recognized as an internal|native binary not installed/i.test(t) || maThoat === 9009 || maThoat === 127) {
     return `${tenAi} chưa được cài trên máy (hoặc lệnh không đúng). Vào **Kết nối AI**, bấm **Cài đặt**, cài xong bấm **Thử kết nối**${
@@ -1806,11 +1952,20 @@ function kiemTra(cauHinh) {
     const giai = giaiLenh(lenhCua(cauHinh));
     if (!giai || giai.khongThay) return resolve({ daCai: false, phienBan: "", khongThay: true, loi: "" });
     const xong = (kq) => resolve({ daCai: false, phienBan: "", duongDan: giai.file, ngoaiPath: !!giai.pathMoi, khongThay: false, loi: "", ...kq });
+    // ENOENT mà file vẫn có thật (Linux/macOS: trình thông dịch trong dòng #! hay bộ nạp của file chạy không có) là tìm
+    // thấy mà chạy lỗi, không phải "không thấy".
+    // Shim npm (Codex / Gemini CLI) tìm thấy nhưng không có node.exe để chạy script của nó: tìm thấy mà thiếu Node.js.
+    const thieuNode = (e) => e?.code === "ENOENT" && giai.file === "node" && /\.[cm]?js$/i.test(String(giai.thamSoDau?.[0] || ""));
+    const khongCoFile = (e) => e?.code === "ENOENT" && !(path.isAbsolute(giai.file) && FS_THAT.laFile(giai.file));
+    const loiChay = (e) =>
+      thieuNode(e)
+        ? { khongThay: false, duongDan: giai.thamSoDau[0], loi: "Máy chưa có Node.js (công cụ cài bằng npm cần Node.js để chạy)." }
+        : { khongThay: khongCoFile(e), loi: dongLoiNgan(e?.message) };
     let child;
     try {
       child = chayTienTrinh(giai, ["--version"], { env: moiTruongSach() });
     } catch (e) {
-      return xong({ khongThay: e?.code === "ENOENT", loi: dongLoiNgan(e?.message) });
+      return xong(loiChay(e));
     }
     let ra = "";
     let loiRa = "";
@@ -1818,15 +1973,19 @@ function kiemTra(cauHinh) {
       dungTienTrinh(child);
       xong({ loi: "Lệnh không trả lời sau 20 giây." });
     }, 20_000);
+    // Chỉ cần dòng đầu: giữ tối đa ~4000 ký tự mỗi luồng ("Chọn file…" chọn nhầm chương trình in không ngừng thì bộ nhớ
+    // của app không phình theo).
     child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (d) => (ra += String(d)));
+    child.stdout.on("data", (d) => {
+      if (ra.length < 4000) ra += String(d);
+    });
     child.stderr?.setEncoding("utf8");
     child.stderr?.on("data", (d) => {
       if (loiRa.length < 4000) loiRa += String(d);
     });
     child.on("error", (e) => {
       clearTimeout(hen);
-      xong({ khongThay: e?.code === "ENOENT", loi: dongLoiNgan(e?.message) });
+      xong(loiChay(e));
     });
     child.on("close", (ma) => {
       clearTimeout(hen);
@@ -1835,9 +1994,9 @@ function kiemTra(cauHinh) {
       // Ghi luôn vào bộ đệm phiên bản (vd. vừa cập nhật Codex rồi bấm Thử kết nối: lượt sau dùng ngay bản mới).
       ghiPhienBan(giai, daCai ? soPhienBan(phienBan) : null);
       // duongDan: file thật đang dùng (cho người dùng biết app tìm thấy công cụ ở đâu khi nó không nằm trong PATH).
-      // cmd.exe báo "không nhận ra lệnh" (mã 9009) / shell báo 127: coi như không tìm thấy.
-      const khongThay = !daCai && (ma === 9009 || ma === 127);
-      xong({ daCai, phienBan, khongThay, loi: daCai ? "" : dongLoiNgan(loiRa || ra) || `Lệnh thoát với mã ${ma}.` });
+      // Đã chạy được file là đã tìm thấy: mã 9009 (cmd.exe) / 127 ở đây là lệnh BÊN TRONG không có (shim gọi node mà máy
+      // chưa có Node.js, file .bat gọi chương trình đã gỡ…) — báo "tìm thấy mà chạy lỗi" kèm dòng lỗi, không nói "chưa thấy".
+      xong({ daCai, phienBan, khongThay: false, loi: daCai ? "" : dongLoiNgan(loiRa || ra) || `Lệnh thoát với mã ${ma}.` });
     });
   });
 }
@@ -1941,7 +2100,7 @@ async function kiemTraMayTinh() {
 // Thông tin cho giao diện: danh sách model / mức nỗ lực / lệnh cài đặt theo engine.
 function moTaEngine() {
   return Object.fromEntries(
-    Object.entries(ENGINE).map(([k, e]) => [k, { ten: e.ten, lenh: e.lenh, models: e.models, efforts: e.efforts, gioiHanPrompt: e.gioiHanPrompt || 0, khongMayTinh: !!e.khongMayTinh }]),
+    Object.entries(ENGINE).map(([k, e]) => [k, { ten: e.ten, lenh: e.lenh, tenFileWindows: e.tenFileWindows, models: e.models, efforts: e.efforts, gioiHanPrompt: e.gioiHanPrompt || 0, khongMayTinh: !!e.khongMayTinh }]),
   );
 }
 

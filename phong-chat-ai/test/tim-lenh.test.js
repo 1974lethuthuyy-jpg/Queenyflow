@@ -385,6 +385,85 @@ test("Đăng nhập / Mở terminal: cửa sổ lệnh chạy đúng file app đ
   assert.equal(cs2.env.Path, envThuong.Path);
 });
 
+test("Lối tắt claude.exe của Claude Desktop trong WindowsApps mà fs.stat không mở được (reparse point): cửa sổ Đăng nhập / Mở terminal vẫn đặt Claude Code trước nó", () => {
+  const winApps = `${NGUOI}\\AppData\\Local\\Microsoft\\WindowsApps`;
+  const goc = `${NGUOI}\\AppData\\Roaming\\Claude\\claude-code`;
+  const ban = `${goc}\\2.1.330\\635c1867224a`;
+  const env = envGoc({ Path: `C:\\Windows\\system32;C:\\Windows;${winApps}` });
+  const files = { [`${ban}\\claude.exe`]: "MZ" };
+  const thuMuc = { [goc]: ["2.1.330"], [`${goc}\\2.1.330`]: ["635c1867224a"] };
+  // Như Windows thật: lối tắt KHÔNG là file với stat (laFile = false — app không tự nhận nhầm nó), nhưng lstat thấy nó
+  // (coMuc = true) và cmd.exe vẫn chạy nó khi gõ "claude".
+  const coMuc = (p) => [`${winApps}\\claude.exe`, `${ban}\\claude.exe`].some((f) => khoa(f) === khoa(p));
+  const tc = { nenTang: "win32", env, chayReg: regGia(), ...fsGia(files, thuMuc), coMuc };
+  assert.equal(cli.giaiLenh("claude", tc).file, `${ban}\\claude.exe`, "app tìm ra Claude Code của Claude Desktop");
+  const truocLoiTat = (ds) => {
+    const iBan = ds.findIndex((d) => khoa(d) === khoa(ban));
+    return iBan >= 0 && iBan < ds.findIndex((d) => khoa(d) === khoa(winApps));
+  };
+  for (const loai of ["dang-nhap", "terminal"]) {
+    const ds = dsPathCua(cli.cuaSoLenh(loai, { engine: "claude" }, tc).env);
+    assert.ok(truocLoiTat(ds), `${loai}: ${ds.join(";")}`);
+    assert.deepEqual(ds.slice(0, 2), ["C:\\Windows\\system32", "C:\\Windows"], "System32 vẫn đứng đầu");
+  }
+  // PATH cho tiến trình con khi chat cũng vậy.
+  assert.ok(truocLoiTat(cli.giaiLenh("claude", tc).pathMoi.split(";")));
+  // Không có lối tắt (Claude Desktop đời mới / không có Desktop): giữ nguyên thứ tự, thư mục Claude Code nối vào cuối.
+  assert.deepEqual(dsPathCua(cli.cuaSoLenh("terminal", { engine: "claude" }, { ...tc, coMuc: () => false }).env), ["C:\\Windows\\system32", "C:\\Windows", winApps, ban]);
+  // Lối tắt đứng SAU thư mục Claude Code: không dời gì.
+  const env3 = envGoc({ Path: `C:\\Windows\\system32;${ban};${winApps}` });
+  assert.deepEqual(dsPathCua(cli.cuaSoLenh("terminal", { engine: "claude" }, { ...tc, env: env3 }).env), ["C:\\Windows\\system32", ban, winApps]);
+  // Lệnh khác (codex) không bị ảnh hưởng bởi lối tắt claude.exe.
+  const npm = `${NGUOI}\\AppData\\Roaming\\npm`;
+  const tcCodex = { ...tc, ...fsGia({ ...files, [`${npm}\\codex.cmd`]: "@echo off" }, thuMuc), coMuc };
+  assert.equal(dsPathCua(cli.cuaSoLenh("terminal", { engine: "codex" }, tcCodex).env).at(-1), npm);
+});
+
+test("Chọn file… ở thư mục có ( ) & %: cửa sổ Đăng nhập / Mở terminal gõ tên lệnh trần, PATH của cửa sổ dẫn tới đúng file đã chọn", () => {
+  // Dán nguyên đường dẫn vào "cmd /k" thì cmd.exe bỏ dấu ngoặc kép khi giữa chúng có ( ) & … (chạy "C:\Program"), cắt ở &
+  // và mở rộng %APPDATA%. Gõ "claude" + PATH thì không có chuyện đó.
+  const la = "C:\\Program Files (x86)\\Tom & Jerry\\%APPDATA%";
+  const exe = `${la}\\claude.exe`;
+  const local = `${NGUOI}\\.local\\bin`;
+  const env = envGoc({ Path: `C:\\Windows\\system32;C:\\Windows;${local}` });
+  const files = { [exe]: "MZ", [`${local}\\claude.exe`]: "MZ", "D:\\cc\\claude.exe": "MZ" };
+  const tc = { nenTang: "win32", env, chayReg: regGia(), ...fsGia(files) };
+  const chon = cli.lenhTuFileChon({ engine: "claude" }, exe, "win32");
+  assert.equal(chon.lenh, `"${exe}"`);
+  const cauHinh = { engine: "claude", lenh: chon.lenh };
+  assert.equal(cli.giaiLenh(cauHinh.lenh, tc).file, exe, "chat / Thử kết nối chạy đúng file đã chọn");
+  const ra = (cs) => cli.timTrongPath("claude", { ...tc, pathChuoi: cs.env.Path })[0];
+  const t = cli.cuaSoLenh("terminal", cauHinh, tc);
+  assert.equal(t.lenh, "claude");
+  // cmd.exe tìm "claude" theo PATH × PATHEXT của cửa sổ: ra file đã chọn, không phải bản ở .local\bin đứng trước.
+  assert.equal(ra(t), exe, t.env.Path);
+  assert.deepEqual(dsPathCua(t.env).slice(0, 2), ["C:\\Windows\\system32", "C:\\Windows"]);
+  const dn = cli.cuaSoLenh("dang-nhap", cauHinh, tc);
+  assert.equal(dn.lenh, "claude auth login", "chỉ là file của công cụ: đăng nhập như lệnh mặc định");
+  assert.equal(dn.tieuDe, "Dang nhap Claude Code");
+  assert.equal(ra(dn), exe);
+  // Kèm tham số: giữ nguyên phần tham số (chữ gốc, kể cả dấu ngoặc kép); Đăng nhập mở chính lệnh đó như trước.
+  const kem = cli.cuaSoLenh("dang-nhap", { engine: "claude", lenh: `"${exe}" --settings "D:\\a b\\s.json"` }, tc);
+  assert.equal(kem.lenh, 'claude --settings "D:\\a b\\s.json"');
+  assert.equal(ra(kem), exe);
+  assert.equal(cli.cuaSoLenh("terminal", { engine: "claude", lenh: "D:\\cc\\claude.exe --verbose" }, tc).lenh, "claude --verbose");
+  // Không đổi: file không có / tên khác công cụ / cạnh file .cmd đã chọn có .exe cùng tên (cmd.exe sẽ lấy .exe).
+  assert.equal(cli.cuaSoLenh("terminal", { engine: "claude", lenh: "D:\\khong-co\\claude.exe" }, tc).lenh, "D:\\khong-co\\claude.exe");
+  const boc = "D:\\cong cu\\boc-claude.cmd";
+  assert.equal(cli.cuaSoLenh("dang-nhap", { engine: "claude", lenh: `"${boc}"` }, { ...tc, ...fsGia({ ...files, [boc]: "@echo off" }) }).lenh, `"${boc}"`);
+  const doi = "D:\\doi\\claude.cmd";
+  assert.equal(cli.cuaSoLenh("terminal", { engine: "claude", lenh: doi }, { ...tc, ...fsGia({ ...files, [doi]: "@echo off", "D:\\doi\\claude.exe": "MZ" }) }).lenh, doi);
+  // Shim npm đã chọn (Codex): "codex login", thư mục shim trong PATH của cửa sổ.
+  const npm = `${NGUOI}\\AppData\\Roaming\\npm`;
+  const tcCodex = { ...tc, ...fsGia({ ...files, [`${npm}\\codex.cmd`]: "@echo off" }) };
+  const codex = cli.cuaSoLenh("dang-nhap", { engine: "codex", lenh: cli.lenhTuFileChon({ engine: "codex" }, `${npm}\\codex.cmd`, "win32").lenh }, tcCodex);
+  assert.equal(codex.lenh, "codex login");
+  assert.equal(cli.timTrongPath("codex", { ...tcCodex, pathChuoi: codex.env.Path })[0], `${npm}\\codex.cmd`);
+  // Cài đặt không đổi; không phải Windows: như cũ.
+  assert.equal(cli.cuaSoLenh("cai-dat", cauHinh, tc).lenh, cli.ENGINE.claude.caiDat);
+  assert.equal(cli.cuaSoLenh("terminal", cauHinh, { ...tc, nenTang: "linux" }).lenh, `"${exe}"`);
+});
+
 test("Lệnh tự đặt có %BIẾN% (vd. %USERPROFILE%\\.local\\bin\\claude.exe): mở rộng như cmd.exe rồi mới tìm", () => {
   const exe = `${NGUOI}\\.local\\bin\\claude.exe`;
   const g = tim("%USERPROFILE%\\.local\\bin\\claude.exe --verbose", { files: { [exe]: "MZ" } });
@@ -474,7 +553,8 @@ test("Có Claude Code cài riêng thì dùng nó, bản của Claude Desktop x�
   assert.equal(g.file, exeNpm);
   const ds = cli.thuMucBietTruoc("claude", { env: envGoc(), ...fsGia({}, { [CC_DESKTOP]: ["2.1.40", "2.0.1"], [GOI_MSIX]: ["Claude_x"], [`${GOI_MSIX}\\Claude_x\\LocalCache\\Roaming\\Claude\\claude-code`]: ["2.1.1"] }) });
   const cuoi = ds.slice(-3);
-  assert.deepEqual(cuoi, [`${CC_DESKTOP}\\2.1.40`, `${CC_DESKTOP}\\2.0.1`, `${GOI_MSIX}\\Claude_x\\LocalCache\\Roaming\\Claude\\claude-code\\2.1.1`]);
+  // Bản mới nhất trước, xét chung %APPDATA% và bản Store (2.1.1 của bản Store đứng trước 2.0.1 còn sót ở %APPDATA%).
+  assert.deepEqual(cuoi, [`${CC_DESKTOP}\\2.1.40`, `${GOI_MSIX}\\Claude_x\\LocalCache\\Roaming\\Claude\\claude-code\\2.1.1`, `${CC_DESKTOP}\\2.0.1`]);
   // Codex / Gemini không tìm trong thư mục của Claude Desktop.
   assert.ok(!cli.thuMucBietTruoc("codex", { env: envGoc(), ...fsGia({}, { [CC_DESKTOP]: ["2.1.40"] }) }).some((d) => /claude-code/i.test(d)));
 });
@@ -507,4 +587,228 @@ test("Nút Chọn file…: nhận .exe/.cmd, bọc ngoặc kép khi có khoảng
   assert.ok(cli.lenhTuFileChon({ engine: "codex" }, `${NGUOI}\\AppData\\Local\\Microsoft\\WindowsApps\\codex.exe`, "win32").lenh, "chỉ claude có lối tắt trùng tên");
   assert.equal(cli.lenhTuFileChon(cc, "", "win32").loi, "Chưa chọn file.");
   assert.deepEqual(cli.lenhTuFileChon(cc, "/home/a/.local/bin/claude", "linux"), { lenh: "/home/a/.local/bin/claude" });
+});
+
+test("Bản Claude Code của Claude Desktop: bản mới nhất thắng, xét chung %APPDATA% và bản Store (MSIX)", () => {
+  // Chuyển từ Claude Desktop bộ cài thường sang bản Store: %APPDATA%\Claude\claude-code còn sót bản cũ (app đóng gói
+  // MSIX xóa file ở chỗ thật thì chỉ bị ẩn với chính nó), bản Desktop đang dùng và tự cập nhật nằm trong gói MSIX.
+  const files = { [`${CC_DESKTOP}\\2.0.31\\claude.exe`]: "MZ", [`${CC_MSIX}\\2.1.300\\claude.exe`]: "MZ" };
+  const thuMuc = { [CC_DESKTOP]: ["2.0.31"], [GOI_MSIX]: ["Claude_pzs8sxrjxfjjc"], [CC_MSIX]: ["2.1.300"] };
+  assert.equal(tim("claude", { files, thuMuc }).file, `${CC_MSIX}\\2.1.300\\claude.exe`);
+  // Ngược lại (bản ở %APPDATA% mới hơn) thì dùng bản ở %APPDATA%.
+  const files2 = { [`${CC_DESKTOP}\\2.1.301\\claude.exe`]: "MZ", [`${CC_MSIX}\\2.1.300\\claude.exe`]: "MZ" };
+  assert.equal(tim("claude", { files: files2, thuMuc: { ...thuMuc, [CC_DESKTOP]: ["2.1.301"] } }).file, `${CC_DESKTOP}\\2.1.301\\claude.exe`);
+  // Cùng phiên bản: %APPDATA% đứng trước.
+  const ds = cli.thuMucBietTruoc("claude", { env: envGoc(), ...fsGia({}, { ...thuMuc, [CC_DESKTOP]: ["2.1.300"] }) });
+  assert.deepEqual(ds.slice(-2), [`${CC_DESKTOP}\\2.1.300`, `${CC_MSIX}\\2.1.300`]);
+});
+
+test("Chính app Claude Desktop (claude.exe trong AnthropicClaude / Program Files\\WindowsApps) không bị coi là Claude Code", () => {
+  const cc = { engine: "claude" };
+  const sq = `${NGUOI}\\AppData\\Local\\AnthropicClaude`;
+  for (const f of [
+    `${sq}\\claude.exe`,
+    `${sq}\\app-0.14.10\\claude.exe`,
+    "C:\\Program Files\\WindowsApps\\Claude_0.14.10.0_x64__pzs8sxrjxfjjc\\app\\claude.exe",
+    `${NGUOI}\\AppData\\Local\\Microsoft\\WindowsApps\\Claude_pzs8sxrjxfjjc\\claude.exe`,
+    "C:/Users/A/AppData/Local/Microsoft/WindowsApps/claude.exe",
+  ])
+    assert.match(cli.lenhTuFileChon(cc, f, "win32").loi || "", /Claude Desktop/, f);
+  // Claude Code mà Desktop tải về (%APPDATA% hoặc gói MSIX) thì chọn được.
+  assert.ok(cli.lenhTuFileChon(cc, `${CC_DESKTOP}\\2.1.40\\claude.exe`, "win32").lenh);
+  assert.ok(cli.lenhTuFileChon(cc, `${CC_MSIX}\\2.1.300\\claude.exe`, "win32").lenh);
+  // Thư mục cài của app Desktop nằm trong PATH: không chạy nhầm app Desktop, dùng Claude Code (ở đây: bản Desktop tải về).
+  const env = envGoc({ Path: `C:\\Windows\\system32;${sq}` });
+  const g = tim("claude", { env, files: { [`${sq}\\claude.exe`]: "MZ", [`${CC_DESKTOP}\\2.1.40\\claude.exe`]: "MZ" }, thuMuc: { [CC_DESKTOP]: ["2.1.40"] } });
+  assert.equal(g.file, `${CC_DESKTOP}\\2.1.40\\claude.exe`);
+  assert.equal(cli.timTrongPath("claude", { nenTang: "win32", env, ...fsGia({ [`${sq}\\claude.exe`]: "MZ", [g.file]: "MZ" }), pathChuoi: g.pathMoi })[0], g.file, "tiến trình con tìm theo PATH cũng ra Claude Code");
+  assert.equal(tim("claude", { env, files: { [`${sq}\\claude.exe`]: "MZ" } }).khongThay, true);
+});
+
+test("File chọn nằm trong thư mục tên có %…% (vd. %APPDATA% do npm đặt prefix sai tạo ra): lệnh đã lưu vẫn trỏ đúng file đó", () => {
+  const cc = { engine: "claude" };
+  const exe = `${NGUOI}\\%APPDATA%\\npm\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe`;
+  const lenh = cli.lenhTuFileChon(cc, exe, "win32").lenh;
+  const g = tim(lenh, { files: { [exe]: "MZ" } });
+  assert.ok(!g.khongThay, JSON.stringify(g));
+  assert.equal(g.file, exe);
+  // Shim .cmd của npm trong thư mục đó: vẫn giải ra file .js và chạy bằng node.
+  const npm = `${NGUOI}\\%APPDATA%\\npm`;
+  const js = `${npm}\\node_modules\\@openai\\codex\\bin\\codex.js`;
+  const g2 = tim(cli.lenhTuFileChon({ engine: "codex" }, `${npm}\\codex.cmd`, "win32").lenh, {
+    env: envGoc({ Path: "C:\\Windows\\system32;C:\\Program Files\\nodejs" }),
+    files: { [`${npm}\\codex.cmd`]: shimJs("node_modules\\@openai\\codex\\bin\\codex.js"), [js]: "//", "C:\\Program Files\\nodejs\\node.exe": "MZ" },
+  });
+  assert.equal(g2.file, "C:\\Program Files\\nodejs\\node.exe");
+  assert.deepEqual(g2.thamSoDau, [js]);
+  // Lệnh gõ tay kiểu cmd.exe vẫn được mở rộng như cũ.
+  const that = `${NGUOI}\\.local\\bin\\claude.exe`;
+  assert.equal(tim("%USERPROFILE%\\.local\\bin\\claude.exe", { files: { [that]: "MZ" } }).file, that);
+  assert.equal(tim("C:\\%KHONG_CO%\\claude.exe").khongThay, true);
+});
+
+// ---------------------------------------------------------------- Claude Desktop đời mới: thư mục build-id, Claude-Data, bản Store
+// Từ khoảng 10/2026 Desktop để Claude Code ở <gốc>\claude-code\<bản>\<build-id>\claude.exe (build-id: 12 ký tự, đổi theo
+// từng bản dựng); bản MSIX 3.x trở đi chuyển dữ liệu sang %LOCALAPPDATA%\Claude-Data\<tên gói, chữ thường>; bản Microsoft
+// Store là gói AnthropicPBC.Claude_fnn82j28hfe8t (bản tải từ trang chủ vẫn là Claude_pzs8sxrjxfjjc).
+const LOCAL = `${NGUOI}\\AppData\\Local`;
+const CLAUDE_DATA = `${LOCAL}\\Claude-Data`;
+const CC_DATA = `${CLAUDE_DATA}\\claude_pzs8sxrjxfjjc\\claude-code`;
+const CC_DATA_STORE = `${CLAUDE_DATA}\\anthropicpbc.claude_fnn82j28hfe8t\\claude-code`;
+const CC_STORE = `${GOI_MSIX}\\AnthropicPBC.Claude_fnn82j28hfe8t\\LocalCache\\Roaming\\Claude\\claude-code`;
+const GOC_DESKTOP = [
+  [CC_DESKTOP, {}],
+  [CC_MSIX, { [GOI_MSIX]: ["Claude_pzs8sxrjxfjjc"] }],
+  [CC_STORE, { [GOI_MSIX]: ["AnthropicPBC.Claude_fnn82j28hfe8t"] }],
+  [CC_DATA, { [CLAUDE_DATA]: ["claude_pzs8sxrjxfjjc"] }],
+  [CC_DATA_STORE, { [CLAUDE_DATA]: ["anthropicpbc.claude_fnn82j28hfe8t"] }],
+];
+
+test("Claude Desktop đời mới để claude.exe trong thư mục build-id (<bản>\\<build-id>\\claude.exe): tìm thấy ở mọi chỗ Desktop dùng", () => {
+  for (const [goc, them] of GOC_DESKTOP) {
+    const ban = `${goc}\\2.1.330`;
+    const exe = `${ban}\\635c1867224a\\claude.exe`;
+    const g = tim("claude", { files: { [exe]: "MZ", [`${ban}\\635c1867224a\\.verified`]: "ab12" }, thuMuc: { ...them, [goc]: ["2.1.330"], [ban]: ["635c1867224a"] } });
+    assert.ok(!g.khongThay, `${goc}: ${JSON.stringify(g)}`);
+    assert.equal(g.file, exe, goc);
+    assert.equal(g.shell, false);
+    assert.ok(g.pathMoi.split(";").some((d) => khoa(d) === khoa(W.dirname(exe))), `${goc}: tiến trình con có thư mục của lệnh trong PATH`);
+    // Kiểu cũ (claude.exe ngay trong thư mục phiên bản) vẫn tìm thấy ở cùng chỗ.
+    assert.equal(tim("claude", { files: { [`${ban}\\claude.exe`]: "MZ" }, thuMuc: { ...them, [goc]: ["2.1.330"] } }).file, `${ban}\\claude.exe`, goc);
+    // Nút Chọn file… nhận file đó (không nhầm với chính app Claude Desktop).
+    assert.ok(cli.lenhTuFileChon({ engine: "claude" }, exe, "win32").lenh, exe);
+  }
+});
+
+test("Bản cũ (kiểu phẳng) còn sót ở %APPDATA% không thắng bản Desktop đang dùng (build-id ở Claude-Data / gói MSIX / bản Store)", () => {
+  const cu = `${CC_DESKTOP}\\2.1.142\\claude.exe`;
+  for (const [goc, them] of GOC_DESKTOP.slice(1)) {
+    const moi = `${goc}\\2.1.330\\23e64dd91c09\\claude.exe`;
+    const thuMuc = { ...them, [CC_DESKTOP]: ["2.1.142"], [goc]: ["2.1.330"], [`${goc}\\2.1.330`]: ["23e64dd91c09"] };
+    assert.equal(tim("claude", { files: { [cu]: "MZ", [moi]: "MZ" }, thuMuc }).file, moi, goc);
+  }
+  // Ngược lại: bản ở %APPDATA% mới hơn thì vẫn dùng nó.
+  const moiApp = `${CC_DESKTOP}\\2.1.331\\0123456789ab\\claude.exe`;
+  const g = tim("claude", {
+    files: { [moiApp]: "MZ", [`${CC_DATA}\\2.1.330\\23e64dd91c09\\claude.exe`]: "MZ" },
+    thuMuc: { [CC_DESKTOP]: ["2.1.331"], [`${CC_DESKTOP}\\2.1.331`]: ["0123456789ab"], [CLAUDE_DATA]: ["claude_pzs8sxrjxfjjc"], [CC_DATA]: ["2.1.330"], [`${CC_DATA}\\2.1.330`]: ["23e64dd91c09"] },
+  });
+  assert.equal(g.file, moiApp);
+});
+
+test("Một phiên bản có nhiều thư mục build-id: thư mục Desktop đã kiểm tra xong (có .verified) đứng trước, kiểu phẳng sau cùng", () => {
+  const ban = `${CC_DESKTOP}\\2.1.330`;
+  const thuMuc = { [CC_DESKTOP]: ["2.1.330", "2.1.329"], [ban]: ["aaaaaaaaaaaa", "bbbbbbbbbbbb", "khong-phai-build-id", "ngan"], [`${CC_DESKTOP}\\2.1.329`]: ["cccccccccccc"] };
+  const ds = cli.thuMucBietTruoc("claude", { env: envGoc(), ...fsGia({ [`${ban}\\bbbbbbbbbbbb\\.verified`]: "x" }, thuMuc) });
+  assert.deepEqual(ds.slice(-5), [`${ban}\\bbbbbbbbbbbb`, `${ban}\\aaaaaaaaaaaa`, ban, `${CC_DESKTOP}\\2.1.329\\cccccccccccc`, `${CC_DESKTOP}\\2.1.329`]);
+  // claude.exe trong build-id chưa kiểm tra xong (vd. đang tải dở) không thắng bản đã kiểm tra của cùng phiên bản.
+  const files = { [`${ban}\\aaaaaaaaaaaa\\claude.exe`]: "MZ", [`${ban}\\bbbbbbbbbbbb\\claude.exe`]: "MZ", [`${ban}\\bbbbbbbbbbbb\\.verified`]: "x" };
+  assert.equal(tim("claude", { files, thuMuc }).file, `${ban}\\bbbbbbbbbbbb\\claude.exe`);
+  // Thư mục build-id không có claude.exe: dùng thư mục build-id khác / bản trước.
+  assert.equal(tim("claude", { files: { [`${ban}\\aaaaaaaaaaaa\\claude.exe`]: "MZ" }, thuMuc }).file, `${ban}\\aaaaaaaaaaaa\\claude.exe`);
+  assert.equal(tim("claude", { files: { [`${CC_DESKTOP}\\2.1.329\\cccccccccccc\\claude.exe`]: "MZ" }, thuMuc }).file, `${CC_DESKTOP}\\2.1.329\\cccccccccccc\\claude.exe`);
+});
+
+test("Gói Store của Claude Desktop (AnthropicPBC.Claude_…) được nhận; gói / thư mục dữ liệu của hãng khác cùng cấu trúc vẫn bị bỏ", () => {
+  // Gói khác: <Hãng>.Claude_… trong Packages, <hãng>.claude_… trong Claude-Data.
+  const la = `${GOI_MSIX}\\KhongPhai.Claude_1\\LocalCache\\Roaming\\Claude\\claude-code`;
+  const laData = `${CLAUDE_DATA}\\khongphai.claude_1\\claude-code`;
+  const files = { [`${la}\\9.9.9\\claude.exe`]: "MZ", [`${laData}\\9.9.9\\claude.exe`]: "MZ" };
+  const thuMuc = { [GOI_MSIX]: ["KhongPhai.Claude_1"], [la]: ["9.9.9"], [CLAUDE_DATA]: ["khongphai.claude_1", "claude-3p"], [laData]: ["9.9.9"] };
+  assert.equal(tim("claude", { files, thuMuc }).khongThay, true);
+  // Bản Store thật thì nhận (kiểu phẳng cũng vậy).
+  const exe = `${CC_STORE}\\2.1.309\\claude.exe`;
+  assert.equal(tim("claude", { files: { ...files, [exe]: "MZ" }, thuMuc: { ...thuMuc, [GOI_MSIX]: ["KhongPhai.Claude_1", "AnthropicPBC.Claude_fnn82j28hfe8t"], [CC_STORE]: ["2.1.309"] } }).file, exe);
+});
+
+test("Claude Desktop chế độ 3P: Claude Code ở %LOCALAPPDATA%\\Claude-3p\\claude-code (và chỗ cũ / trong gói MSIX) cũng tìm thấy", () => {
+  const ds3p = [
+    [`${LOCAL}\\Claude-3p\\claude-code`, {}],
+    [`${NGUOI}\\AppData\\Roaming\\Claude-3p\\claude-code`, {}],
+    [`${GOI_MSIX}\\Claude_pzs8sxrjxfjjc\\LocalCache\\Local\\Claude-3p\\claude-code`, { [GOI_MSIX]: ["Claude_pzs8sxrjxfjjc"] }],
+    [`${GOI_MSIX}\\Claude_pzs8sxrjxfjjc\\LocalCache\\Roaming\\Claude-3p\\claude-code`, { [GOI_MSIX]: ["Claude_pzs8sxrjxfjjc"] }],
+  ];
+  for (const [goc, them] of ds3p) {
+    const exe = `${goc}\\2.1.320\\aabbccddeeff\\claude.exe`;
+    assert.equal(tim("claude", { files: { [exe]: "MZ" }, thuMuc: { ...them, [goc]: ["2.1.320"], [`${goc}\\2.1.320`]: ["aabbccddeeff"] } }).file, exe, goc);
+  }
+  // Cùng phiên bản với bản Desktop thường: bản thường đứng trước.
+  const thuong = `${CC_DESKTOP}\\2.1.320\\claude.exe`;
+  const p3 = `${LOCAL}\\Claude-3p\\claude-code\\2.1.320\\claude.exe`;
+  assert.equal(tim("claude", { files: { [thuong]: "MZ", [p3]: "MZ" }, thuMuc: { [CC_DESKTOP]: ["2.1.320"], [`${LOCAL}\\Claude-3p\\claude-code`]: ["2.1.320"] } }).file, thuong);
+});
+
+test("Biến HOME khác USERPROFILE (Cygwin/MSYS2, máy công ty…): bộ cài gốc để claude.exe ở %HOME%\\.local\\bin — vẫn tìm thấy", () => {
+  const exe = "H:\\nha rieng\\.local\\bin\\claude.exe";
+  const g = tim("claude", { env: envGoc({ HOME: "H:\\nha rieng" }), files: { [exe]: "MZ" } });
+  assert.equal(g.file, exe);
+  assert.equal(tim("claude", { env: envGoc({ HOME: "\\\\may-chu\\nha\\a" }), files: { "\\\\may-chu\\nha\\a\\.local\\bin\\claude.exe": "MZ" } }).file, "\\\\may-chu\\nha\\a\\.local\\bin\\claude.exe");
+  const ds = (home) => cli.thuMucBietTruoc("claude", { env: envGoc({ HOME: home }), ...fsGia() }).filter((d) => /\\\.local\\bin$/i.test(d));
+  // %USERPROFILE%\.local\bin vẫn đứng trước.
+  assert.deepEqual(ds("H:\\nha rieng"), [`${NGUOI}\\.local\\bin`, "H:\\nha rieng\\.local\\bin"]);
+  // HOME trùng USERPROFILE (khác hoa thường, có "\" hoặc "/" cuối), kiểu POSIX (/home/a, /c/Users/a) hay tương đối: không thêm gì.
+  for (const home of [NGUOI, `${NGUOI.toUpperCase()}\\`, NGUOI.replace(/\\/g, "/"), "/home/a", "/c/Users/a", "nha", "%USERPROFILE%", ""])
+    assert.deepEqual(ds(home), [`${NGUOI}\\.local\\bin`], JSON.stringify(home));
+});
+
+test("pnpm 11 ($PNPM_HOME\\bin, %LOCALAPPDATA%\\pnpm\\bin) và bun với BUN_INSTALL_BIN: vẫn tìm thấy; lệnh khác không dò các thư mục đó", () => {
+  for (const [env, thuMucCai] of [
+    [envGoc({ PNPM_HOME: "D:\\pnpm-global" }), "D:\\pnpm-global\\bin"],
+    [envGoc(), `${LOCAL}\\pnpm\\bin`],
+    [envGoc({ BUN_INSTALL_BIN: "D:\\bun bin" }), "D:\\bun bin"],
+  ]) {
+    for (const ten of ["claude", "codex", "gemini"]) assert.equal(tim(ten, { env, files: { [`${thuMucCai}\\${ten}.exe`]: "MZ" } }).file, `${thuMucCai}\\${ten}.exe`, `${ten} ← ${thuMucCai}`);
+    assert.ok(!cli.thuMucBietTruoc("npx", { env, ...fsGia() }).some((d) => khoa(d) === khoa(thuMucCai)), `npx không dò ${thuMucCai}`);
+  }
+  // pnpm ≤10 (thẳng trong PNPM_HOME) vẫn như cũ; PNPM_HOME / BUN_INSTALL_BIN tương đối thì bỏ.
+  const ds = cli.thuMucBietTruoc("codex", { env: envGoc({ PNPM_HOME: "pnpm", BUN_INSTALL_BIN: "bun\\bin" }), ...fsGia() });
+  assert.ok(ds.every((d) => W.isAbsolute(d)), JSON.stringify(ds));
+  assert.ok(cli.thuMucBietTruoc("codex", { env: envGoc({ PNPM_HOME: "D:\\pnpm-global" }), ...fsGia() }).includes("D:\\pnpm-global"));
+});
+
+test("fnm: npm -g cài vào thư mục Node mặc định (%APPDATA%\\fnm\\aliases\\default hoặc %FNM_DIR%) — tìm thấy cả lệnh lẫn node.exe", () => {
+  const fnm = `${NGUOI}\\AppData\\Roaming\\fnm\\aliases\\default`;
+  const js = `${fnm}\\node_modules\\@openai\\codex\\bin\\codex.js`;
+  const g = tim("codex", { files: { [`${fnm}\\codex.cmd`]: shimJs("node_modules\\@openai\\codex\\bin\\codex.js"), [js]: "//", [`${fnm}\\node.exe`]: "MZ" } });
+  assert.equal(g.file, `${fnm}\\node.exe`);
+  assert.deepEqual(g.thamSoDau, [js]);
+  // node.exe của fnm dùng được cho shim npm ở chỗ khác (%APPDATA%\npm) khi Node không có trong PATH của app.
+  const npm = `${NGUOI}\\AppData\\Roaming\\npm`;
+  const jsGemini = `${npm}\\node_modules\\@google\\gemini-cli\\dist\\index.js`;
+  const g2 = tim("gemini", { files: { [`${npm}\\gemini.cmd`]: shimJs("node_modules\\@google\\gemini-cli\\dist\\index.js"), [jsGemini]: "//", [`${fnm}\\node.exe`]: "MZ" } });
+  assert.equal(g2.file, `${fnm}\\node.exe`);
+  // FNM_DIR tự đặt.
+  const rieng = "D:\\cong cu\\fnm";
+  assert.equal(tim("claude", { env: envGoc({ FNM_DIR: rieng }), files: { [`${rieng}\\aliases\\default\\claude.exe`]: "MZ" } }).file, `${rieng}\\aliases\\default\\claude.exe`);
+  // Bản cài riêng / npm mặc định vẫn đứng trước fnm.
+  const ds = cli.thuMucBietTruoc("claude", { env: envGoc(), ...fsGia() });
+  assert.ok(ds.indexOf(`${NGUOI}\\.local\\bin`) < ds.indexOf(fnm) && ds.indexOf(npm) < ds.indexOf(fnm));
+});
+
+test("WinGet cài cho cả máy (--scope machine): %ProgramFiles%\\WinGet\\Packages\\Anthropic.ClaudeCode_… và %ProgramFiles%\\WinGet\\Links", () => {
+  const goi = "D:\\PF\\WinGet\\Packages";
+  const d = `${goi}\\Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe`;
+  const env = envGoc({ ProgramFiles: "D:\\PF" });
+  assert.equal(tim("claude", { env, files: { [`${d}\\claude.exe`]: "MZ", [`${goi}\\Khac.Goi_1\\claude.exe`]: "MZ" }, thuMuc: { [goi]: ["Khac.Goi_1", "Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe"] } }).file, `${d}\\claude.exe`);
+  assert.equal(tim("claude", { env, files: { "D:\\PF\\WinGet\\Links\\claude.exe": "MZ" } }).file, "D:\\PF\\WinGet\\Links\\claude.exe");
+  assert.equal(tim("claude", { env, files: { [`${goi}\\Khac.Goi_1\\claude.exe`]: "MZ" }, thuMuc: { [goi]: ["Khac.Goi_1"] } }).khongThay, true, "gói khác không được dùng");
+  // Bản cài cho riêng người dùng đứng trước bản cài cho cả máy.
+  const ds = cli.thuMucBietTruoc("claude", { env, ...fsGia({}, { [goi]: ["Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe"] }) });
+  assert.ok(ds.indexOf(`${LOCAL}\\Microsoft\\WinGet\\Links`) < ds.indexOf("D:\\PF\\WinGet\\Links"));
+  assert.ok(ds.indexOf(`${NGUOI}\\.local\\bin`) < ds.indexOf(d));
+});
+
+test("Chỉ có tiện ích Claude Code cho VS Code: dùng bản CLI riêng của tiện ích (bản mới nhất), xếp sau cả bản của Claude Desktop", () => {
+  const ext = `${NGUOI}\\.vscode\\extensions`;
+  const f = (v) => `${ext}\\anthropic.claude-code-${v}-win32-x64\\resources\\native-binary\\claude.exe`;
+  const thuMuc = { [ext]: ["ms-python.python-2026.1.0", "anthropic.claude-code-2.1.69-win32-x64", "anthropic.claude-code-2.1.330-win32-x64", "khac.anthropic.claude-code-9.9.9-win32-x64"] };
+  const files = { [f("2.1.69")]: "MZ", [f("2.1.330")]: "MZ", [`${ext}\\khac.anthropic.claude-code-9.9.9-win32-x64\\resources\\native-binary\\claude.exe`]: "MZ" };
+  const g = tim("claude", { files, thuMuc });
+  assert.equal(g.file, f("2.1.330"));
+  assert.ok(g.pathMoi.split(";").some((d) => khoa(d) === khoa(W.dirname(f("2.1.330")))));
+  // Có bản của Claude Desktop thì dùng bản đó trước.
+  const desk = `${CC_DESKTOP}\\2.1.300\\claude.exe`;
+  assert.equal(tim("claude", { files: { ...files, [desk]: "MZ" }, thuMuc: { ...thuMuc, [CC_DESKTOP]: ["2.1.300"] } }).file, desk);
+  // Codex không dò thư mục tiện ích.
+  assert.ok(!cli.thuMucBietTruoc("codex", { env: envGoc(), ...fsGia({}, thuMuc) }).some((d) => /\.vscode/i.test(d)));
 });

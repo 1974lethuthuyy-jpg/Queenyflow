@@ -153,6 +153,7 @@
       q(".tham-so").value = c.thamSoThem?.length ? JSON.stringify(c.thamSoThem) : "";
       // Ultracode (chỉ Claude Code): ghi chú + hỏi Claude Code xem tài khoản/model này có bật được không (không tốn lượt).
       let lanUc = 0;
+      let lanKiem = 0;
       let daCai = false;
       const veUltracode = (hoiLai) => {
         const o = q(".ghi-ultracode");
@@ -182,24 +183,30 @@
           });
       };
       const kiemTra = async () => {
+        const so = ++lanKiem;
         const tt = q(".trang-thai");
         tt.textContent = "Đang kiểm tra…";
         tt.className = "trang-thai";
         tt.title = "";
         const kq = await PCA.kiemTraAi(id);
+        // Lần kiểm tra cũ (lệnh cũ chạy chậm) về sau lần mới (vừa chọn file / sửa lệnh): bỏ, không đè kết quả mới.
+        if (so !== lanKiem) return;
         const eng = PCA.engine[c.engine] || {};
         const tenCc = eng.ten || "";
-        const tenFile = `${eng.lenh || "claude"}${window.api.nenTang === "win32" ? ".exe" : ""}`;
+        const tenFile = window.api.nenTang === "win32" ? eng.tenFileWindows || `${eng.lenh || "claude"}.exe` : eng.lenh || "claude";
         daCai = !!kq.daCai;
         // Không thấy ở đâu ≠ tìm thấy mà chạy lỗi: nói đúng trường hợp, kèm đường dẫn file app đã thử.
         tt.textContent = kq.daCai
           ? `Đã cài · ${kq.phienBan}`
           : kq.khongThay !== false
             ? c.lenh
-              ? `Không thấy "${c.lenh}" trên máy — bấm Chọn file… để chọn lại, hoặc Cài đặt`
+              ? `Không thấy ${/^"/.test(c.lenh) ? c.lenh : `"${c.lenh}"`} trên máy — bấm Chọn file… để chọn lại, hoặc Cài đặt`
               : `Chưa thấy ${tenCc} trên máy — bấm Cài đặt (cài xong bấm Thử kết nối). Đã cài ở chỗ khác thì bấm Chọn file… và chọn ${tenFile}`
             : `Tìm thấy ${tenCc} nhưng chạy lỗi${kq.loi ? `: ${kq.loi}` : ""} — bấm Thử kết nối để xem chi tiết`;
         if (kq.duongDan) tt.title = `${kq.daCai ? "Đang dùng" : "File đã thử"}: ${kq.duongDan}`;
+        // Công cụ chỉ cài trong WSL (cửa sổ Linux): app chạy trên Windows không thấy / không chạy được bản đó.
+        else if (!kq.daCai && kq.khongThay !== false && !c.lenh && window.api.nenTang === "win32")
+          tt.title = `${tenCc} cài trong WSL thì app (chạy trên Windows) không dùng được — bấm Cài đặt để cài thêm bản Windows.`;
         tt.className = `trang-thai ${kq.daCai ? "tot" : "loi"}`;
         q(".chon-file").hidden = !!kq.daCai;
         q(".chon-file").title = `Đã cài ${tenCc} ở chỗ app không tự tìm ra? Chỉ cho app file ${tenFile}`;
