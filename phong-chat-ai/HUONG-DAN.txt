@@ -10,7 +10,7 @@ TÀI KHOẢN GÓI THÁNG của bạn (không cần API key):
 
 1. CÀI ĐẶT & MỞ APP
 -------------------
-- Nhấp đúp "Xom-Tro-AI-Setup-2.2.3.exe": app tự cài (không cần quyền quản trị), tạo biểu tượng "Xóm Trọ AI"
+- Nhấp đúp "Xom-Tro-AI-Setup-2.2.4.exe": app tự cài (không cần quyền quản trị), tạo biểu tượng "Xóm Trọ AI"
   ngoài Desktop và trong menu Start, cài xong tự mở. Lần sau mở bằng biểu tượng đó.
 - Windows báo "Windows protected your PC": bấm "More info" -> "Run anyway" (app chưa có chữ ký số).
 - App cài vào %LOCALAPPDATA%\Programs\xom-tro-ai\. Thư mục "kich-ban-mau" trong đó có sẵn các file kịch bản
@@ -49,6 +49,9 @@ Mỗi AI: Cài đặt -> Đăng nhập -> Thử kết nối, rồi bật công t
   mới bắt buộc Git — bấm Cài đặt để lên bản mới. Thiếu thứ gì thì Thử kết nối báo rõ cách sửa.
 - Gemini: chọn "Antigravity CLI" nếu bạn dùng gói Google AI Pro/Ultra cá nhân (Google đã chuyển gói cá nhân
   sang Antigravity từ 18/06/2026). App cho Gemini chạy lần lượt từng lượt vì Antigravity có lỗi khi chạy song song.
+  Model và mức nỗ lực dùng được tùy gói: báo "model đang chọn không dùng được" thì chọn Model "Mặc định của gói"
+  (luôn dùng được) hoặc model khác mà dòng "Công cụ báo" liệt kê. Model không cho chọn mức nỗ lực (vd. Gemini 4 Neon ở
+  gói cá nhân) thì app tự chạy với mức mặc định của model và báo một lần.
 - Nâng cao: tự đặt đường dẫn lệnh (ví dụ khi app không tìm thấy), thêm tham số dòng lệnh riêng.
 
 

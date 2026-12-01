@@ -23,6 +23,8 @@
   PCA.GHI_ULTRACODE = "Ultracode: Claude tự lập kế hoạch rồi chia việc cho nhiều agent chạy song song (dynamic workflows), nỗ lực Tối đa. Tốn rất nhiều hạn mức. Chỉ chạy trong phòng có mức quyền từ 👁 Chỉ đọc trở lên.";
   // Nhãn mức nỗ lực trên tin nhắn: Ultracode không bật được (phòng chỉ trò chuyện / tài khoản không hỗ trợ) thì là max.
   function nhanEffortTin(id, p, kq) {
+    // Công cụ không nhận mức nỗ lực đã chọn cho model này (app chạy lại với mức mặc định): nhãn không ghi mức đó.
+    if (kq?.effortBoQua) return "";
     const e = PCA.duLieu.caiDat.ai[id]?.effort || "";
     if (e !== "ultracode") return e;
     return (p.quyen || "chat") === "chat" || kq?.ultracode === false ? "max" : "ultracode";

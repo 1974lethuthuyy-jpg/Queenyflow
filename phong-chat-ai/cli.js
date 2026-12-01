@@ -1460,6 +1460,20 @@ const ENGINE = {
     khongMayTinh: true,
     // Không đọc được chữ trả lời nào: báo rõ (stdout thuần / lời báo ở stderr / vài dòng cuối), không nói "xong".
     baoKhiTrong: true,
+    // Model không có biến thể mức nỗ lực với tài khoản này (vd. Gemini 4 Neon ở gói cá nhân): agy từ chối ngay lúc khởi động
+    // — 'invalid model selection (--model "gemini-4-neon" --effort "high"): --effort is not supported for model …' — chưa
+    // tốn lượt. Nhớ model đó (tới khi app mở lại) và xin chạy lại ngay không kèm --effort.
+    thuLaiKhongEffort(kq, cauHinh) {
+      const model = (cauHinh?.model || "").trim();
+      if (!(cauHinh?.effort || "").trim() || effortBiTuChoi.has(model)) return false;
+      // Chỉ khi LÝ DO là --effort (phần sau "): "), không phải khi --effort chỉ nằm trong phần nhắc lại tham số của một lỗi
+      // khác (vd. model không có trong gói).
+      if (!/\):\s*--effort\b[^\n]*\bnot (?:supported|available)|--effort is not supported for model|\beffort "?[\w-]+"? is not (?:supported|available) for model/i.test(`${kq?.chiTietLoi || ""}\n${kq?.text || ""}`))
+        return false;
+      effortBiTuChoi.add(model);
+      return true;
+    },
+    daBoEffort: (cauHinh) => !!(cauHinh?.effort || "").trim() && effortBiTuChoi.has((cauHinh?.model || "").trim()),
     models: [
       ["", "Mặc định của gói"],
       ["gemini-4-argon", "Gemini 4 Argon — mạnh nhất"],
@@ -1474,7 +1488,7 @@ const ENGINE = {
       // Các cờ hạn chế đặt TRƯỚC câu hỏi, để không bao giờ bị mất.
       const t = ["--output-format", "stream-json"];
       if (ctx.model) t.push("--model", ctx.model);
-      if (ctx.effort) t.push("--effort", ctx.effort);
+      if (ctx.effort && !effortBiTuChoi.has(ctx.model)) t.push("--effort", ctx.effort);
       if (ctx.quyen === "toan") t.push("--dangerously-skip-permissions");
       else t.push("--mode", { chat: "plan", doc: "plan", sua: "accept-edits" }[ctx.quyen] || "plan");
       if (ctx.phien && !ctx.motLan) t.push("--conversation", ctx.phien);
@@ -1587,6 +1601,10 @@ const ENGINE = {
   },
 };
 
+// agy: model đã từ chối --effort trong lần chạy này của app (khóa: tên model như trong cấu hình, "" = model mặc định).
+const effortBiTuChoi = new Set();
+const TEN_NO_LUC = { low: "Thấp", medium: "Vừa", high: "Cao", xhigh: "Rất cao", max: "Tối đa" };
+
 const AI_MAC_DINH = {
   claude: { ten: "Claude", engine: "claude", lenh: "", model: "", effort: "", thamSoThem: [] },
   gemini: { ten: "Gemini", engine: "agy", lenh: "", model: "", effort: "", thamSoThem: [] },
@@ -1618,7 +1636,22 @@ function lenhCua(cauHinh) {
 
 // ---------------------------------------------------------------- giải thích lỗi
 
-function giaiThichLoi(tenAi, text, maThoat) {
+// Vài dòng đầu (có chữ) của lời công cụ nói, bỏ mã màu, gộp một dòng — để người dùng thấy nguyên văn (vd. model hợp lệ).
+function chiTietCongCu(t) {
+  const dong = String(t || "")
+    .replace(/\x1b\[[0-9;]*[A-Za-z]/g, "")
+    .split(/\r?\n/)
+    .map((d) => d.trim())
+    .filter(Boolean)
+    .slice(0, 6)
+    .join(" · ");
+  return dong ? `\n\nCông cụ báo: ${catNgan(dong, 600)}` : "";
+}
+
+// tuyChon.daChay: chính file công cụ đã chạy được (không qua cmd.exe) — lỗi là do công cụ nói ra, nên chữ "not recognized",
+// "ENOENT"… trong đó KHÔNG có nghĩa là công cụ chưa cài (vd. agy báo model không hợp lệ, hook / MCP của nó thiếu lệnh).
+// tuyChon.chiLuat: không khớp luật nào thì trả "" (người gọi tự báo kèm dòng gốc).
+function giaiThichLoi(tenAi, text, maThoat, tuyChon = {}) {
   let t = String(text || "");
   // Antigravity CLI ghi lỗi có cấu trúc ra stderr: "AGY_ERROR: {…}" (trạng thái, mã HTTP/gRPC, lời báo…). Đưa lời báo
   // trong đó lên đầu để các luật dưới (chưa đăng nhập, hết lượt…) nhận ra, và để phần hiện cho người dùng dễ đọc.
@@ -1644,12 +1677,17 @@ function giaiThichLoi(tenAi, text, maThoat) {
   if (/unable to find CLAUDE_CODE_GIT_BASH_PATH/i.test(t)) {
     return `${tenAi}: biến CLAUDE_CODE_GIT_BASH_PATH trỏ tới file không có. Sửa cho đúng đường dẫn bash.exe hoặc xóa biến đó — trong khối "env" của %USERPROFILE%\\.claude\\settings.json thì bấm **Thử kết nối** ngay; trong Biến môi trường của Windows thì tắt hẳn app rồi mở lại.`;
   }
+  // Model / mức nỗ lực đang chọn không dùng được với tài khoản (agy: 'invalid model selection (--model "…"): …', in print mode
+  // agy liệt kê model hợp lệ). Kèm nguyên câu của công cụ để thấy model nào dùng được.
+  if (/--effort is not supported for model|\):\s*--effort\b[^\n]*\bnot (?:supported|available)|\beffort "?[\w-]+"? is not (?:supported|available) for model/i.test(t)) {
+    return `${tenAi}: model đang chọn không cho chọn mức nỗ lực. Vào **Kết nối AI** → ${tenAi} → Nỗ lực, chọn "Mặc định" rồi bấm **Thử kết nối**.${chiTietCongCu(t)}`;
+  }
   // Shim npm (Codex / Gemini CLI cài bằng npm) tìm thấy nhưng không có node.exe để chạy script của nó (gỡ Node.js sau khi
   // cài công cụ…): bấm Cài đặt (npm) cũng không được khi chưa có Node.js.
   if (/spawn node(?:\.exe)? ENOENT/i.test(t)) {
     return `${tenAi}: máy chưa có Node.js — công cụ này cài bằng npm nên cần Node.js để chạy. Cài Node.js bản LTS (https://nodejs.org) rồi bấm **Thử kết nối**.`;
   }
-  if (/not recognized|command not found|ENOENT|is not recognized as an internal|native binary not installed/i.test(t) || maThoat === 9009 || maThoat === 127) {
+  if (/native binary not installed/i.test(t) || (!tuyChon.daChay && (/not recognized|command not found|ENOENT|is not recognized as an internal/i.test(t) || maThoat === 9009 || maThoat === 127))) {
     return `${tenAi} chưa được cài trên máy (hoặc lệnh không đúng). Vào **Kết nối AI**, bấm **Cài đặt**, cài xong bấm **Thử kết nối**${
       LA_WINDOWS ? " (không cần mở lại app: app tự tìm công cụ ở chỗ bộ cài đặt nó)" : " (nếu vẫn báo lỗi, tắt hẳn app rồi mở lại)"
     }.`;
@@ -1663,7 +1701,12 @@ function giaiThichLoi(tenAi, text, maThoat) {
   if (/usage limit|rate limit|quota|limit reached|429|too many requests|RESOURCE_EXHAUSTED/i.test(t)) {
     return `${tenAi} đã hết lượt dùng trong gói của bạn. Chờ hạn mức reset rồi thử lại.`;
   }
+  // Model không dùng được (xét sau đăng nhập / hết lượt: lời báo của hai lỗi đó cũng hay nhắc tới model).
+  if (/invalid model selection|unknown model|unrecognized model|available models|valid models|\bmodel\b[^\n]{0,80}\b(?:not (?:recognized|available|found|supported)|unavailable|does not exist)/i.test(t)) {
+    return `${tenAi}: model đang chọn không dùng được với tài khoản (hoặc bản công cụ) này. Vào **Kết nối AI** → ${tenAi} → Model, chọn "Mặc định của gói" (luôn dùng được) hoặc model khác, rồi bấm **Thử kết nối**.${chiTietCongCu(t)}`;
+  }
   if (/cannot be used with root/i.test(t)) return `${tenAi}: không chạy được chế độ toàn quyền khi app chạy bằng quyền root/admin.`;
+  if (tuyChon.chiLuat) return "";
   return t.trim().slice(0, 1500) || `Lỗi không rõ (mã ${maThoat}).`;
 }
 
@@ -1688,7 +1731,7 @@ const choTrongHang = new Map(); // maYeuCau -> { huy, traLoi } của yêu cầu 
 
 function hoi(thamSo) {
   const eng = engineCua(thamSo.cauHinh);
-  if (!eng.xepHang) return hoiNgay(thamSo);
+  if (!eng.xepHang) return hoiVaThuLai(thamSo);
   const ma = String(thamSo.maYeuCau || "").replace(/[^\w-]/g, "");
   const truoc = hangCho.get(eng) || Promise.resolve();
   if (hangCho.has(eng)) {
@@ -1705,7 +1748,7 @@ function hoi(thamSo) {
   const viec = truoc.then(async () => {
     if (ma && choTrongHang.get(ma) === muc) choTrongHang.delete(ma);
     if (muc.huy) return; // đã bị Dừng khi còn trong hàng chờ
-    traLoi(await hoiNgay(thamSo));
+    traLoi(await hoiVaThuLai(thamSo));
   });
   const sau = viec.catch(() => traLoi({ ok: false, text: "Lỗi hàng chờ." }));
   hangCho.set(eng, sau);
@@ -1713,6 +1756,29 @@ function hoi(thamSo) {
     if (hangCho.get(eng) === sau) hangCho.delete(eng);
   });
   return ketQua;
+}
+
+// Một lượt hỏi, kèm một lần chạy lại ngay khi công cụ từ chối mức nỗ lực của app lúc khởi động (agy: model không có biến thể
+// mức nỗ lực — chưa tốn lượt). Lượt nào chạy không kèm mức nỗ lực đã chọn thì báo effortBoQua (nhãn tin không ghi mức đó)
+// và một dòng thông báo (giao diện chỉ hiện một lần mỗi phòng).
+async function hoiVaThuLai(thamSo) {
+  const eng = engineCua(thamSo.cauHinh);
+  let kq = await hoiNgay(thamSo);
+  if (kq && !kq.ok && !kq.daDung && eng.thuLaiKhongEffort?.(kq, thamSo.cauHinh)) kq = await hoiNgay(thamSo);
+  if (!kq || typeof kq !== "object") return kq;
+  const ra = { ...kq };
+  delete ra.chiTietLoi; // chỉ dùng để quyết định chạy lại, không đưa ra giao diện
+  if (eng.daBoEffort?.(thamSo.cauHinh)) {
+    const cd = thamSo.cauHinh || {};
+    const model = (cd.model || "").trim();
+    const tenModel = model ? (eng.models || []).find(([v]) => v === model)?.[1].split(" — ")[0] || model : "Model mặc định của gói";
+    const mucNoLuc = TEN_NO_LUC[(cd.effort || "").trim()] || cd.effort;
+    const tenAi = AI_MAC_DINH[thamSo.id]?.ten ?? thamSo.id;
+    ra.effortBoQua = true;
+    if (!ra.thongBao)
+      ra.thongBao = `ℹ️ ${tenModel} không cho chọn mức nỗ lực "${mucNoLuc}" với tài khoản của bạn, nên app chạy với mức mặc định của model. Muốn tắt thông báo này: Kết nối AI → ${tenAi} → Nỗ lực → Mặc định.`;
+  }
+  return ra;
 }
 
 // Chạy một việc bất kỳ trong hàng chờ của engine (vd. đọc hạn mức agy) để không chạy chồng lên lượt AI.
@@ -1869,7 +1935,7 @@ function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp,
       const ghi = `⚠️ Workflow / agent nền chưa xong: ${lyDo}.`;
       const tam = String(tt.cuoi ?? "").trim() || (tt.loi ? "" : tt.daXong.trim());
       if (tam) return { ok: true, text: `${tam}\n\n${ghi} Phần trên chỉ là trả lời tạm, chưa phải kết quả cuối.` };
-      return { ok: false, text: tt.loi ? `${giaiThichLoi(tenAi, tt.loi, -1)}\n\n${ghi}` : ghi };
+      return { ok: false, text: tt.loi ? `${giaiThichLoi(tenAi, tt.loi, -1, { daChay: true })}\n\n${ghi}` : ghi };
     };
     // Lượt CLI tự chạy tiếp (sau khi việc nền xong) bị lỗi mà trước đó đã có câu trả lời thành công: giữ câu trả lời đó kèm
     // lỗi, vẫn ok để phòng lưu phiên (đã chứa kết quả của workflow) — hỏi tiếp không phải chạy lại cả workflow.
@@ -1878,7 +1944,7 @@ function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp,
       if (!tt.loi || !tot || !tt.dsKetQua?.some((k) => !k.loi)) return null;
       return {
         ok: true,
-        text: `${tot}\n\n⚠️ Lượt trả lời tiếp sau khi workflow / agent nền xong bị lỗi: ${giaiThichLoi(tenAi, tt.loi, maThoat)} Phiên vẫn được giữ — nhắn "tiếp tục" để ${tenAi} trả lời tiếp, không phải chạy lại.`,
+        text: `${tot}\n\n⚠️ Lượt trả lời tiếp sau khi workflow / agent nền xong bị lỗi: ${giaiThichLoi(tenAi, tt.loi, maThoat, { daChay: true })} Phiên vẫn được giữ — nhắn "tiếp tục" để ${tenAi} trả lời tiếp, không phải chạy lại.`,
       };
     };
     // Câu trả lời đã nhận (sự kiện kết thúc) — dùng khi CLI không tự thoát hoặc bị dừng vì quá giờ.
@@ -1911,7 +1977,7 @@ function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp,
       henAnHan = setTimeout(() => {
         if (xong) return;
         dungTienTrinh(child);
-        ketThuc(ketQuaDaNhan(`${eng.ten} đã thoát (mã ${tt.maThoat ?? "?"})`) || { ok: false, text: giaiThichLoi(tenAi, tt.loi || tt.canhBao || "Không có câu trả lời.", -1) });
+        ketThuc(ketQuaDaNhan(`${eng.ten} đã thoát (mã ${tt.maThoat ?? "?"})`) || { ok: false, text: giaiThichLoi(tenAi, tt.loi || tt.canhBao || "Không có câu trả lời.", -1, { daChay: true }) });
       }, Number(process.env.PCA_CHO_THOAT_MS) || 15_000);
       henAnHan.unref?.();
     };
@@ -1969,7 +2035,7 @@ function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp,
         return ketThuc(ketQuaDoDang(`${eng.ten} đã thoát (mã ${maThoat ?? tt.maThoat ?? "?"}${dongLoi ? `: ${dongLoi}` : ""})`));
       }
       if (tt.loi) {
-        return ketThuc(ketQuaLoiLuotSau(maThoat) || { ok: false, text: giaiThichLoi(tenAi, tt.loi, maThoat), loiPhien: !!phien && LOI_PHIEN.test(tt.loi) });
+        return ketThuc(ketQuaLoiLuotSau(maThoat) || { ok: false, text: giaiThichLoi(tenAi, tt.loi, maThoat, { daChay: true }), loiPhien: !!phien && LOI_PHIEN.test(tt.loi), chiTietLoi: catNgan(String(tt.loi), 4000) });
       }
       const cuoi = (dung.chuThuong ? stdoutThuan : (tt.cuoi ?? "")).trim();
       if (cuoi) return ketThuc({ ok: true, text: cuoi });
@@ -1983,11 +2049,12 @@ function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp,
           const thuan = stdoutThuan.trim();
           if (thuan && !/^[[{]/.test(thuan)) return ketThuc({ ok: true, text: thuan });
           const loiRa = stderr.trim();
-          if (loiRa) return ketThuc({ ok: false, text: giaiThichLoi(tenAi, loiRa, maThoat) });
+          const giaiThich = loiRa ? giaiThichLoi(tenAi, loiRa, maThoat, { daChay: !giai.shell, chiLuat: true }) : "";
+          if (giaiThich) return ketThuc({ ok: false, text: giaiThich });
           const dong = [...(tt.jsonCuoi || []), ...(thuan ? [catNgan(thuan, 300)] : [])].slice(-3);
           return ketThuc({
             ok: false,
-            text: `${tenAi}: ${eng.ten} chạy xong nhưng app không nhận được chữ trả lời nào. Bấm ↻ Thử lại; nếu vẫn vậy, chụp màn hình tin này gửi người hỗ trợ.${
+            text: `${tenAi}: ${eng.ten} chạy xong nhưng app không nhận được chữ trả lời nào. Bấm ↻ Thử lại; nếu vẫn vậy, chụp màn hình tin này gửi người hỗ trợ.${chiTietCongCu(loiRa)}${
               dong.length ? `\n\n\`\`\`\n${dong.join("\n")}\n\`\`\`` : ""
             }`,
           });
@@ -1995,7 +2062,7 @@ function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp,
         return ketThuc({ ok: true, text: "_(xong, không có lời nhắn)_" });
       }
       const chiTiet = `${stderr}\n${stdoutThuan}`.trim();
-      ketThuc({ ok: false, text: giaiThichLoi(tenAi, tt.canhBao || chiTiet, maThoat), loiPhien: !!phien && LOI_PHIEN.test(chiTiet) });
+      ketThuc({ ok: false, text: giaiThichLoi(tenAi, tt.canhBao || chiTiet, maThoat, { daChay: !giai.shell }), loiPhien: !!phien && LOI_PHIEN.test(chiTiet), chiTietLoi: catNgan(chiTiet, 4000) });
     });
     child.stdin.on("error", () => {});
     if (dung.stdin === null || dung.stdin === undefined) child.stdin.end();
@@ -2174,7 +2241,7 @@ function kiemTraUltracode(cauHinh, { thuMucApp, thoiGianMs = 30_000 } = {}) {
       loiRa = (loiRa + String(d)).slice(-4000);
     });
     child.on("error", (e) => ket({ hoTro: null, lyDo: "loi", model: "", text: giaiThichLoi(tenAi, e.message, -1) }));
-    child.on("close", (ma) => ket({ hoTro: null, lyDo: "loi", model: "", text: giaiThichLoi(tenAi, loiRa || `Claude Code thoát (mã ${ma}) mà không trả lời.`, ma) }));
+    child.on("close", (ma) => ket({ hoTro: null, lyDo: "loi", model: "", text: giaiThichLoi(tenAi, loiRa || `Claude Code thoát (mã ${ma}) mà không trả lời.`, ma, { daChay: !giai.shell }) }));
     child.stdin.on("error", () => {});
     child.stdin.write(`${JSON.stringify({ type: "control_request", request_id: "pca-uc-khoi-tao", request: { subtype: "initialize" } })}\n`);
     child.stdin.write(`${JSON.stringify({ type: "control_request", request_id: MA_HOI_ULTRACODE, request: { subtype: "get_settings" } })}\n`);

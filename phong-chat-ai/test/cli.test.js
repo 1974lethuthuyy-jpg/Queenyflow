@@ -344,10 +344,14 @@ test("Antigravity CLI: lỗi / bị dừng / hết giờ / chưa đăng nhập /
   });
   assert.equal(hetLuot.ok, false);
   assert.match(hetLuot.text, /hết lượt/);
-  // AGY_ERROR khác: hiện lời báo trong đó (dễ đọc), không phải dòng JSON thô.
-  const khac = await chay("agy-loi-khac", { loiRa: 'AGY_ERROR: {"status":"FAILED_PRECONDITION","code":400,"message":"Model gemini-4-argon is not available for your plan."}\n', ma: 3 });
+  // AGY_ERROR khác (không khớp luật nào): hiện lời báo trong đó (dễ đọc), không phải dòng JSON thô.
+  const khac = await chay("agy-loi-khac", { loiRa: 'AGY_ERROR: {"status":"UNAVAILABLE","code":503,"message":"The service is temporarily unavailable. Try again later."}\n', ma: 3 });
   assert.equal(khac.ok, false);
-  assert.match(khac.text, /^Model gemini-4-argon is not available for your plan\. · FAILED_PRECONDITION · 400/);
+  assert.match(khac.text, /^The service is temporarily unavailable\. Try again later\. · UNAVAILABLE · 503/);
+  // AGY_ERROR về model không có trong gói: luật model, kèm lời báo đã tách.
+  const model = await chay("agy-loi-model", { loiRa: 'AGY_ERROR: {"status":"FAILED_PRECONDITION","code":400,"message":"Model gemini-4-argon is not available for your plan."}\n', ma: 3 });
+  assert.match(model.text, /^Gemini: model đang chọn không dùng được/);
+  assert.match(model.text, /Công cụ báo: Model gemini-4-argon is not available for your plan\. · FAILED_PRECONDITION · 400/);
   // stdout là chữ thường (không phải JSON): đó chính là câu trả lời
   const thuan = await chay("agy-thuan", { dong: ["Xin chào, mình là Gemini."] });
   assert.deepEqual([thuan.ok, thuan.text], [true, "Xin chào, mình là Gemini."]);
@@ -357,6 +361,92 @@ test("Antigravity CLI: lỗi / bị dừng / hết giờ / chưa đăng nhập /
   assert.match(la.text, /không nhận được chữ trả lời nào/);
   assert.match(la.text, /dang_moi/);
   assert.doesNotMatch(la.text, /không có lời nhắn/);
+});
+
+test("Antigravity CLI từ chối --effort cho model (vd. Gemini 4 Neon ở gói cá nhân): chạy lại ngay không kèm --effort, nhớ cho lượt sau, báo một dòng", async () => {
+  const nhatKy = path.join(tam, "agy-effort.log");
+  fs.rmSync(nhatKy, { force: true });
+  // Như agy thật: model "neon" không có biến thể mức nỗ lực → lỗi lúc khởi động (stderr, mã 1); model "khong-co" không có trong gói.
+  const agy = taoGia(
+    "agy-effort",
+    `const a=process.argv.slice(2);require("fs").appendFileSync(${JSON.stringify(nhatKy)},JSON.stringify(a)+"\\n");
+const m=a.includes("--model")?a[a.indexOf("--model")+1]:"";const e=a.includes("--effort")?a[a.indexOf("--effort")+1]:"";
+const thamSo='(--model "'+m+'"'+(e?' --effort "'+e+'"':"")+')';
+if(/khong-co/.test(m)){process.stderr.write("invalid model selection "+thamSo+': model "'+m+'" is not available for your plan\\n');process.exit(1);}
+if(e&&/neon/.test(m)){process.stderr.write("invalid model selection "+thamSo+': --effort is not supported for model "'+m+'"\\n');process.exit(1);}
+const o=(x)=>process.stdout.write(JSON.stringify(x)+"\\n");
+o({event:"init",conversation_id:"c-e",init:{model:m||"mac-dinh"}});
+o({event:"step_update",step_update:{conversation_id:"c-e",step_index:1,state:"DONE",step_type:"agent_response",text_delta:"Trả lời "+(e?"có nỗ lực "+e:"không nỗ lực")}});
+o({event:"result",result:{conversation_id:"c-e",status:"SUCCESS",response:""}});`,
+  );
+  const lanChay = () =>
+    fs
+      .readFileSync(nhatKy, "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l));
+  const coEffort = (a) => (a.includes("--effort") ? a[a.indexOf("--effort") + 1] : null);
+  const kq1 = await hoi("agy", agy, { id: "gemini", model: "gemini-4-neon", effort: "high" });
+  assert.deepEqual([kq1.ok, kq1.text, kq1.effortBoQua], [true, "Trả lời không nỗ lực", true], JSON.stringify(kq1));
+  assert.match(kq1.thongBao, /^ℹ️ Gemini 4 Neon không cho chọn mức nỗ lực "Cao" với tài khoản của bạn/);
+  assert.match(kq1.thongBao, /Kết nối AI → Gemini → Nỗ lực → Mặc định/);
+  assert.ok(!("chiTietLoi" in kq1), "chi tiết lỗi nội bộ không ra giao diện");
+  assert.deepEqual(lanChay().map(coEffort), ["high", null], "lần 1 bị từ chối, chạy lại ngay không kèm --effort");
+  // Lượt sau: nhớ rồi — chạy một lần, không kèm --effort.
+  const kq2 = await hoi("agy", agy, { id: "gemini", model: "gemini-4-neon", effort: "high" });
+  assert.deepEqual([kq2.ok, kq2.effortBoQua], [true, true]);
+  assert.deepEqual(lanChay().map(coEffort), ["high", null, null]);
+  // Model khác vẫn nhận mức nỗ lực; không chọn mức nỗ lực thì không có gì để báo.
+  const argon = await hoi("agy", agy, { id: "gemini", model: "gemini-4-argon", effort: "high" });
+  assert.deepEqual([argon.ok, argon.text, argon.effortBoQua, argon.thongBao], [true, "Trả lời có nỗ lực high", undefined, undefined]);
+  const macDinh = await hoi("agy", agy, { id: "gemini", model: "gemini-4-neon", effort: "" });
+  assert.deepEqual([macDinh.ok, macDinh.effortBoQua, macDinh.thongBao], [true, undefined, undefined]);
+  // Lỗi KHÁC mà dòng lỗi có nhắc lại --effort trong tham số (model không có trong gói): không chạy lại, báo nguyên lỗi.
+  const truoc = lanChay().length;
+  const khongCo = await hoi("agy", agy, { id: "gemini", model: "gemini-4-khong-co", effort: "high" });
+  assert.equal(khongCo.ok, false);
+  assert.match(khongCo.text, /is not available for your plan/);
+  assert.equal(lanChay().length, truoc + 1, "chỉ chạy một lần");
+  assert.equal(khongCo.effortBoQua, undefined);
+  assert.equal(khongCo.thongBao, undefined);
+  assert.ok(!("chiTietLoi" in khongCo), "chi tiết lỗi nội bộ không ra giao diện (tin lỗi)");
+});
+
+test("Công cụ ĐÃ CHẠY mà báo lỗi có chữ 'not recognized' / ENOENT / mã 127: không bao giờ nói 'chưa được cài'; model không dùng được thì nói rõ kèm lời công cụ", async () => {
+  // Ảnh người dùng: thẻ Gemini "Đã cài · 1.5.21" mà Thử kết nối báo "Gemini chưa được cài trên máy".
+  const chay = async (ten, { loiRa = "", ma = 1, dong = [] } = {}, them = {}) => hoi("agy", agyIn(ten, { dong, loiRa, ma }), { id: "gemini", ...them });
+  const model = await chay("agy-model", {
+    loiRa: 'invalid model selection (--model "gemini-4-argon"): model "gemini-4-argon" is not recognized\navailable models: gemini-4-neon, gemini-4-hydrogen, gemini-3.8-flash\n',
+  }, { model: "gemini-4-argon" });
+  assert.equal(model.ok, false);
+  assert.doesNotMatch(model.text, /chưa được cài/);
+  assert.match(model.text, /^Gemini: model đang chọn không dùng được/);
+  assert.match(model.text, /Kết nối AI\*\* → Gemini → Model, chọn "Mặc định của gói"/);
+  assert.match(model.text, /Công cụ báo: invalid model selection .* · available models: gemini-4-neon, gemini-4-hydrogen, gemini-3\.8-flash$/);
+  // Hook / MCP của công cụ thiếu lệnh (cmd.exe nói "is not recognized"): là lỗi của công cụ, hiện nguyên văn.
+  const hook = await chay("agy-hook", { loiRa: "'bash' is not recognized as an internal or external command,\noperable program or batch file.\nError: SessionStart hook failed\n" });
+  assert.equal(hook.ok, false);
+  assert.doesNotMatch(hook.text, /chưa được cài/);
+  assert.match(hook.text, /SessionStart hook failed/);
+  // Mã 127 / ENOENT trong lời của công cụ: cũng vậy.
+  const ma127 = await chay("agy-127", { loiRa: "fatal: helper exited\n", ma: 127 });
+  assert.doesNotMatch(ma127.text, /chưa được cài/);
+  assert.match(ma127.text, /fatal: helper exited/);
+  // Thoát 0 mà không có chữ, stderr là lỗi không khớp luật nào: báo "không nhận được chữ" kèm lời công cụ.
+  const enoent = await chay("agy-enoent", { ma: 0, dong: [{ event: "init", conversation_id: "c", init: {} }], loiRa: "ENOENT: no such file or directory, open 'C:\\\\x\\\\settings.json'\n" });
+  assert.equal(enoent.ok, false);
+  assert.doesNotMatch(enoent.text, /chưa được cài/);
+  assert.match(enoent.text, /chạy xong nhưng app không nhận được chữ trả lời nào/);
+  assert.match(enoent.text, /Công cụ báo: ENOENT: no such file or directory/);
+  // Mức nỗ lực bị từ chối mà chạy lại vẫn lỗi (vd. model "Mặc định" cũng không nhận): nói đúng chỗ cần đổi.
+  const effort = await chay("agy-effort-van-loi", { loiRa: 'invalid model selection (--effort "xhigh"): --effort is not supported for model "gemini-4-carbon"\n' });
+  assert.match(effort.text, /^Gemini: model đang chọn không cho chọn mức nỗ lực\. Vào \*\*Kết nối AI\*\* → Gemini → Nỗ lực, chọn "Mặc định"/);
+  // Không chạy được chính công cụ (không có lệnh): vẫn là "chưa được cài".
+  const khong = await hoi("agy", "lenh-agy-khong-ton-tai-xyz", { id: "gemini" });
+  assert.match(khong.text, /chưa được cài/);
+  // Đăng nhập / hết lượt vẫn được ưu tiên hơn luật model.
+  const dn = await chay("agy-dn-model", { loiRa: "failed to list available models: not signed in, run agy to sign in\n" });
+  assert.match(dn.text, /chưa đăng nhập/);
 });
 
 test("Gemini CLI 0.71 (đúng định dạng trong mã nguồn): bỏ lời nhắn của người dùng, lỗi luồng rỗng báo rõ", async () => {
