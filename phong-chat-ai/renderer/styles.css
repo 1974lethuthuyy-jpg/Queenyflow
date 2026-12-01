@@ -165,9 +165,10 @@
   padding: 8px;
   gap: 8px;
 }
-/* khung nổi cách mép trên 8px: đầu khung 40px → tâm ở 8 + 20 = 28px = tâm lớp nút ─ □ ✕ (Kính: cao 56px, main.js) */
-:root[data-chat-lieu="kinh"] {
-  --cao-dau: 40px;
+/* khung nổi cách mép trên 8px; lớp nút ─ □ ✕ của Windows cao 56px (main.js). Đầu khung vẫn 48px (8 → 56) nhưng chừa 8px
+   dưới: nội dung có tâm ở 8 + 40/2 = 28px = tâm lớp nút, và thân khung bắt đầu từ 56px — không gì bấm được nằm dưới nút. */
+:root[data-chat-lieu="kinh"] :is(.dau, .logo, .tdv-dau) {
+  padding-bottom: 8px;
 }
 :root[data-chat-lieu="kinh"] .nut-an-ben {
   top: 12px; /* tâm 28px như đầu khung */
@@ -1244,7 +1245,7 @@ body.dang-keo-chia {
 }
 
 input.ten-phong {
-  min-width: 60px;
+  min-width: 0;
   flex: 1;
   height: 30px;
   border: 1px solid transparent;
@@ -1535,7 +1536,8 @@ input.ten-phong:focus {
 }
 
 :root[data-chat-lieu="kinh"] .cot-chat::before,
-.khung-phong.trong .cot-chat::before {
+.khung-phong.trong .cot-chat::before,
+.khung-phong[data-loai="mo-phong"] .cot-chat::before {
   display: none;
 }
 
@@ -2248,6 +2250,11 @@ input.ten-phong:focus {
   padding-bottom: var(--kc-2);
 }
 
+/* phòng trống: lời chào cuộn được nhưng không có "tin mới nhất" để xuống */
+.khung-phong.trong .nut-cuon-cuoi {
+  display: none;
+}
+
 .chao {
   max-width: var(--cot-doc);
   margin: 0 auto;
@@ -2803,6 +2810,8 @@ textarea.o-nhap::placeholder {
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
   animation: hien-lop 0.15s ease-out;
+  /* hộp thoại nằm dưới dải nút ─ □ ✕ của Windows: nút ✕ của hộp không bị nút cửa sổ đè */
+  padding-top: env(titlebar-area-height, 0px);
 }
 
 /* Windows giảm trong suốt / tương phản cao: không blur lớp phủ (mọi chất liệu) */
@@ -2820,7 +2829,7 @@ textarea.o-nhap::placeholder {
 }
 
 .hop {
-  max-height: calc(100vh - 48px);
+  max-height: calc(100vh - 48px - env(titlebar-area-height, 0px));
   display: flex;
   flex-direction: column;
   border: 1px solid var(--vien);
@@ -4250,7 +4259,7 @@ svg.svg-vong {
 
 /* ------------------------------------------------------------------ trang Cài đặt (renderer/cai-dat.js) */
 .hop.hop-cai-dat {
-  height: min(780px, calc(100vh - 48px));
+  height: min(780px, calc(100vh - 48px - env(titlebar-area-height, 0px)));
 }
 
 .hop-giua {
@@ -4452,6 +4461,16 @@ svg.svg-vong {
 
   .o-mp {
     padding: 3px 8px;
+  }
+}
+
+@container (max-width: 320px) {
+  .chip-tv .mui-xuong {
+    display: none;
+  }
+
+  .chip-tv {
+    padding: 0 3px;
   }
 }
 

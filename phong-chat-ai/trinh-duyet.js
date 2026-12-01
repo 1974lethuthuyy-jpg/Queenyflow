@@ -671,8 +671,15 @@ function dongPhong(phongId, lyDo = "") {
 async function xoaDuLieuPhong(phongId) {
   if (!ngc || !laPhongId(phongId)) return { ok: false, loi: "Mã phòng không hợp lệ" };
   await dongPhong(phongId, "Đã xóa phòng").catch(() => {});
-  const goc = thuMucHoSo(ngc.thuMucApp(), phongId, "edge");
-  const ds = [...Object.keys(LOAI).map((loai) => thuMucHoSo(ngc.thuMucApp(), phongId, loai)), `${goc}-ra`];
+  // Thư mục ra của MCP (cli.js mayChuMcp): thường cạnh hồ sơ; AppData trên ổ mạng thì nằm ở thư mục tạm cục bộ.
+  const gocChay = cli.thuMucChayTrinhDuyet(ngc.thuMucApp(), { nenTang: pt.nenTang, env: pt.env });
+  const ds = [
+    ...new Set([
+      ...Object.keys(LOAI).map((loai) => thuMucHoSo(ngc.thuMucApp(), phongId, loai)),
+      `${thuMucHoSo(ngc.thuMucApp(), phongId, "edge")}-ra`,
+      path.join(gocChay, `${phongId}-ra`),
+    ]),
+  ];
   const rm = pt.fs.promises?.rm || fs.promises.rm;
   const loi = [];
   for (const d of ds) {

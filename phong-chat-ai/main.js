@@ -65,8 +65,8 @@ const DU_LIEU_MAC_DINH = {
 };
 
 // Thanh tiêu đề do Windows vẽ đè (nút ─ □ ✕): trong suốt, màu ký hiệu đủ tương phản trên nền mặc định của từng chủ đề
-// (≈ 11:1). Cao bằng đầu khung (--cao-dau 48px); chất liệu Kính: khung nổi cách mép trên 8px, đầu khung 40px → tâm ở 28px
-// nên lớp nút cao 56px (tâm 28) cho thẳng hàng.
+// (≈ 11:1). Cao bằng đầu khung (--cao-dau 48px); chất liệu Kính: khung nổi cách mép trên 8px nên đầu khung kéo tới 56px
+// (nội dung có tâm ở 28px, styles.css) → lớp nút cao 56px, tâm 28, và thân khung bắt đầu ngay dưới lớp nút.
 function lopPhuTieuDe(toi, kinh = false) {
   return { color: "#00000000", symbolColor: toi ? "#c9c8c2" : "#3d3c38", height: kinh ? 56 : 48 };
 }

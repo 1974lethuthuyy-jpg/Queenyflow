@@ -147,9 +147,9 @@ test("MCP: Windows-MCP dưới mức toàn quyền bị loại PowerShell/Regist
 
 test("MCP trình duyệt: file tự đặt tên ghi vào dữ liệu app, không vào thư mục dự án", () => {
   const td = cli.mayChuMcp({ quyen: "doc", mayTinh: { trinhDuyet: true }, phongId: "p-ra" }, tam)["trinh-duyet"];
-  const ra = td.args[td.args.indexOf("--output-dir") + 1];
-  assert.equal(ra, path.join(tam, "trinh-duyet", "p-ra-ra"));
-  assert.ok(fs.statSync(ra).isDirectory());
+  const tep = td.args[td.args.indexOf("--output-dir") + 1];
+  assert.equal(tep, path.join(tam, "trinh-duyet", "p-ra-ra", "tep"));
+  assert.ok(fs.statSync(tep).isDirectory());
 });
 
 test("MCP trình duyệt: workspace là thư mục ra của app chứ không phải thư mục phòng (👁/✏️), npx không đọc node_modules/.npmrc lạ", () => {
@@ -165,21 +165,42 @@ test("MCP trình duyệt: workspace là thư mục ra của app chứ không ph�
       const td = cli.mayChuMcp({ quyen, mayTinh: { trinhDuyet: true }, phongId: "p-bm1" }, tam, { nenTang, env: { SystemRoot: "C:\\Windows" } })["trinh-duyet"];
       const a = td.args;
       const npx = a.indexOf("npx");
+      if (quyen === "toan") {
+        // ⚡ Toàn quyền: giữ thư mục hiện tại của CLI (thư mục phòng) — workspace là thư mục phòng kể cả với Codex (không roots).
+        if (nenTang === "win32") assert.deepEqual(a.slice(0, npx + 1), ["/d", "/c", "npx"], `${quyen}/${nenTang}`);
+        else assert.equal(td.command, "npx");
+        assert.ok(!a.includes("cd") && !a.includes(ra), `${quyen}/${nenTang}: không chuyển thư mục`);
+      } else if (nenTang === "win32") assert.deepEqual(a.slice(0, npx + 1), ["/d", "/c", "cd", "/d", ra, "&&", "npx"], `${quyen}/${nenTang}`);
       // Chuyển vào ra rồi mới chạy npx (không chạy trong thư mục phòng = cwd của CLI).
-      if (nenTang === "win32") assert.deepEqual(a.slice(0, npx + 1), ["/d", "/c", "cd", "/d", ra, "&&", "npx"], `${quyen}/${nenTang}`);
       else assert.deepEqual([td.command, ...a.slice(0, 4)], ["/bin/sh", "-c", 'cd "$1" && shift && exec npx "$@"', "sh", ra], `${quyen}/${nenTang}`);
-      const sau = nenTang === "win32" ? a.slice(npx + 1) : a.slice(4);
+      const sau = nenTang === "win32" || quyen === "toan" ? a.slice(npx + 1) : a.slice(4);
       assert.deepEqual(sau.slice(0, 4), ["--prefix", goc, "-y", "@playwright/mcp@0.0.86"], `${quyen}/${nenTang}: --prefix trước gói`);
       assert.equal(td.env.npm_config_prefix, goc, `${quyen}/${nenTang}: npx.cmd không bị .npmrc của thư mục hiện tại trỏ đi`);
       assert.ok(!goc.startsWith(ra + path.sep) && !goc.startsWith(tam + path.sep + "p-bm1"), "goc nằm ngoài workspace");
       assert.equal(a.includes("--ignore-roots"), quyen !== "toan", `${quyen}: --ignore-roots chỉ dưới ⚡ Toàn quyền`);
-      assert.equal(a[a.indexOf("--output-max-size") + 1], String(200 * 1024 * 1024), "thư mục ra có giới hạn dung lượng");
+      assert.equal(a[a.indexOf("--output-max-size") + 1], String(200 * 1024 * 1024), "thư mục file tự đặt tên có giới hạn dung lượng");
+      // Cơ chế dọn khi quá ngưỡng xóa file cũ nhất TRONG --output-dir: file chặn node_modules không được nằm trong đó.
+      const out = a[a.indexOf("--output-dir") + 1];
+      assert.equal(out, path.join(ra, "tep"));
+      assert.ok(!path.join(ra, "node_modules").startsWith(out + path.sep));
       assert.ok(fs.statSync(path.join(ra, "node_modules")).isFile(), "node_modules trong ra là FILE (không cắm được .bin)");
       assert.equal(fs.existsSync(path.join(ra, ".npmrc")), false);
       assert.equal(fs.existsSync(path.join(ra, "package.json")), false);
       assert.ok(fs.statSync(goc).isDirectory());
     }
   }
+  // "tep" bị biến thành file (AI ghi filename "tep") → lần sau dựng lại thành thư mục.
+  fs.rmSync(path.join(ra, "tep"), { recursive: true, force: true });
+  fs.writeFileSync(path.join(ra, "tep"), "x");
+  cli.mayChuMcp({ quyen: "doc", mayTinh: { trinhDuyet: true }, phongId: "p-bm1" }, tam);
+  assert.ok(fs.statSync(path.join(ra, "tep")).isDirectory());
+});
+
+test("MCP trình duyệt (Windows): AppData trên ổ mạng (\\\\máy\\…) → thư mục chạy ở %TEMP% cục bộ (cmd không cd vào UNC được)", () => {
+  const unc = "\\\\fs01\\redir$\\An\\AppData\\Roaming\\Xóm Trọ AI";
+  assert.equal(cli.thuMucChayTrinhDuyet(unc, { nenTang: "win32", env: { TEMP: "C:\\Users\\An\\AppData\\Local\\Temp" } }), "C:\\Users\\An\\AppData\\Local\\Temp\\Xom Tro AI\\trinh-duyet");
+  assert.equal(cli.thuMucChayTrinhDuyet("C:\\Users\\An\\AppData\\Roaming\\Xóm Trọ AI", { nenTang: "win32", env: {} }), path.join("C:\\Users\\An\\AppData\\Roaming\\Xóm Trọ AI", "trinh-duyet"));
+  assert.equal(cli.thuMucChayTrinhDuyet(tam, { nenTang: "linux", env: {} }), path.join(tam, "trinh-duyet"));
 });
 
 // Công cụ chạy code tùy ý của Playwright MCP (browser_run_code_unsafe) chỉ được dùng ở ⚡ Toàn quyền.
@@ -270,7 +291,7 @@ test("MCP trình duyệt có trinhDuyetCdp hợp lệ: gắn qua --cdp-endpoint,
   const ra = path.join(tam, "trinh-duyet", "p-cdp-ra");
   const goc = path.join(tam, "trinh-duyet", ".npx-goc");
   assert.equal(td.command, "/bin/sh");
-  assert.deepEqual(td.args, ["-c", 'cd "$1" && shift && exec npx "$@"', "sh", ra, "--prefix", goc, "-y", "@playwright/mcp@0.0.86", "--ignore-roots", "--cdp-endpoint", CDP, "--cdp-timeout", "15000", "--output-dir", ra, "--output-max-size", String(200 * 1024 * 1024)]);
+  assert.deepEqual(td.args, ["-c", 'cd "$1" && shift && exec npx "$@"', "sh", ra, "--prefix", goc, "-y", "@playwright/mcp@0.0.86", "--ignore-roots", "--cdp-endpoint", CDP, "--cdp-timeout", "15000", "--output-dir", path.join(ra, "tep"), "--output-max-size", String(200 * 1024 * 1024)]);
   for (const co of ["--browser", "--user-data-dir", "--isolated", "--headless", "--extension", "--device", "--mobile"]) assert.ok(!td.args.includes(co), co);
   assert.ok(fs.statSync(ra).isDirectory(), "thư mục ra như trước");
   assert.equal(fs.existsSync(path.join(tam, "trinh-duyet", "p-cdp")), false, "chế độ CDP không tạo / dùng hồ sơ");
