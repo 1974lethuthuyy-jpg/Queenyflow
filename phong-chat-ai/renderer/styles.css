@@ -3999,7 +3999,7 @@ svg.svg-vong {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  overflow-y: auto;
+  overflow: hidden; /* chỉ danh sách .ntv-ds bên trong được cuộn (agents.css) */
   border-left: 1px solid var(--vien);
   background: var(--nen-ben);
   padding: 12px 14px;

@@ -173,6 +173,321 @@
     for (const [phongId, run] of PCA.chay) if (run.live) henCapNhatLive(phongId);
   });
 
+  // ---------------------------------------------------------------- Agents: dữ liệu, đếm toàn app, mục cài đặt
+  // Cây cha–con, đếm, lọc, chữ số liệu: agent-cay.js (hàm thuần, nạp trước file này).
+  const agentCay = window.agentCay;
+  const TOI_DA_AGENT_TIN = 300; // agent lưu vào mỗi tin (Ultracode có thể chạy cả nghìn)
+  const TRUONG_AGENT = ["ten", "kieu", "cha", "trangThai", "tokens", "congCu", "thoiGianMs", "congCuCuoi", "tomTat", "maCongCu", "loaiViec"];
+  const SVG16 = (noiDung, lop = "") =>
+    `<svg${lop ? ` class="${lop}"` : ""} viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${noiDung}</svg>`;
+  const ICON_AG = {
+    bot: '<svg class="ic-bot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4.5" y="8" width="15" height="11" rx="3.5"/><path d="M12 8V5"/><circle cx="12" cy="4" r="1"/><path d="M9.5 12.5v1.5M14.5 12.5v1.5M2.5 12.5v2.5M21.5 12.5v2.5"/></svg>',
+    x: SVG16('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>'),
+    dung: SVG16('<rect x="4" y="4" width="8" height="8" rx="1.75" fill="currentColor"/>'),
+  };
+  // Biểu tượng trạng thái của một dòng agent: vòng quay (hoạt ảnh CSS, tự dừng khi cửa sổ ẩn) / ✓ / ✕ / ■.
+  const ICON_TT = {
+    dang: SVG16('<circle cx="8" cy="8" r="5.75" opacity=".28"/><path d="M8 2.25A5.75 5.75 0 0 1 13.75 8"/>', "ag-xoay"),
+    xong: SVG16('<path d="M3.5 8.5l3 3 6-7"/>'),
+    loi: SVG16('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>'),
+    dung: SVG16('<rect x="4.5" y="4.5" width="7" height="7" rx="1.5" fill="currentColor"/>'),
+  };
+  const TEN_TRANG_THAI = { dang: "đang chạy", xong: "xong", loi: "lỗi", dung: "đã dừng" };
+  // Nhãn loại việc khi engine không cho tên kiểu (Claude task_type).
+  const NHAN_LOAI_VIEC = { local_agent: "agent", local_workflow: "workflow", local_bash: "lệnh nền", remote_agent: "agent từ xa", mcp_task: "MCP", monitor_mcp: "theo dõi" };
+  const GIOI_HAN_DONG_AG = 200; // mỗi nhóm của bảng vẽ tối đa 200 dòng theo bộ lọc, còn lại ghi "và N agent khác"
+  const CHU_LOC_RONG = { dang: "Không có agent nào đang chạy.", loi: "Không có agent nào bị lỗi.", "tat-ca": "" };
+
+  // Chỉ ghi vào DOM khi giá trị đổi (ít việc cho trình duyệt; cửa sổ ẩn thì không ai gọi tới đây).
+  const datChu = (e, chu) => {
+    if (e.textContent !== chu) e.textContent = chu;
+  };
+  const datAn = (e, an) => {
+    if (e.hidden !== an) e.hidden = an;
+  };
+  // Đếm của tin đã lưu không đổi: nhớ theo mảng agent của tin.
+  const demDaLuu = new WeakMap();
+  function demTin(t) {
+    let d = demDaLuu.get(t.agent);
+    if (!d) demDaLuu.set(t.agent, (d = agentCay.dem(t.agent)));
+    return d;
+  }
+
+  // Một dòng agent của bảng: [đường nối][trạng thái] tên  [loại] / số liệu / tóm tắt (kẹp 2 dòng). Nhân bản từ mẫu; mỗi
+  // dòng nhớ giá trị đã vẽ (_v) để lần sau chỉ đổi phần khác.
+  let mauDongAg = null;
+  let mauIconTT = null; // trạng thái → <svg> đã dựng sẵn (nhân bản nhanh hơn phân tích chuỗi SVG cho từng dòng)
+  const mauKe = {};
+  function taoDongAg() {
+    if (!mauDongAg) {
+      mauDongAg = el(
+        "div",
+        "ag",
+        '<span class="ag-le" aria-hidden="true"></span><span class="ag-icon" role="img"></span><div class="ag-chu"><div class="ag-hang"><span class="ag-ten"></span><span class="ag-loai" hidden></span></div><div class="ag-so"></div><div class="ag-tt" hidden></div></div>',
+      );
+      mauDongAg.setAttribute("role", "treeitem");
+      mauIconTT = Object.fromEntries(Object.entries(ICON_TT).map(([k, svg]) => [k, el("span", "", svg).firstElementChild]));
+      for (const [c, lop] of [
+        ["│", "ke-doc"],
+        ["├", "ke-nhanh"],
+        ["└", "ke-cuoi"],
+        [" ", ""],
+      ])
+        mauKe[c] = el("i", lop);
+    }
+    const h = mauDongAg.cloneNode(true);
+    const chu = h.children[2];
+    h._e = { le: h.children[0], icon: h.children[1], ten: chu.children[0].children[0], loai: chu.children[0].children[1], so: chu.children[1], tt: chu.children[2] };
+    h._v = { ke: "", loai: "", tomTat: "", coCon: false }; // = trạng thái của mẫu: giá trị trống không tốn lần ghi nào
+    return h;
+  }
+  function veSoAg(h, a, bayGio) {
+    const so = agentCay.dongSo(a, bayGio);
+    if (h._v.so !== so) {
+      h._v.so = so;
+      h._e.so.textContent = so;
+    }
+  }
+  function veDongAg(h, { a, sau, ke, coCon }, bayGio) {
+    const v = h._v;
+    const e = h._e;
+    const tt = Object.hasOwn(ICON_TT, a.trangThai) ? a.trangThai : "dang";
+    if (v.tt !== tt) {
+      if (v.tt) h.classList.remove(`ag-${v.tt}`);
+      h.classList.add(`ag-${tt}`);
+      v.tt = tt;
+      e.icon.replaceChildren(mauIconTT[tt].cloneNode(true));
+      e.icon.setAttribute("aria-label", TEN_TRANG_THAI[tt]);
+    }
+    if (v.sau !== sau) {
+      v.sau = sau;
+      h.setAttribute("aria-level", String(sau + 1));
+      if (sau) h.style.setProperty("--sau", String(sau));
+      else h.style.removeProperty("--sau");
+    }
+    if (v.ke !== ke) {
+      v.ke = ke;
+      e.le.replaceChildren(...Array.from(ke, (c) => (mauKe[c] || mauKe[" "]).cloneNode(false)));
+    }
+    if (v.coCon !== !!coCon) {
+      v.coCon = !!coCon;
+      h.classList.toggle("ag-co-con", v.coCon);
+    }
+    // Chú thích khi rê chuột chỉ cho chữ dài (có thể bị cắt "…").
+    const ten = String(a.ten || "Agent con");
+    if (v.ten !== ten) {
+      if (ten.length > 24 || v.ten?.length > 24) e.ten.title = ten.length > 24 ? ten : "";
+      v.ten = ten;
+      e.ten.textContent = ten;
+    }
+    const loai = String(a.kieu || NHAN_LOAI_VIEC[a.loaiViec] || "");
+    if (v.loai !== loai) {
+      if (loai.length > 14 || v.loai.length > 14) e.loai.title = loai.length > 14 ? loai : "";
+      if (!loai !== !v.loai) e.loai.hidden = !loai;
+      v.loai = loai;
+      e.loai.textContent = loai;
+    }
+    veSoAg(h, a, bayGio);
+    const tomTat = String(a.tomTat || "");
+    if (v.tomTat !== tomTat) {
+      if (!tomTat !== !v.tomTat) e.tt.hidden = !tomTat;
+      v.tomTat = tomTat;
+      e.tt.textContent = tomTat;
+      e.tt.title = tomTat.length > 60 ? tomTat : "";
+    }
+  }
+  // Vẽ các dòng của một nhóm theo khóa (đối tượng agent — giữ nguyên suốt lượt): tạo / cập nhật / dời / bỏ dòng, không
+  // dựng lại cả danh sách. nhom: { cay, them, hang: Map(agent → dòng) }.
+  function veCayAg(nhom, dong, tong, bayGio) {
+    if (!nhom.hang.size) {
+      // Nhóm đang trống (lần vẽ đầu, đổi bộ lọc…): dựng hết vào một fragment rồi gắn một lần.
+      const f = document.createDocumentFragment();
+      for (const d of dong) {
+        const h = taoDongAg();
+        nhom.hang.set(d.a, h);
+        veDongAg(h, d, bayGio);
+        f.appendChild(h);
+      }
+      nhom.cay.appendChild(f);
+    } else {
+      const conLai = new Set(nhom.hang.keys());
+      for (const d of dong) conLai.delete(d.a);
+      for (const a of conLai) {
+        nhom.hang.get(a).remove();
+        nhom.hang.delete(a);
+      }
+      let truoc = null;
+      for (const d of dong) {
+        let h = nhom.hang.get(d.a);
+        if (!h) nhom.hang.set(d.a, (h = taoDongAg()));
+        veDongAg(h, d, bayGio);
+        const viTri = truoc ? truoc.nextSibling : nhom.cay.firstChild;
+        if (viTri !== h) nhom.cay.insertBefore(h, viTri);
+        truoc = h;
+      }
+    }
+    const con = tong - dong.length;
+    datChu(nhom.them, con > 0 ? `và ${con} agent khác` : "");
+    datAn(nhom.them, con <= 0);
+  }
+
+  // Danh sách nền (Claude background_tasks_changed) vừa đổi: đóng agent nền biến mất khi còn "đang chạy" (agent kẹt).
+  function dongAgentNen(l, ids) {
+    l.nenDaThay ??= new Set();
+    const moi = Array.isArray(ids) ? ids : [];
+    const bayGio = Date.now();
+    for (const id of agentCay.canDongNen(l.agent.values(), l.nenDaThay, moi)) {
+      const a = l.agent.get(id);
+      if (!a) continue;
+      a.trangThai = "xong";
+      a.ketThuc ??= bayGio;
+      a.daDongNen = true;
+    }
+    for (const id of moi) l.nenDaThay.add(id);
+  }
+
+  // Huy hiệu ở thanh bên (#nut-agent .dem-agent) = tổng agent "đang chạy" trên mọi phòng. Gộp cập nhật 250 ms; cửa sổ ẩn thì
+  // không vẽ (hiện lại mới vẽ bù — PCA.khiHienLai).
+  let henDem = null;
+  let demCho = false;
+  let demDaVe = null;
+  function demAgentDangChay() {
+    let n = 0;
+    for (const run of PCA.chay?.values() || []) for (const a of run.live?.agent?.values() || []) if (a.trangThai === "dang") n++;
+    return n;
+  }
+  function henDemAgent() {
+    if (!henDem) henDem = setTimeout(veDemAgent, 250);
+  }
+  PCA.henDemAgent = henDemAgent;
+  function veDemAgent() {
+    clearTimeout(henDem);
+    henDem = null;
+    if (PCA.cuaSo?.an) {
+      demCho = true;
+      return;
+    }
+    demCho = false;
+    const nut = document.getElementById("nut-agent");
+    if (!nut) return;
+    const n = demAgentDangChay();
+    if (n === demDaVe) return;
+    demDaVe = n;
+    const dem = nut.querySelector(".dem-agent");
+    dem.textContent = n > 999 ? "999+" : String(n);
+    dem.hidden = !n;
+    nut.classList.toggle("co-dang", n > 0);
+    nut.setAttribute("aria-label", n ? `Agents: ${n} agent đang chạy` : "Agents: không có agent đang chạy");
+  }
+
+  // Bảng Agents đang mở ở các khung: vẽ lại (lượt vừa xong → chuyển xuống phần "gần đây"). Ẩn thì để nhịp 1 giây của khung
+  // vẽ bù khi hiện lại.
+  let henBang = null;
+  function henVeLaiBangAgent() {
+    if (henBang) return;
+    henBang = setTimeout(() => {
+      henBang = null;
+      if (PCA.cuaSo?.an) return;
+      for (const v of PCA.khung?.values() || []) if (v.agUi && !v.e?.["ngan-tac-vu"]?.hidden) v.veTacVu();
+    }, 0);
+  }
+
+  // Thanh bên: nút Agents (khe #khe-agent dựng sẵn trong index.html). Bấm: các phòng có agent đang chạy + 5 phòng gần nhất có
+  // agent → mở phòng và bảng Agents của nó.
+  function ganNutAgent() {
+    const khe = document.getElementById("khe-agent");
+    if (!khe || document.getElementById("nut-agent")) return;
+    const nut = el("button", "muc-ben nut-agent", `${ICON_AG.bot}<span class="nut-agent-chu">Agents</span><span class="dem-agent" hidden></span>`);
+    nut.type = "button";
+    nut.id = "nut-agent";
+    nut.title = "Agents: agent con của các AI trong mọi phòng";
+    nut.setAttribute("aria-haspopup", "true");
+    nut.addEventListener("click", () => moPopAgent(nut));
+    khe.appendChild(nut);
+    demDaVe = null;
+    veDemAgent();
+  }
+  PCA.khiKhoiDong?.add(ganNutAgent);
+  PCA.khiHienLai?.add(() => {
+    if (demCho || demDaVe) veDemAgent();
+    henVeLaiBangAgent();
+  });
+  PCA.khiXoaPhong?.add(henDemAgent);
+  // Đổi mức quyền ở hàng công cụ: ghi chú của bảng Agents đang mở đổi chỗ (xem veGioiHanTom).
+  PCA.khiDoiPhong?.add((p) => {
+    for (const v of PCA.khung?.values() || []) if (v.phongId === p?.id && v.agUi) v.veGioiHanTom();
+  });
+
+  function moBangAgentCuaPhong(phongId) {
+    PCA.moPhongTuThongBao(phongId);
+    const k = PCA.bocCuc.khung.find((x) => x.phongId === phongId);
+    PCA.khung.get(k?.id)?.moTacVu?.(true);
+  }
+
+  function moPopAgent(neo) {
+    const dang = [];
+    for (const [phongId, run] of PCA.chay) {
+      const p = PCA.phong(phongId);
+      const ds = [...(run.live?.agent?.values() || [])];
+      const d = agentCay.dem(ds);
+      if (p && d.dang) dang.push({ p, ai: run.live.id, d, tong: ds.length });
+    }
+    const daCo = new Set(dang.map((x) => x.p.id));
+    const ganDay = [];
+    for (const p of PCA.duLieu.phong) {
+      if (daCo.has(p.id) || (p.loai && p.loai !== "chat")) continue;
+      const t = p.tinNhan?.findLast((x) => x.agent?.length);
+      if (t) ganDay.push({ p, t });
+    }
+    ganDay.sort((x, y) => (y.t.luc || 0) - (x.t.luc || 0));
+    const dong = (p, ai, phu) =>
+      `<button type="button" class="pa-phong" data-phong="${maHoa(p.id)}">${PCA.avatar(ai, "nho")}<span class="pa-chu"><span class="pa-ten">${maHoa(p.ten)}</span><span class="pa-phu">${phu}</span></span></button>`;
+    const tong = dang.reduce((s, x) => s + x.d.dang, 0);
+    const hop = el(
+      "div",
+      "pop-agent",
+      `<div class="pa-dau">${ICON_AG.bot}<b>Agents</b><span class="pa-tong">${tong ? `${tong} đang chạy` : "không có agent đang chạy"}</span></div>
+      ${dang.length ? `<div class="pa-nhom-ten">Đang chạy</div>${dang.map((x) => dong(x.p, x.ai, `${AI[x.ai]?.ten || ""} · <span class="pa-so-dang">${x.d.dang} đang chạy</span> · ${x.tong} agent`)).join("")}` : ""}
+      ${
+        ganDay.length
+          ? `<div class="pa-nhom-ten">Gần đây</div>${ganDay
+              .slice(0, 5)
+              .map(({ p, t }) => {
+                const d = agentCay.dem(t.agent);
+                return dong(p, t.tu, `${AI[t.tu]?.ten || ""} · ${t.agent.length} agent${d.loi ? ` · <span class="pa-so-loi">${d.loi} lỗi</span>` : ""} · ${gio(t.luc)}`);
+              })
+              .join("")}`
+          : ""
+      }
+      ${!dang.length && !ganDay.length ? '<p class="pa-trong">Chưa phòng nào có agent con. Bật 🧩 Chia agent (hoặc Ultracode của Claude) để AI chia việc.</p>' : ""}`,
+    );
+    hop.addEventListener("click", (e) => {
+      const b = e.target.closest(".pa-phong");
+      if (!b) return;
+      PCA.dongPopover();
+      moBangAgentCuaPhong(b.dataset.phong);
+    });
+    PCA.moPopover(neo, hop, { rong: 320 });
+    setTimeout(() => hop.querySelector(".pa-phong")?.focus({ preventScroll: true }), 0);
+  }
+
+  // Mục "Agents" của trang Cài đặt hợp nhất (trang đó dựng tiêu đề mục từ ten / icon).
+  function taoMucCaiDatAgent() {
+    const goc = el(
+      "div",
+      "cd-agents",
+      `<label class="cd-agent-hang"><span class="cd-agent-chu"><span class="cd-agent-nhan">Tự mở bảng Agents khi AI chia việc</span><span class="cd-agent-ghi">Agent con đầu tiên của một lượt xuất hiện thì bảng Agents tự mở bên phải khung chat — mỗi lượt một lần, khi khung rộng từ 900px. Bảng vẫn mở được bất cứ lúc nào bằng nút Tác vụ nền của khung.</span></span><input type="checkbox" class="cd-agent-tu-mo" role="switch"></label>`,
+    );
+    const o = goc.querySelector(".cd-agent-tu-mo");
+    o.checked = PCA.duLieu?.caiDat?.agentTuMo !== false;
+    o.addEventListener("change", () => {
+      PCA.duLieu.caiDat.agentTuMo = o.checked;
+      PCA.luu();
+    });
+    return goc;
+  }
+  PCA.mucCaiDatThem?.push({ id: "agents", ten: "Agents", icon: "bot", thuTu: 50, tao: taoMucCaiDatAgent });
+
   function xuLySuKien(phongId, run, ev) {
     const l = run.live;
     if (!l) return;
@@ -184,8 +499,10 @@
         if (ev.moTa) cu.moTa = ev.moTa;
         if (ev.trangThai) cu.trangThai = ev.trangThai;
         if (ev.ketQua) cu.ketQua = ev.ketQua;
+        if (ev.cha) cu.cha = ev.cha;
       } else {
-        l.buoc.push({ id: ev.id, ten: ev.ten || "Công cụ", moTa: ev.moTa || "", trangThai: ev.trangThai || "dang", ketQua: ev.ketQua || "", phu: !!ev.phu });
+        // cha: công cụ Agent của agent con đã gọi bước này (Claude parent_tool_use_id) — khớp agent.maCongCu.
+        l.buoc.push({ id: ev.id, ten: ev.ten || "Công cụ", moTa: ev.moTa || "", trangThai: ev.trangThai || "dang", ketQua: ev.ketQua || "", phu: !!ev.phu, cha: ev.cha || null });
         if (l.buoc.length > 400) l.buoc.splice(0, l.buoc.length - 400);
       }
     } else if (ev.loai === "ghi-chu") {
@@ -197,10 +514,21 @@
     else if (ev.loai === "viec") l.viec = ev.ds;
     else if (ev.loai === "thong-tin") l.model = [ev.model, ev.effort].filter(Boolean).join(" · ");
     else if (ev.loai === "agent" && ev.id) {
-      const cu = l.agent.get(ev.id) || { id: ev.id, ten: "Agent con", kieu: "", trangThai: "dang", batDau: Date.now() };
-      for (const k of ["ten", "kieu", "cha", "trangThai", "tokens", "congCu", "thoiGianMs", "congCuCuoi", "tomTat"]) if (ev[k] !== undefined && ev[k] !== null && ev[k] !== "") cu[k] = ev[k];
-      if (cu.trangThai !== "dang" && !cu.ketThuc) cu.ketThuc = Date.now();
+      const cu = l.agent.get(ev.id) || { id: ev.id, ten: "Agent con", kieu: "", cha: null, trangThai: "dang", batDau: Date.now(), ketThuc: undefined, mocThoiGian: undefined };
+      for (const k of TRUONG_AGENT) {
+        if (ev[k] === undefined || ev[k] === null || ev[k] === "") continue;
+        // Đã dọn vì biến mất khỏi danh sách nền: tiến độ đến muộn không làm agent "đang chạy" lại.
+        if (k === "trangThai" && ev[k] === "dang" && cu.daDongNen) continue;
+        cu[k] = ev[k];
+      }
+      if (typeof ev.thoiGianMs === "number") cu.mocThoiGian = Date.now(); // đồng hồ trôi tiếp từ con số CLI vừa báo
+      if (cu.trangThai === "dang") cu.ketThuc = undefined;
+      else if (!cu.ketThuc) cu.ketThuc = Date.now();
       l.agent.set(ev.id, cu);
+      henDemAgent();
+    } else if (ev.loai === "agent-nen") {
+      dongAgentNen(l, ev.ids);
+      henDemAgent();
     }
     henCapNhatLive(phongId);
   }
@@ -308,22 +636,35 @@
     }
   };
 
+  // Agent của một lượt vừa xong → lưu vào tin: tối đa 300 (mới nhất, kèm đủ tổ tiên để cây trong lịch sử không đứt), giữ id
+  // + cha để vẽ lại cây. giay: thời gian CLI báo (thoiGianMs) nếu có, không thì theo đồng hồ giao diện.
+  // Lượt vừa xong cũng là lúc huy hiệu thanh bên đếm lại và bảng Agents đang mở chuyển lượt này xuống phần "gần đây".
   function gonAgent(map, trangThaiCuoi = "xong") {
+    henDemAgent();
+    henVeLaiBangAgent();
     if (!map?.size) return undefined;
-    return [...map.values()].slice(-100).map((a) => ({
+    const bayGio = Date.now();
+    return agentCay.chonGiuLai([...map.values()], TOI_DA_AGENT_TIN).map((a) => ({
+      id: a.id,
+      cha: a.cha ?? null,
+      loaiViec: a.loaiViec || undefined,
       ten: a.ten,
       kieu: a.kieu || "",
       trangThai: a.trangThai === "dang" ? trangThaiCuoi : a.trangThai,
       tomTat: a.tomTat || "",
       tokens: a.tokens,
       congCu: a.congCu,
-      giay: Math.round(((a.ketThuc || Date.now()) - a.batDau) / 1000),
+      giay: agentCay.giayCua(a, bayGio) ?? 0,
     }));
   }
 
   function gonBuoc(ds) {
-    return (ds || []).slice(-300).map((b) => ({ ten: b.ten, moTa: b.moTa, trangThai: b.trangThai === "dang" ? "xong" : b.trangThai, ketQua: b.ketQua || "" }));
+    return (ds || []).slice(-300).map((b) => ({ ten: b.ten, moTa: b.moTa, trangThai: b.trangThai === "dang" ? "xong" : b.trangThai, ketQua: b.ketQua || "", ...(b.cha ? { cha: b.cha } : {}) }));
   }
+  // cho kiểm thử (test/cli.test.js: dòng của CLI → sự kiện → giao diện → tin lưu)
+  PCA.xuLySuKienChat = xuLySuKien;
+  PCA.gonAgentChat = gonAgent;
+  PCA.gonBuocChat = gonBuoc;
 
   async function tuDichNeuCan(p, tin) {
     if (!(await PCA.nenTuDich(tin.text))) return;
@@ -945,6 +1286,7 @@
     }
 
     capNhatDongHoLive() {
+      this.demGioTacVu(); // bảng Agents: thời gian trôi của agent đang chạy (chỉ khi bảng mở, cửa sổ hiện)
       const l = PCA.chay.get(this.phongId)?.live;
       if (!l || !this.liveEl || PCA.cuaSo?.an) return; // đang ẩn: hiện lại thì vẽ bù cả ô "đang làm…"
       const s = Math.round((Date.now() - l.batDauLuc) / 1000);
@@ -952,27 +1294,115 @@
       if (dh) dh.textContent = `đang làm… ${s >= 60 ? `${Math.floor(s / 60)}p ${s % 60}s` : `${s}s`}`;
     }
 
-    // Ngăn "Tác vụ nền": agent con đang chạy + đã chạy gần đây trong phòng.
+    // Bảng Agents ("Tác vụ nền"): cây agent con của lượt đang chạy + 12 tin gần nhất có agent. mo = true luôn MỞ (nút .la-mo
+    // trong ô "đang làm…" gọi moTacVu(true), không đảo); mo = false đóng.
     moTacVu(mo) {
-      this.e["ngan-tac-vu"].hidden = !mo;
+      const ngan = this.e["ngan-tac-vu"];
+      const moi = !!mo;
+      if (ngan.hidden === moi) {
+        ngan.hidden = !moi;
+        this.e["nut-tac-vu"].setAttribute("aria-expanded", String(moi));
+      }
+      // Người dùng tự đóng giữa lượt: lượt này không tự mở lại nữa.
+      if (!moi) this.liveTuMo = PCA.chay.get(this.phongId)?.live || this.liveTuMo;
+      if (moi) {
+        if (!this.agUi) this.dungNganTacVu();
+        this.veCaiDatAgent();
+        this.veGioiHanTom();
+      }
       this.veTacVu();
     }
 
-    // Khung cố định của ngăn (dựng một lần): đầu, cài đặt số agent, ghi chú, danh sách. Cập nhật trực tiếp chỉ vẽ lại
-    // danh sách, nên ô số không bị dựng lại giữa lúc người dùng đang gõ.
+    // Khung cố định của bảng (dựng một lần): đầu (tên, số đang chạy, bộ lọc, đóng), ghi chú, danh sách cuộn, chân "Giới hạn
+    // song song" (ô số agent, gập). Cập nhật trực tiếp chỉ đụng tới danh sách, nên ô số không bị dựng lại khi đang gõ.
     dungNganTacVu() {
       const ngan = this.e["ngan-tac-vu"];
-      ngan.innerHTML = `<div class="ntv-dau"><b>Tác vụ nền</b><span class="chu-mo ntv-dem"></span><button type="button" class="nut-nho ntv-dong" title="Đóng">✕</button></div>
-        <div class="ntv-cai-dat">
-          <label class="ntv-dong-hang">Tối đa <input type="text" inputmode="numeric" autocomplete="off" spellcheck="false" class="ntv-so" title="Số nguyên dương bất kỳ, ví dụ 8, 32 hoặc 1.000"> agent chạy song song</label>
-          <label class="ntv-dong-hang"><input type="checkbox" class="ntv-vo-han"> Không giới hạn</label>
+      ngan.setAttribute("aria-label", "Agents · Tác vụ nền");
+      ngan.innerHTML = `<div class="ntv-dau">
+          <div class="ntv-dau-hang">
+            <span class="ntv-bieu-tuong">${ICON_AG.bot}</span>
+            <h2 class="ntv-tieu-de-chinh"><b>Agents</b><span class="ntv-tieu-de-phu">· Tác vụ nền</span></h2>
+            <span class="ntv-dem"></span>
+            <button type="button" class="ntv-dong" title="Đóng (Esc)" aria-label="Đóng bảng Agents">${ICON_AG.x}</button>
+          </div>
+          <div class="ntv-loc" role="group" aria-label="Lọc agent">
+            <button type="button" class="ntv-vien" data-loc="dang" aria-pressed="false">Đang chạy<span class="ntv-vien-so"></span></button>
+            <button type="button" class="ntv-vien" data-loc="loi" aria-pressed="false">Lỗi<span class="ntv-vien-so"></span></button>
+            <button type="button" class="ntv-vien" data-loc="tat-ca" aria-pressed="true">Tất cả<span class="ntv-vien-so"></span></button>
+          </div>
         </div>
         <p class="pm-ghi ntv-ghi-agent" hidden></p>
-        <p class="pm-ghi ntv-tran" hidden></p>
-        <div class="ntv-ds"></div>`;
-      this.htmlTacVu = null;
-      ngan.querySelector(".ntv-dong").addEventListener("click", () => this.moTacVu(false));
-      const o = ngan.querySelector(".ntv-so");
+        <div class="ntv-ds">
+          <section class="ntv-nhom ntv-luot" hidden>
+            <div class="ntv-tieu-de">
+              <span class="ntv-nhom-av"></span>
+              <span class="ntv-nhom-chu"><span class="ntv-nhom-dong"><b class="ntv-nhom-ten"></b><span class="ntv-nhom-phu">· lượt hiện tại</span></span><span class="ntv-nhom-so"></span></span>
+              <button type="button" class="ntv-dung-luot" title="Dừng mọi việc của lượt này (cả agent con)" hidden>${ICON_AG.dung}Dừng cả lượt</button>
+            </div>
+            <div class="ntv-cay" role="tree" aria-label="Agent của lượt hiện tại"></div>
+            <p class="ntv-them" hidden></p>
+            <p class="ntv-luot-trong" hidden></p>
+          </section>
+          <div class="ntv-cu"></div>
+          <p class="ntv-trong" hidden></p>
+        </div>
+        <details class="ntv-gioi-han">
+          <summary><span class="ntv-gh-nhan">Giới hạn song song</span><span class="ntv-gh-gia-tri"></span></summary>
+          <div class="ntv-cai-dat">
+            <label class="ntv-dong-hang">Tối đa <input type="text" inputmode="numeric" autocomplete="off" spellcheck="false" class="ntv-so" title="Số nguyên dương bất kỳ, ví dụ 8, 32 hoặc 1.000"> agent chạy song song</label>
+            <label class="ntv-dong-hang"><input type="checkbox" class="ntv-vo-han"> Không giới hạn</label>
+          </div>
+          <p class="pm-ghi ntv-tran" hidden></p>
+        </details>`;
+      const q = (s) => ngan.querySelector(s);
+      const luot = q(".ntv-luot");
+      const ui = (this.agUi = {
+        loc: "tat-ca",
+        dem: q(".ntv-dem"),
+        vien: Object.fromEntries([...ngan.querySelectorAll(".ntv-vien")].map((b) => [b.dataset.loc, b])),
+        ghTom: q(".ntv-gh-gia-tri"),
+        ghi: q(".ntv-ghi-agent"),
+        gioiHan: q(".ntv-gioi-han"),
+        tran: q(".ntv-tran"),
+        ds: q(".ntv-ds"),
+        // nhóm "lượt hiện tại": dòng theo khóa (đối tượng agent của run.live.agent) → phần tử
+        luot: { el: luot, av: luot.querySelector(".ntv-nhom-av"), ten: luot.querySelector(".ntv-nhom-ten"), so: luot.querySelector(".ntv-nhom-so"), dung: luot.querySelector(".ntv-dung-luot"), cay: luot.querySelector(".ntv-cay"), them: luot.querySelector(".ntv-them"), rong: luot.querySelector(".ntv-luot-trong"), hang: new Map(), ai: null },
+        cu: new Map(), // tin (đối tượng) → nhóm "gần đây"
+        khoiCu: q(".ntv-cu"),
+        trong: q(".ntv-trong"),
+        liveDaVe: undefined,
+      });
+      const dong = () => {
+        this.moTacVu(false);
+        this.e["nut-tac-vu"].focus();
+      };
+      q(".ntv-dong").addEventListener("click", dong);
+      ngan.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape") dong();
+      });
+      q(".ntv-loc").addEventListener("click", (ev) => {
+        const b = ev.target.closest(".ntv-vien");
+        if (!b || b.dataset.loc === ui.loc) return;
+        ui.loc = b.dataset.loc;
+        ui.ds.scrollTop = 0;
+        this.veTacVu();
+      });
+      ui.luot.dung.addEventListener("click", () => PCA.dungPhong(this.phongId));
+      // Nhóm "gần đây" chỉ dựng dòng khi được mở (toggle không nổi bọt: nghe ở pha bắt).
+      ngan.addEventListener(
+        "toggle",
+        (ev) => {
+          const g = ev.target._nhomAg;
+          if (g?.el.open) this.veNhomCu(g, Date.now());
+        },
+        true,
+      );
+      // Bấm vào tóm tắt: xem đủ (bỏ kẹp 2 dòng), bấm lại thì kẹp.
+      ui.ds.addEventListener("click", (ev) => {
+        const tt = ev.target.closest(".ag-tt");
+        if (tt) tt.closest(".ag").classList.toggle("mo-tt");
+      });
+      const o = q(".ntv-so");
       // Số nguyên dương bất kỳ; gõ sai (trống, 0, âm, chữ…) thì trả lại số đang dùng.
       const luuSo = () => {
         const p = this.phong;
@@ -983,6 +1413,7 @@
           p.agentDaDat = true;
           PCA.luu();
           this.veCaiDatAgent();
+          this.veGioiHanTom();
         }
         o.value = String(p.soAgentToiDa);
       };
@@ -993,14 +1424,29 @@
           luuSo();
         }
       });
-      ngan.querySelector(".ntv-vo-han").addEventListener("change", (ev) => {
+      q(".ntv-vo-han").addEventListener("change", (ev) => {
         const p = this.phong;
         if (!p) return;
         p.agentKhongGioiHan = ev.target.checked;
         p.agentDaDat = true;
         PCA.luu();
         this.veCaiDatAgent();
+        this.veGioiHanTom();
       });
+    }
+
+    // Giá trị đang dùng hiện ngay trên dòng "Giới hạn song song" (mục gập ở chân bảng — vẫn thấy khi gập). Ghi chú
+    // .ntv-ghi-agent: vì sao AI chưa được chạy agent con (Chỉ trò chuyện / chưa bật Chia agent) thì luôn thấy, ngay trên
+    // danh sách; "chưa đặt số" thì nằm trong mục giới hạn.
+    veGioiHanTom() {
+      const p = this.phong;
+      const ui = this.agUi;
+      if (!p || !ui) return;
+      datChu(ui.ghTom, p.agentKhongGioiHan ? "Không giới hạn" : p.agentDaDat ? `Tối đa ${p.soAgentToiDa}` : "Chưa đặt");
+      const chat = (p.quyen || "chat") === "chat";
+      const ucClaude = PCA.claudeUltracode() && PCA.aiTrongPhong(p).includes("claude");
+      const sau = chat || (!p.chiaAgent && !ucClaude) ? ui.ds : ui.tran;
+      if (ui.ghi.nextElementSibling !== sau) sau.before(ui.ghi);
     }
 
     // Ô số, "Không giới hạn" và các ghi chú theo cài đặt hiện tại của phòng (không đụng ô số khi đang gõ).
@@ -1033,45 +1479,141 @@
       const p = this.phong;
       if (!p) return;
       const run = PCA.chay.get(p.id);
-      const dangChay = [...(run?.live?.agent?.values() || [])];
-      const soDang = dangChay.filter((x) => x.trangThai === "dang").length;
-      this.e["dem-tac-vu"].textContent = soDang ? String(soDang) : "";
-      this.e["nut-tac-vu"].classList.toggle("co-dang", soDang > 0);
+      const l = run?.live || null;
+      const dsLuot = l ? [...l.agent.values()] : [];
+      const dem = agentCay.dem(dsLuot);
+      datChu(this.e["dem-tac-vu"], dem.dang ? String(dem.dang) : "");
+      this.e["nut-tac-vu"].classList.toggle("co-dang", dem.dang > 0);
       const ngan = this.e["ngan-tac-vu"];
+      // Tự mở khi agent đầu tiên của lượt xuất hiện: một lần mỗi lượt, nếu cài đặt cho phép và khung đủ rộng.
+      if (l && dsLuot.length && this.liveTuMo !== l) {
+        this.liveTuMo = l;
+        if (ngan.hidden && PCA.duLieu.caiDat.agentTuMo !== false && this.nganTuMoDuoc()) return this.moTacVu(true);
+      }
       if (ngan.hidden) return;
-      if (!ngan.querySelector(".ntv-ds")) this.dungNganTacVu();
-      ngan.querySelector(".ntv-dem").textContent = soDang ? `${soDang} đang chạy` : "không có agent đang chạy";
-      this.veCaiDatAgent();
-      const ganDay = p.tinNhan
-        .filter((t) => t.agent?.length)
-        .slice(-12)
-        .reverse();
-      const dongAg = (x, song) =>
-        `<div class="ag ag-${x.trangThai}"><span class="ag-icon"></span><div class="ag-chu"><b>${maHoa(x.ten || "Agent con")}</b>${x.kieu ? `<small>${maHoa(x.kieu)}</small>` : ""}<div class="ag-so">${[
-          song ? `${Math.round(((x.ketThuc || Date.now()) - x.batDau) / 1000)}s` : x.giay ? `${x.giay}s` : "",
-          x.congCu ? `${x.congCu} công cụ` : "",
-          x.tokens ? `${Math.round(x.tokens / 1000)}k token` : "",
-          song && x.congCuCuoi ? `đang: ${maHoa(x.congCuCuoi)}` : "",
-        ]
-          .filter(Boolean)
-          .join(" · ")}</div>${x.tomTat ? `<div class="ag-tt">${maHoa(x.tomTat)}</div>` : ""}</div></div>`;
-      const html = `${
-        dangChay.length
-          ? `<div class="ntv-nhom"><div class="ntv-tieu-de">${PCA.avatar(run.live.id, "nho")} ${AI[run.live.id].ten} · lượt hiện tại</div>${dangChay.map((x) => dongAg(x, true)).join("")}</div>`
-          : ""
+      if (!this.agUi) this.dungNganTacVu();
+      this.veNoiDungTacVu(p, run, l, dsLuot, dem);
+    }
+
+    // Chỉ tự mở khi khung rộng từ 900px và bảng nằm cạnh luồng tin — không tự mở thành lớp phủ đè lên cuộc trò chuyện.
+    nganTuMoDuoc() {
+      if (this.goc.clientWidth < 900) return false;
+      const viTri = getComputedStyle(this.e["ngan-tac-vu"]).position;
+      return viTri !== "absolute" && viTri !== "fixed";
+    }
+
+    // Nội dung bảng — vẽ theo khóa: chỉ đổi chữ / lớp của dòng đã có, thêm / bớt / dời dòng khi cây đổi.
+    veNoiDungTacVu(p, run, l, dsLuot, dem) {
+      const ui = this.agUi;
+      const che = ui.loc;
+      const bayGio = Date.now();
+      ui.liveDaVe = l;
+      const ganDay = [];
+      for (let i = p.tinNhan.length - 1; i >= 0 && ganDay.length < 12; i--) if (p.tinNhan[i].agent?.length) ganDay.push(p.tinNhan[i]);
+      let soLoi = dem.loi;
+      let soTong = dsLuot.length;
+      for (const t of ganDay) {
+        soLoi += demTin(t).loi;
+        soTong += t.agent.length;
       }
-        ${ganDay
-          .map(
-            (t) =>
-              `<details class="ntv-nhom"><summary class="ntv-tieu-de">${PCA.avatar(t.tu, "nho")} ${AI[t.tu]?.ten || t.tu} · ${gio(t.luc)} · ${t.agent.length} agent</summary>${t.agent.map((x) => dongAg(x, false)).join("")}</details>`,
-          )
-          .join("")}
-        ${!dangChay.length && !ganDay.length ? '<p class="chu-mo">Chưa có agent con nào trong phòng này.</p>' : ""}`;
-      // Chỉ vẽ lại khi nội dung đổi (chữ AI đang viết cũng gọi tới đây): mục đang mở không bị gập lại vô cớ.
-      if (html !== this.htmlTacVu) {
-        ngan.querySelector(".ntv-ds").innerHTML = html;
-        this.htmlTacVu = html;
+      datChu(ui.dem, `${dem.dang} đang chạy`);
+      this.veGioiHanTom();
+      for (const [k, n] of [
+        ["dang", dem.dang],
+        ["loi", soLoi],
+        ["tat-ca", soTong],
+      ]) {
+        const b = ui.vien[k];
+        datChu(b.lastElementChild, n ? String(n) : "");
+        if (b.getAttribute("aria-pressed") !== String(k === che)) b.setAttribute("aria-pressed", String(k === che));
       }
+      // Lượt đang chạy: cây theo bộ lọc, đang chạy trước rồi theo lúc bắt đầu.
+      const g = ui.luot;
+      datAn(g.el, !l);
+      if (l) {
+        if (g.ai !== l.id) {
+          g.ai = l.id;
+          g.av.innerHTML = PCA.avatar(l.id, "nho");
+          datChu(g.ten, AI[l.id]?.ten || l.id);
+        }
+        datChu(g.so, !dsLuot.length ? "chưa có agent" : `${dsLuot.length} agent · ${dem.dang ? `${dem.dang} đang chạy` : `${dem.xong} xong${dem.loi ? ` · ${dem.loi} lỗi` : ""}`}`);
+        datAn(g.dung, !run?.dangBan);
+        const { dong, tong } = agentCay.phang(agentCay.dungCay(agentCay.loc(dsLuot, che)), GIOI_HAN_DONG_AG);
+        veCayAg(g, dong, tong, bayGio);
+        const rong = dong.length ? "" : dsLuot.length ? CHU_LOC_RONG[che] : "Chưa có agent nào trong lượt này.";
+        datChu(g.rong, rong);
+        datAn(g.rong, !rong);
+      } else if (g.hang.size) veCayAg(g, [], 0, bayGio);
+      this.veGanDay(ganDay, che, bayGio);
+      const coNoiDung = !!l || [...ui.cu.values()].some((x) => !x.el.hidden);
+      const trong = coNoiDung ? "" : che === "tat-ca" ? "Chưa có agent con nào trong phòng này." : CHU_LOC_RONG[che];
+      datChu(ui.trong, trong);
+      datAn(ui.trong, !trong);
+    }
+
+    // 12 tin gần nhất có agent (mới nhất trước), mỗi tin một <details>; dòng chỉ dựng khi mở.
+    veGanDay(ganDay, che, bayGio) {
+      const ui = this.agUi;
+      const conLai = new Set(ui.cu.keys());
+      let truoc = null;
+      for (const t of ganDay) {
+        conLai.delete(t);
+        const khop = che === "tat-ca" ? t.agent.length : agentCay.loc(t.agent, che).length;
+        let g = ui.cu.get(t);
+        if (!g) {
+          if (!khop) continue;
+          g = this.taoNhomCu(t);
+          ui.cu.set(t, g);
+        }
+        datAn(g.el, !khop);
+        if (!khop) continue;
+        const d = demTin(t);
+        datChu(g.so, `${t.agent.length} agent${d.loi ? ` · ${d.loi} lỗi` : ""}${d.dung ? ` · ${d.dung} đã dừng` : ""}`);
+        if (g.el.open) this.veNhomCu(g, bayGio);
+        const viTri = truoc ? truoc.nextSibling : ui.khoiCu.firstChild;
+        if (viTri !== g.el) ui.khoiCu.insertBefore(g.el, viTri);
+        truoc = g.el;
+      }
+      for (const t of conLai) {
+        ui.cu.get(t).el.remove();
+        ui.cu.delete(t);
+      }
+    }
+
+    taoNhomCu(t) {
+      const e = el(
+        "details",
+        "ntv-nhom ntv-cu-nhom",
+        `<summary class="ntv-tieu-de"><span class="ntv-nhom-av">${PCA.avatar(t.tu, "nho")}</span><span class="ntv-nhom-chu"><span class="ntv-nhom-dong"><b class="ntv-nhom-ten">${maHoa(AI[t.tu]?.ten || t.tu)}</b><span class="ntv-nhom-phu">· ${gio(t.luc)}</span></span><span class="ntv-nhom-so"></span></span></summary><div class="ntv-cay" role="tree"></div><p class="ntv-them" hidden></p>`,
+      );
+      const g = { el: e, t, hang: new Map(), cay: e.querySelector(".ntv-cay"), them: e.querySelector(".ntv-them"), so: e.querySelector(".ntv-nhom-so"), ky: "" };
+      e._nhomAg = g;
+      return g;
+    }
+
+    veNhomCu(g, bayGio) {
+      const che = this.agUi.loc;
+      const ky = `${che}|${g.t.agent.length}`;
+      if (g.ky === ky) return;
+      g.ky = ky;
+      const { dong, tong } = agentCay.phang(agentCay.dungCay(agentCay.loc(g.t.agent, che)), GIOI_HAN_DONG_AG);
+      veCayAg(g, dong, tong, bayGio);
+    }
+
+    // Nhịp 1 giây của khung (capNhatDongHoLive): thời gian trôi trên các dòng agent đang chạy — chỉ khi bảng mở và cửa sổ
+    // hiện. Lượt đã đổi (vừa xong, bị dừng, AI kế tiếp) mà bảng chưa vẽ thì vẽ lại cả bảng. Huy hiệu thanh bên còn số thì
+    // đếm lại (lượt có thể kết thúc mà không có sự kiện agent nào).
+    demGioTacVu() {
+      if (PCA.cuaSo?.an) return;
+      if (demDaVe) henDemAgent();
+      const ui = this.agUi;
+      if (!ui || this.e["ngan-tac-vu"].hidden) return;
+      this.veGioiHanTom(); // đổi nỗ lực (Ultracode) / AI trong phòng lúc bảng đang mở: ghi chú về đúng chỗ
+      const l = PCA.chay.get(this.phongId)?.live || null;
+      if (l !== ui.liveDaVe) return this.veTacVu();
+      if (!l) return;
+      const bayGio = Date.now();
+      for (const [a, h] of ui.luot.hang) if (a.trangThai === "dang") veSoAg(h, a, bayGio);
     }
 
     cuonXuong() {
