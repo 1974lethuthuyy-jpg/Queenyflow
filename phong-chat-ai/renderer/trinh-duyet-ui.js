@@ -149,7 +149,7 @@
   function veNutXem(b) {
     const p = PCA.phong(b.dataset.phong);
     b.hidden = !coBat(p);
-    b.classList.toggle("dang-chay", !!p && td.chay.has(p.id));
+    b.classList.toggle("tdv-dang-chay", !!p && td.chay.has(p.id));
   }
   const veMoiNutXem = () => document.querySelectorAll(".nut-xem-trinh-duyet").forEach(veNutXem);
 
@@ -339,7 +339,7 @@
 
   function veDieuKhien() {
     e["tdv-bat-dk"].checked = td.dieuKhien;
-    e.goc.classList.toggle("dang-dieu-khien", td.dieuKhien);
+    e.goc.classList.toggle("tdv-dang-dieu-khien", td.dieuKhien);
     const goiY = td.dieuKhien
       ? "Đang điều khiển: chuột, cuộn, phím của bạn đi vào trình duyệt. Chọn file, menu chuột phải… không hiện ở đây — dùng Mở cửa sổ thật."
       : "Chỉ xem — không gửi gì sang trình duyệt. Bật Điều khiển để tự bấm, gõ, cuộn.";
@@ -579,8 +579,8 @@
 
     const nhacBatDieuKhien = () => {
       const lb = e["tdv-dieu-khien"];
-      lb.classList.add("nhac");
-      setTimeout(() => lb.classList.remove("nhac"), 1600);
+      lb.classList.add("tdv-luu-y");
+      setTimeout(() => lb.classList.remove("tdv-luu-y"), 1600);
     };
 
     anh.addEventListener("pointerdown", (ev) => {

@@ -84,7 +84,7 @@
   background: var(--nen-hover, var(--mat));
 }
 
-.nut-xem-trinh-duyet.dang-chay {
+.nut-xem-trinh-duyet.tdv-dang-chay {
   color: var(--chu);
   border-color: color-mix(in srgb, var(--nhan) 55%, transparent);
 }
@@ -347,7 +347,7 @@ body.dang-keo-tdv .tdv-man {
 }
 
 /* Bấm vào hình khi đang chỉ xem: nhắc công tắc (đổi màu, không hiệu ứng). */
-.tdv-dieu-khien.nhac {
+.tdv-dieu-khien.tdv-luu-y {
   background: color-mix(in srgb, var(--nhan) 18%, transparent);
   color: var(--chu);
 }
@@ -469,11 +469,11 @@ body.dang-keo-tdv .tdv-man {
   background: var(--nen-noi, var(--nen-3));
 }
 
-.ngan-trinh-duyet.dang-dieu-khien .tdv-man {
+.ngan-trinh-duyet.tdv-dang-dieu-khien .tdv-man {
   border-color: color-mix(in srgb, var(--nhan) 55%, transparent);
 }
 
-.ngan-trinh-duyet.dang-dieu-khien .tdv-man:focus-within {
+.ngan-trinh-duyet.tdv-dang-dieu-khien .tdv-man:focus-within {
   border-color: var(--nhan);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--nhan) 35%, transparent);
 }
