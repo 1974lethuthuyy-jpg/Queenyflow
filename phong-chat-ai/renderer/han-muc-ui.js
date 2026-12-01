@@ -68,6 +68,7 @@
       const b = el("button", `nut-vong muc-${PCA.mucDo(p)}`, `${PCA.svgVong(id, 40)}<span class="so-vong">${p === null ? "–" : `${Math.round(p)}%`}</span>`);
       b.type = "button";
       b.title = PCA.moTaHanMuc(id);
+      b.setAttribute("aria-label", `Hạn mức ${AI[id]?.ten || id}: ${p === null ? "chưa có số liệu" : `${Math.round(p)}%`}`);
       b.addEventListener("click", () => PCA.moChiTietHanMuc(b, id));
       hop.appendChild(b);
     }

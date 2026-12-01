@@ -524,6 +524,45 @@ test("damBao: mở không được → không gán endpoint (cả khi giao diệ
   m.don();
 });
 
+test("damBao: tắt 🌐 (đóng phòng) hay app thoát trong lúc trình duyệt còn đang mở → lượt chạy KHÔNG có trình duyệt, không quay về kiểu cũ", async () => {
+  for (const cach of ["dong-phong", "thoat"]) {
+    const m = dungMoiTruong();
+    const suKien = [];
+    const hua = td.damBao({ id: "p1", quyen: "sua", mayTinh: { trinhDuyet: true, manHinh: true } }, { cauHinh: { engine: "claude" }, onSuKien: (e) => suKien.push(e) });
+    // Ngay lúc đang mở (DevToolsActivePort chưa có): người dùng bỏ 🌐 / bấm Thoát hẳn.
+    if (cach === "dong-phong") td.dongPhong("p1");
+    else for (const f of m.khiDonDep) f();
+    const kq = await hua;
+    assert.equal(kq.cdp, null, cach);
+    assert.equal(kq.phong.mayTinh.trinhDuyet, false, `${cach}: cli.js không dựng máy chủ trình duyệt kiểu cũ`);
+    assert.equal(kq.phong.mayTinh.manHinh, true, `${cach}: các công cụ khác giữ nguyên`);
+    assert.deepEqual(suKien, [], `${cach}: không có ghi chú "AI tự mở Edge riêng"`);
+    assert.equal(td._trangThai().dangDuPhong.size, 0, `${cach}: không khóa chế độ cũ`);
+    kq.xong();
+    m.don();
+  }
+});
+
+test("xóa phòng: đóng trình duyệt của phòng rồi xóa hồ sơ Edge / Chrome / Cốc Cốc và thư mục ra; phòng khác không đụng", async () => {
+  const m = dungMoiTruong();
+  const goc = path.join(m.thuMucApp, "trinh-duyet");
+  for (const d of ["p1", "p1-chrome", "p1-coccoc", "p1-ra", "p2", "p2-ra"]) {
+    fs.mkdirSync(path.join(goc, d, "Default"), { recursive: true });
+    fs.writeFileSync(path.join(goc, d, "Default", "Cookies"), "x");
+  }
+  fs.writeFileSync(path.join(goc, "p1-ra", "node_modules"), "");
+  await td.moTrinhDuyet("p1");
+  assert.equal(td._trangThai().chay.size, 1);
+  assert.deepEqual(await m.goi("trinh-duyet:xoa-phong", { phongId: "../p2" }), { ok: false, loi: "Mã phòng không hợp lệ" });
+  assert.deepEqual(await m.goi("trinh-duyet:xoa-phong", { phongId: "p1" }, "la"), { ok: false, loi: "Không được phép." });
+  const kq = await m.goi("trinh-duyet:xoa-phong", { phongId: "p1" });
+  assert.deepEqual(kq, { ok: true });
+  assert.equal(td._trangThai().chay.size, 0, "trình duyệt của phòng đã đóng");
+  for (const d of ["p1", "p1-chrome", "p1-coccoc", "p1-ra"]) assert.equal(fs.existsSync(path.join(goc, d)), false, d);
+  for (const d of ["p2", "p2-ra"]) assert.ok(fs.existsSync(path.join(goc, d, "Default", "Cookies")), d);
+  m.don();
+});
+
 test("đóng: trình duyệt không tự thoát sau Browser.close → giết cả cây sau 2 giây (giả lập rút ngắn)", async () => {
   const m = dungMoiTruong({ thoatKhiDong: false });
   await td.moTrinhDuyet("p1");

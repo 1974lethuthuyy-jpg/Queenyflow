@@ -19,8 +19,10 @@
     return s.replace(/\u0000(\d+)\u0000/g, (_m, i) => ma[Number(i)]);
   }
 
-  // Bảng kiểu GitHub: dòng tiêu đề có "|", dòng ngay sau là dòng kẻ (---, :---, ---:, :---:).
-  const DONG_KE = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
+  // Bảng kiểu GitHub: dòng tiêu đề có "|", dòng ngay sau là dòng kẻ (-, :-, -:, :-: — mỗi ô ít nhất một gạch như GFM).
+  // Dòng kẻ không có "|" thì phải từ 3 gạch (một "-" lẻ là gạch đầu dòng / tiêu đề kiểu setext, không phải bảng).
+  const DONG_KE = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+  const laDongKe = (l) => DONG_KE.test(l) && (l.includes("|") || /-{3,}/.test(l));
   const oBang = (l) => {
     const s = l.trim().replace(/\\\|/g, "\u0001");
     return s
@@ -70,7 +72,7 @@
         );
         continue;
       }
-      if (l.includes("|") && i + 1 < dong.length && DONG_KE.test(dong[i + 1]) && oBang(dong[i + 1]).length === oBang(l).length) {
+      if (l.includes("|") && i + 1 < dong.length && laDongKe(dong[i + 1]) && oBang(dong[i + 1]).length === oBang(l).length) {
         dongDoan();
         dongDs();
         const than = [];
@@ -100,7 +102,11 @@
       if (/^\s*&gt;\s?/.test(l)) {
         dongDoan();
         dongDs();
-        ra.push(`<blockquote>${trongDong(l.replace(/^\s*&gt;\s?/, ""))}</blockquote>`);
+        // Các dòng "> …" liền nhau là MỘT trích dẫn (một vạch liền), mỗi dòng một dòng.
+        const trich = [];
+        while (i < dong.length && /^\s*&gt;\s?/.test(dong[i])) trich.push(trongDong(dong[i++].replace(/^\s*&gt;\s?/, "")));
+        i--;
+        ra.push(`<blockquote>${trich.join("<br>")}</blockquote>`);
         continue;
       }
       if (/^\s*(---|\*\*\*)\s*$/.test(l)) {

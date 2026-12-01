@@ -64,10 +64,11 @@ const DU_LIEU_MAC_DINH = {
   },
 };
 
-// Thanh tiêu đề do Windows vẽ đè (nút ─ □ ✕): trong suốt, cao bằng đầu khung (--cao-dau), màu ký hiệu đủ tương phản
-// trên nền mặc định của từng chủ đề (≈ 11:1).
-function lopPhuTieuDe(toi) {
-  return { color: "#00000000", symbolColor: toi ? "#c9c8c2" : "#3d3c38", height: 48 };
+// Thanh tiêu đề do Windows vẽ đè (nút ─ □ ✕): trong suốt, màu ký hiệu đủ tương phản trên nền mặc định của từng chủ đề
+// (≈ 11:1). Cao bằng đầu khung (--cao-dau 48px); chất liệu Kính: khung nổi cách mép trên 8px, đầu khung 40px → tâm ở 28px
+// nên lớp nút cao 56px (tâm 28) cho thẳng hàng.
+function lopPhuTieuDe(toi, kinh = false) {
+  return { color: "#00000000", symbolColor: toi ? "#c9c8c2" : "#3d3c38", height: kinh ? 56 : 48 };
 }
 
 // Chất liệu Kính (backdrop-filter) chỉ đẹp khi có tăng tốc đồ họa; giao diện tự tắt kính khi người dùng bật "Tự tắt"
@@ -201,7 +202,7 @@ function taoCuaSo({ an = false, giaoDien = null } = {}) {
     icon: path.join(__dirname, "renderer", "icon.png"),
     backgroundColor: toi ? gd.nenToi : gd.nenSang,
     titleBarStyle: "hidden",
-    titleBarOverlay: lopPhuTieuDe(toi),
+    titleBarOverlay: lopPhuTieuDe(toi, gd.chatLieu === "kinh"),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
@@ -772,6 +773,8 @@ async function hoiAi({ id, maYeuCau, phong, promptDayDu, promptTiep }) {
   // trinhDuyetCdp giao diện gửi lên; endpoint CDP chỉ do tiến trình chính gán (trinh-duyet.js), cli.js kiểm lại.
   const luotTd = await trinhDuyet.damBao(phong, { cauHinh, onSuKien });
   try {
+    // Người dùng vừa bấm Thoát hẳn trong lúc chờ trình duyệt mở: không chạy CLI sau lần dọn dẹp cuối.
+    if (dangThoat) return { ok: false, text: "Đã dừng.", daDung: true };
     const chung = { id, cauHinh, phong: luotTd.phong, thuMucApp: thuMucApp(), maYeuCau, onSuKien };
     const phien = phong?.phien || null;
     let kq = await cli.hoi({ ...chung, phien, prompt: phien && promptTiep ? promptTiep : promptDayDu });
@@ -877,11 +880,11 @@ ipcMain.handle("may-tinh:cai", (_e, loai) => {
 
 // ---------------------------------------------------------------- giao diện
 ipcMain.handle("app:thong-tin", () => ({ phienBan: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome }));
-ipcMain.handle("giao-dien:chu-de", (e, { chuDe, nen } = {}) => {
+ipcMain.handle("giao-dien:chu-de", (e, { chuDe, nen, kinh } = {}) => {
   const toi = apChuDeHeThong(chuDe);
   const win = BrowserWindow.fromWebContents(e.sender);
   try {
-    win?.setTitleBarOverlay(lopPhuTieuDe(toi));
+    win?.setTitleBarOverlay(lopPhuTieuDe(toi, kinh === true));
   } catch {
     // nền tảng không có thanh tiêu đề vẽ đè
   }

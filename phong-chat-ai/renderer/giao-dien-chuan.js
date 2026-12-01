@@ -74,7 +74,7 @@
       if (g.nenSang === "#f4f5fa") g.nenSang = MAC_DINH.nenSang;
     }
     const co2 = Number(g.coChu);
-    g.coChu = Number.isFinite(co2) ? Math.min(19, Math.max(12, Math.round(co2))) : MAC_DINH.coChu;
+    g.coChu = Number.isFinite(co2) ? Math.min(19, Math.max(12, Math.round(co2 * 2) / 2)) : MAC_DINH.coChu; // thanh trượt bước 0,5
     for (const k of ["thanhBen", "kinhTuTat"]) g[k] = typeof g[k] === "boolean" ? g[k] : MAC_DINH[k];
     g.banMau = BAN_MAU;
     return g;

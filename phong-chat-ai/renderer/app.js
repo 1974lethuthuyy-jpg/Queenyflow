@@ -70,7 +70,9 @@
     const tk = $(".the-tai-khoan");
     if (!tk) return;
     tk.querySelector(".tk-ten").textContent = ten;
-    tk.querySelector(".tk-avatar").textContent = [...ten][0].toLocaleUpperCase("vi");
+    const chuoi = ten.normalize("NFC");
+    const dau = typeof Intl.Segmenter === "function" ? [...new Intl.Segmenter("vi", { granularity: "grapheme" }).segment(chuoi)][0]?.segment : [...chuoi][0];
+    tk.querySelector(".tk-avatar").textContent = (dau || "B").toLocaleUpperCase("vi");
   };
   PCA.veTaiKhoan();
   document.addEventListener("keydown", (e) => {

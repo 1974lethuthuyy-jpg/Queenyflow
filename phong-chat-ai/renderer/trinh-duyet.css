@@ -3,25 +3,26 @@
    cửa sổ ẩn đếm document.getAnimations() phải bằng 0. Mọi góc đều bo. */
 
 /* ------------------------------------------------------------------ nút ở thanh bên (#khe-trinh-duyet) */
+/* cùng kích cỡ, cùng kiểu dòng với nút Agents (#nut-agent) ngay trên nó */
 .nut-trinh-duyet {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
-  border: 1px solid var(--vien);
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--bo-dong, 10px);
   background: transparent;
-  border-radius: var(--bo-md, 12px);
-  padding: 7px 10px;
-  cursor: pointer;
   color: var(--chu-phu);
-  font-weight: 600;
-  font-size: 13px;
+  font-size: var(--co-ui, 13.5px);
   text-align: left;
+  cursor: pointer;
 }
 
 .nut-trinh-duyet svg {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
   flex: none;
 }
 
@@ -119,10 +120,10 @@
   color: var(--chu);
 }
 
-/* Bảng mở thì nó nằm sát mép phải và nhận phần chừa nút cửa sổ; khung chat cuối không cần chừa nữa.
-   (Chủ bố cục có thể chuyển luật này vào styles.css cùng --du-nut-cua-so.) */
-.khung:has(> .ngan-trinh-duyet:not([hidden])) .vung-lam-viec > .khung-phong:last-child .dau {
-  padding-right: 14px;
+/* Bảng mở thì nó nằm sát mép phải và nhận phần chừa nút cửa sổ; luật trả phần chừa của khung chat cuối nằm ở
+   styles.css, cạnh --du-nut-cua-so. Thông báo nhỏ (góc dưới phải) đứng trên chân bảng, không che "Dừng AI để tự làm". */
+body:has(.khung > .ngan-trinh-duyet:not([hidden])) .vung-thong-bao {
+  bottom: 78px;
 }
 
 .tdv-keo {
@@ -156,7 +157,7 @@ body.dang-keo-tdv .tdv-man {
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 48px;
+  height: var(--cao-dau, 48px);
   flex: none;
   padding: 0 calc(var(--tdv-du-nut) + 12px) 0 14px;
   border-bottom: 1px solid var(--vien);

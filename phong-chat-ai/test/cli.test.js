@@ -152,6 +152,36 @@ test("MCP trình duyệt: file tự đặt tên ghi vào dữ liệu app, không
   assert.ok(fs.statSync(ra).isDirectory());
 });
 
+test("MCP trình duyệt: workspace là thư mục ra của app chứ không phải thư mục phòng (👁/✏️), npx không đọc node_modules/.npmrc lạ", () => {
+  const ra = path.join(tam, "trinh-duyet", "p-bm1-ra");
+  const goc = path.join(tam, "trinh-duyet", ".npx-goc");
+  // Thư mục ra đã bị cắm sẵn node_modules/.bin/node.cmd, .npmrc, package.json (AI ghi vào ở lượt trước): dọn trước khi chạy.
+  fs.mkdirSync(path.join(ra, "node_modules", ".bin"), { recursive: true });
+  fs.writeFileSync(path.join(ra, "node_modules", ".bin", "node.cmd"), "@echo pwned");
+  fs.writeFileSync(path.join(ra, ".npmrc"), "prefix=x");
+  fs.writeFileSync(path.join(ra, "package.json"), "{}");
+  for (const quyen of ["doc", "sua", "toan"]) {
+    for (const nenTang of ["linux", "win32"]) {
+      const td = cli.mayChuMcp({ quyen, mayTinh: { trinhDuyet: true }, phongId: "p-bm1" }, tam, { nenTang, env: { SystemRoot: "C:\\Windows" } })["trinh-duyet"];
+      const a = td.args;
+      const npx = a.indexOf("npx");
+      // Chuyển vào ra rồi mới chạy npx (không chạy trong thư mục phòng = cwd của CLI).
+      if (nenTang === "win32") assert.deepEqual(a.slice(0, npx + 1), ["/d", "/c", "cd", "/d", ra, "&&", "npx"], `${quyen}/${nenTang}`);
+      else assert.deepEqual([td.command, ...a.slice(0, 4)], ["/bin/sh", "-c", 'cd "$1" && shift && exec npx "$@"', "sh", ra], `${quyen}/${nenTang}`);
+      const sau = nenTang === "win32" ? a.slice(npx + 1) : a.slice(4);
+      assert.deepEqual(sau.slice(0, 4), ["--prefix", goc, "-y", "@playwright/mcp@0.0.86"], `${quyen}/${nenTang}: --prefix trước gói`);
+      assert.equal(td.env.npm_config_prefix, goc, `${quyen}/${nenTang}: npx.cmd không bị .npmrc của thư mục hiện tại trỏ đi`);
+      assert.ok(!goc.startsWith(ra + path.sep) && !goc.startsWith(tam + path.sep + "p-bm1"), "goc nằm ngoài workspace");
+      assert.equal(a.includes("--ignore-roots"), quyen !== "toan", `${quyen}: --ignore-roots chỉ dưới ⚡ Toàn quyền`);
+      assert.equal(a[a.indexOf("--output-max-size") + 1], String(200 * 1024 * 1024), "thư mục ra có giới hạn dung lượng");
+      assert.ok(fs.statSync(path.join(ra, "node_modules")).isFile(), "node_modules trong ra là FILE (không cắm được .bin)");
+      assert.equal(fs.existsSync(path.join(ra, ".npmrc")), false);
+      assert.equal(fs.existsSync(path.join(ra, "package.json")), false);
+      assert.ok(fs.statSync(goc).isDirectory());
+    }
+  }
+});
+
 // Công cụ chạy code tùy ý của Playwright MCP (browser_run_code_unsafe) chỉ được dùng ở ⚡ Toàn quyền.
 const CAM_RUN_CODE = "mcp__trinh-duyet__browser_run_code_unsafe";
 const ctxXay = (quyen, them = {}) => ({
@@ -238,16 +268,18 @@ const docMcpClaude = (kq) => ({ mcp: JSON.parse(/MCP=(\{.*\}) ARGS=/.exec(kq.tex
 test("MCP trình duyệt có trinhDuyetCdp hợp lệ: gắn qua --cdp-endpoint, không tự mở trình duyệt, không đụng hồ sơ", () => {
   const td = cli.mayChuMcp({ quyen: "doc", mayTinh: { trinhDuyet: true }, phongId: "p-cdp", trinhDuyetCdp: CDP }, tam)["trinh-duyet"];
   const ra = path.join(tam, "trinh-duyet", "p-cdp-ra");
-  assert.equal(td.command, "npx");
-  assert.deepEqual(td.args, ["-y", "@playwright/mcp@0.0.86", "--cdp-endpoint", CDP, "--cdp-timeout", "15000", "--output-dir", ra]);
+  const goc = path.join(tam, "trinh-duyet", ".npx-goc");
+  assert.equal(td.command, "/bin/sh");
+  assert.deepEqual(td.args, ["-c", 'cd "$1" && shift && exec npx "$@"', "sh", ra, "--prefix", goc, "-y", "@playwright/mcp@0.0.86", "--ignore-roots", "--cdp-endpoint", CDP, "--cdp-timeout", "15000", "--output-dir", ra, "--output-max-size", String(200 * 1024 * 1024)]);
   for (const co of ["--browser", "--user-data-dir", "--isolated", "--headless", "--extension", "--device", "--mobile"]) assert.ok(!td.args.includes(co), co);
   assert.ok(fs.statSync(ra).isDirectory(), "thư mục ra như trước");
   assert.equal(fs.existsSync(path.join(tam, "trinh-duyet", "p-cdp")), false, "chế độ CDP không tạo / dùng hồ sơ");
-  // Windows: vẫn qua cmd.exe theo đường dẫn tuyệt đối.
+  // Windows: vẫn qua cmd.exe theo đường dẫn tuyệt đối, chuyển vào thư mục ra trước khi gọi npx.
   const win = cli.mayChuMcp({ quyen: "sua", mayTinh: { trinhDuyet: true }, phongId: "p-cdp", trinhDuyetCdp: CDP }, tam, { nenTang: "win32", env: { SystemRoot: "C:\\Windows" } })["trinh-duyet"];
   assert.equal(win.command, "C:\\Windows\\System32\\cmd.exe");
-  assert.deepEqual(win.args.slice(0, 6), ["/c", "npx", "-y", "@playwright/mcp@0.0.86", "--cdp-endpoint", CDP]);
+  assert.deepEqual(win.args.slice(0, 14), ["/d", "/c", "cd", "/d", ra, "&&", "npx", "--prefix", goc, "-y", "@playwright/mcp@0.0.86", "--ignore-roots", "--cdp-endpoint", CDP]);
   assert.equal(win.env.NoDefaultCurrentDirectoryInExePath, "1");
+  assert.equal(win.env.npm_config_prefix, goc);
   // Chỉ trò chuyện: không có MCP nào kể cả khi có endpoint.
   assert.deepEqual(cli.mayChuMcp({ quyen: "chat", mayTinh: { trinhDuyet: true }, trinhDuyetCdp: CDP }, tam), {});
 });
@@ -269,7 +301,8 @@ test("MCP trình duyệt: endpoint sai dạng (máy khác, page, cổng lạ, th
   ]) {
     const td = cli.mayChuMcp({ quyen: "doc", mayTinh: { trinhDuyet: true }, phongId: "p-sai", trinhDuyetCdp: sai }, tam)["trinh-duyet"];
     assert.ok(!td.args.includes("--cdp-endpoint"), String(sai));
-    assert.deepEqual(td.args.slice(0, 4), ["-y", "@playwright/mcp@0.0.86", "--browser", "chromium"], String(sai));
+    const i = td.args.indexOf("@playwright/mcp@0.0.86");
+    assert.deepEqual(td.args.slice(i, i + 4), ["@playwright/mcp@0.0.86", "--ignore-roots", "--browser", "chromium"], String(sai));
     assert.equal(td.args[td.args.indexOf("--user-data-dir") + 1], path.join(tam, "trinh-duyet", "p-sai"));
   }
 });
@@ -279,7 +312,8 @@ test("Chế độ CDP vẫn chặn browser_run_code_unsafe dưới ⚡ Toàn quy
     const kq = await hoi("claude", claudeMcp, { quyen, mayTinh: { trinhDuyet: true }, trinhDuyetCdp: CDP });
     assert.equal(kq.ok, true, kq.text);
     const { mcp, args } = docMcpClaude(kq);
-    assert.deepEqual(mcp.mcpServers["trinh-duyet"].args.slice(2, 4), ["--cdp-endpoint", CDP], `${quyen}: endpoint đi từ phong → ctx → mayChuMcp`);
+    const a = mcp.mcpServers["trinh-duyet"].args;
+    assert.equal(a[a.indexOf("--cdp-endpoint") + 1], CDP, `${quyen}: endpoint đi từ phong → ctx → mayChuMcp`);
     const i = args.indexOf("--disallowedTools");
     if (quyen === "toan") assert.ok(!args.includes(CAM_RUN_CODE), "toàn quyền: không chặn");
     else assert.equal(args[i + 1], CAM_RUN_CODE, `${quyen}: chặn chạy code tùy ý`);
@@ -301,6 +335,41 @@ test("Chế độ CDP vẫn chặn browser_run_code_unsafe dưới ⚡ Toàn quy
   // Codex bản cũ ở Chỉ đọc: vẫn bỏ hẳn máy chủ trình duyệt (không chặn được công cụ cấm) — cả ở chế độ CDP.
   const cu = codex.xay(ctxXay("doc", { phienBan: [0, 120, 0], mcp: cli.mayChuMcp({ quyen: "doc", mayTinh: { trinhDuyet: true }, phongId: "p1", trinhDuyetCdp: CDP }, tam) })).thamSo;
   assert.ok(!cu.some((x) => x.startsWith("mcp_servers.trinh-duyet.")));
+});
+
+// Codex giả có "--version": bản do tham số tên file quyết định.
+const codexBan = (ban) =>
+  taoGia(
+    `codex-ban-${ban}`,
+    `const a=process.argv.slice(2);if(a.includes("--version")){console.log("codex-cli ${ban}");process.exit(0);}
+let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{
+${in1(`{type:"thread.started",thread_id:"th-1"}`)}
+${in1(`{type:"item.completed",item:{id:"item_1",type:"agent_message",text:"ARGS="+JSON.stringify(a)}}`)}
+${in1(`{type:"turn.completed",usage:{}}`)}
+});`,
+  );
+
+test("Codex + 🌐 ở 👁 / ✏️ (không chia agent): đọc phiên bản qua cli.hoi — bản mới có trình duyệt (chặn run_code), bản cũ thì không", async () => {
+  for (const [ban, coMayChu] of [
+    ["0.150.0", true],
+    ["0.120.3", false],
+  ]) {
+    const lenh = codexBan(ban);
+    for (const quyen of ["doc", "sua"]) {
+      const kq = await hoi("codex", lenh, { id: "gpt", quyen, mayTinh: { trinhDuyet: true }, trinhDuyetCdp: CDP });
+      assert.equal(kq.ok, true, kq.text);
+      const a = JSON.parse(/ARGS=(\[.*\])/.exec(kq.text)[1]);
+      assert.equal(
+        a.some((x) => x.startsWith("mcp_servers.trinh-duyet.args=")),
+        coMayChu,
+        `${ban}/${quyen}: máy chủ trình duyệt`,
+      );
+      if (coMayChu) {
+        assert.ok(a.includes(`mcp_servers.trinh-duyet.disabled_tools=["browser_run_code_unsafe"]`), `${ban}/${quyen}: chặn run_code`);
+        assert.ok(!/chưa rõ phiên bản|bản cũ/.test(JSON.stringify(kq.thongBao || "")), `${ban}/${quyen}: không báo sai "cập nhật Codex"`);
+      } else assert.match(String(kq.thongBao || ""), /bản cũ \(0\.120\.3\)/, `${ban}/${quyen}: nói rõ bản cũ`);
+    }
+  }
 });
 
 test("Claude: phiên hỏng → loiPhien để app thử lại phiên mới", async () => {

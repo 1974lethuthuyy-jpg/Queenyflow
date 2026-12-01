@@ -99,7 +99,7 @@
     if (HEX.test(nen) && nen.toLowerCase() !== (sang ? GD.NEN_SANG : GD.NEN_TOI)[0][0]) r.style.setProperty("--nen", nen);
     else r.style.removeProperty("--nen");
     for (const k of ["--nen-2", "--nen-3"]) r.style.removeProperty(k);
-    window.api.datChuDe?.({ chuDe: g.chuDe, nen: HEX.test(nen) ? nen : undefined })?.catch?.(() => {});
+    window.api.datChuDe?.({ chuDe: g.chuDe, nen: HEX.test(nen) ? nen : undefined, kinh: g.chatLieu === "kinh" })?.catch?.(() => {});
     r.style.setProperty("--co-chu", `${Math.min(19, Math.max(12, Number(g.coChu) || 15))}px`);
     r.dataset.matDo = g.matDo === "gon" ? "gon" : "thoang";
     r.dataset.kieuTin = g.kieuTin === "phang" ? "phang" : "bong-bong";
@@ -111,24 +111,33 @@
   };
   // Chất liệu Kính tự tắt (html[data-kinh="tat"]): tiến trình chính báo { gpu, pin, giamTrongSuot, tuongPhan }.
   PCA.hieuUng = { gpu: true, pin: false, giamTrongSuot: false, tuongPhan: false };
+  // Trả { ly, theoWindows }: theoWindows = do cài đặt của Windows (giảm trong suốt / tương phản cao) — CSS luôn tôn trọng,
+  // ô "Tự tắt kính" không bỏ qua được; còn lại (không GPU, chạy pin) thì ô đó quyết định.
   PCA.lyDoTatKinh = () => {
     const g = PCA.duLieu?.caiDat?.giaoDien || {};
-    if (g.chatLieu !== "kinh" || g.kinhTuTat === false) return "";
+    if (g.chatLieu !== "kinh") return { ly: "" };
     const h = PCA.hieuUng;
-    if (!h.gpu) return "máy đang không tăng tốc đồ họa (GPU)";
-    if (h.giamTrongSuot) return "Windows đang bật giảm hiệu ứng trong suốt";
-    if (h.tuongPhan) return "Windows đang dùng chủ đề tương phản cao";
-    if (h.pin) return "máy đang chạy pin";
-    return "";
+    if (h.giamTrongSuot) return { ly: "Windows đang tắt hiệu ứng trong suốt", theoWindows: true };
+    if (h.tuongPhan) return { ly: "Windows đang dùng chủ đề tương phản cao", theoWindows: true };
+    if (g.kinhTuTat === false) return { ly: "" };
+    if (!h.gpu) return { ly: "máy đang không tăng tốc đồ họa (GPU)" };
+    if (h.pin) return { ly: "máy đang chạy pin" };
+    return { ly: "" };
   };
-  PCA.capNhatKinh = () => {
-    const ly = PCA.lyDoTatKinh();
+  // goc: phần tử (vd. mục Giao diện vừa dựng, chưa gắn vào trang) có dòng .gd-ly-do-kinh cần điền.
+  PCA.capNhatKinh = (goc) => {
+    const { ly, theoWindows } = PCA.lyDoTatKinh();
     const r = document.documentElement;
     if (ly) r.dataset.kinh = "tat";
     else delete r.dataset.kinh;
-    for (const o of document.querySelectorAll?.(".gd-ly-do-kinh") || []) {
+    const ds = new Set([...(document.querySelectorAll?.(".gd-ly-do-kinh") || []), ...(goc?.querySelectorAll?.(".gd-ly-do-kinh") || [])]);
+    for (const o of ds) {
       o.hidden = !ly;
-      o.textContent = ly ? `Kính đang tạm tắt vì ${ly}. Bỏ ô "Tự tắt kính" nếu vẫn muốn dùng.` : "";
+      o.textContent = !ly
+        ? ""
+        : theoWindows
+          ? `Kính đang tắt vì ${ly} (Cài đặt Windows → Trợ năng). Bật lại hiệu ứng trong suốt / tắt tương phản cao để dùng kính.`
+          : `Kính đang tạm tắt vì ${ly}. Bỏ ô "Tự tắt kính" nếu vẫn muốn dùng.`;
     }
   };
   window.api?.onHieuUng?.((h) => {
@@ -184,7 +193,8 @@
     const p = PCA.phong(id);
     if (!p) return;
     const dangChay = PCA.chay.get(id)?.dangBan;
-    if (!confirm(`Xóa "${p.ten}"?${dangChay ? " AI đang làm việc trong phòng này sẽ bị dừng." : ""}`)) return;
+    const coTrinhDuyet = p.loai !== "mo-phong" ? " Trình duyệt của AI trong phòng (nếu có) cũng bị xóa, kể cả các trang đã đăng nhập." : "";
+    if (!confirm(`Xóa "${p.ten}"?${dangChay ? " AI đang làm việc trong phòng này sẽ bị dừng." : ""}${coTrinhDuyet}`)) return;
     if (dangChay) PCA.dungPhong?.(id);
     if (p.loai === "mo-phong") PCA.xoaDemMoPhong?.(id);
     if (p.loai === "mo-phong") await window.api.moPhong.xoa(id);
@@ -525,7 +535,8 @@
     nut.addEventListener("click", () => {
       soMoi = 0;
       nut.hidden = true;
-      luong.scrollTo({ top: luong.scrollHeight, behavior: "smooth" });
+      const giamChuyenDong = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      luong.scrollTo({ top: luong.scrollHeight, behavior: giamChuyenDong ? "auto" : "smooth" });
     });
     return {
       nut,

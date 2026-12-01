@@ -223,6 +223,11 @@ body.an-thanh-ben .nut-nhac-noi {
   display: grid;
 }
 
+/* nút nổi (12–48px từ mép trái, sát đáy) nằm đúng chỗ hàng công cụ dưới ô soạn của khung đầu tiên: chừa lề trái */
+body.an-thanh-ben:has(> .nut-nhac-noi:not([hidden])) .vung-lam-viec > .khung-phong:first-of-type .vung-soan {
+  padding-left: max(60px, clamp(16px, 4cqi, 48px));
+}
+
 .nut-nhac-noi svg {
   width: 18px;
   height: 18px;

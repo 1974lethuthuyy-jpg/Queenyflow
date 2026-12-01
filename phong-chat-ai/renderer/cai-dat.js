@@ -63,7 +63,7 @@
       <p class="chu-mo">Không liên kết với Anthropic, Google hay OpenAI. Claude, Gemini, GPT là tên sản phẩm của các hãng tương ứng.</p>
       <h3>Mã nguồn mở dùng trong app</h3>
       <ul class="gt-cong">
-        <li><b>Source Serif 4</b> — phông chữ tin AI · SIL Open Font License 1.1</li>
+        <li><b>Source Serif 4</b> © Adobe — phông chữ tin AI · SIL Open Font License 1.1</li>
         <li><b>Lucide</b> — bộ biểu tượng · giấy phép ISC</li>
         <li><b>fflate</b> — đọc/ghi file nén của Mô phỏng · giấy phép MIT</li>
         <li><b>Electron</b> · giấy phép MIT</li>
@@ -82,7 +82,7 @@
     const ds = [
       { id: "chung", ten: "Chung", icon: "settings", thuTu: 10, tao: taoMucChungDayDu },
       { id: "giao-dien", ten: "Giao diện", icon: "palette", thuTu: 20, tao: () => PCA.taoMucGiaoDien() },
-      { id: "ket-noi", ten: "Kết nối AI", icon: "plug", thuTu: 30, moTa: MO_TA_KET_NOI(), tao: (o) => PCA.taoMucKetNoi(tuyChon.tapTrung, o) },
+      { id: "ket-noi", ten: "Kết nối AI", icon: "plug", thuTu: 30, moTa: MO_TA_KET_NOI(), tao: (o) => PCA.taoMucKetNoi(tuyChon.tapTrung, { ...o, luoi: tuyChon.muc !== "ket-noi" }) },
       ...PCA.mucCaiDatThem.filter((m) => m && m.id && typeof m.tao === "function"),
       { id: "dich", ten: "Dịch & tóm tắt", icon: "languages", thuTu: 80, moTa: MO_TA_DICH, tao: () => PCA.taoMucDich() },
       { id: "han-muc", ten: "Hạn mức", icon: "clock", thuTu: 90, tao: taoMucHanMuc },
@@ -96,12 +96,16 @@
   // ---------------------------------------------------------------- tấm Cài đặt
   let dangMo = null; // { hop, than, cuonToi(muc, tapTrung) }
 
+  // Cuộn mượt trừ khi cửa sổ đang ẩn hoặc người dùng bật giảm chuyển động.
+  const muot = () => !PCA.cuaSo?.an && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
   PCA.moCaiDat = (muc = "chung", { tapTrung } = {}) => {
+    PCA.dongPopover?.(); // popover đang mở không được nằm dưới tấm Cài đặt (Esc đầu tiên phải đóng đúng thứ trên cùng)
     if (dangMo?.hop.isConnected) {
       dangMo.cuonToi(muc, tapTrung);
       return dangMo;
     }
-    const ds = dsMuc({ tapTrung });
+    const ds = dsMuc({ tapTrung, muc });
     const noiDung = el("div", "cd-noi-dung");
     const ben = el("nav", "cd-ben");
     ben.setAttribute("aria-label", "Mục cài đặt");
@@ -111,24 +115,35 @@
       nut.type = "button";
       nut.dataset.muc = m.id;
       ben.appendChild(nut);
-      const sec = el("section", "muc-cai-dat", `<h2 class="cd-tieu-de">${maHoa(m.ten)}</h2>${m.moTa ? `<p class="cd-mo-ta">${m.moTa}</p>` : ""}`);
+      const sec = el("section", "muc-cai-dat", `<h2 class="cd-tieu-de" id="cd-td-${m.id}">${maHoa(m.ten)}</h2>${m.moTa ? `<p class="cd-mo-ta">${m.moTa}</p>` : ""}`);
       sec.id = `cd-${m.id}`;
       sec.dataset.muc = m.id;
+      sec.tabIndex = -1; // nhận focus khi chọn mục ở thanh điều hướng (Tab tiếp theo đi vào đúng mục)
+      sec.setAttribute("aria-labelledby", `cd-td-${m.id}`);
+      let lanDau = true;
       const veMuc = () => {
         for (const c of [...sec.children]) if (!c.matches(".cd-tieu-de, .cd-mo-ta")) c.remove();
         try {
-          sec.appendChild(m.tao({ veLai: veMuc }));
+          const nd = m.tao({ veLai: veMuc });
+          sec.appendChild(nd);
+          // Vẽ lại tại chỗ (vd. Khôi phục mặc định): người dùng đang ở mục này → kiểm tra công cụ ngay.
+          if (!lanDau) nd.kiemTraNgay?.();
         } catch (e) {
           console.error(e);
           sec.appendChild(el("p", "loi", `Không dựng được mục này: ${maHoa(e?.message || String(e))}`));
         }
+        lanDau = false;
       };
       veMuc();
       noiDung.appendChild(sec);
       theMuc.set(m.id, { nut, sec });
     }
     const chon = (id) => {
-      for (const [k, v] of theMuc) v.nut.classList.toggle("chon", k === id);
+      for (const [k, v] of theMuc) {
+        v.nut.classList.toggle("chon", k === id);
+        if (k === id) v.nut.setAttribute("aria-current", "true");
+        else v.nut.removeAttribute("aria-current");
+      }
     };
     const h = PCA.moHop({
       tieuDe: "Cài đặt",
@@ -136,25 +151,39 @@
       rong: 1040,
       noiDung,
       ben,
-      oDauTien: theMuc.get(muc)?.nut || ben.firstElementChild,
+      oDauTien: theMuc.get(muc)?.sec || theMuc.values().next().value?.sec,
       onDong: () => {
         dangMo = null;
       },
     });
     const than = h.than;
-    // Cuộn ngay (không mượt) để phần tử của mục có mặt trong khung nhìn tức thì.
+    // Mục Kết nối AI kiểm tra các công cụ AI (chạy lệnh --version…): chỉ làm khi người dùng tới mục đó.
+    const ketNoi = () => theMuc.get("ket-noi")?.sec.querySelector(".ket-noi");
+    const kiemKetNoi = () => ketNoi()?.kiemTraNgay?.();
+    // Vị trí của phần tử TRONG phần cuộn, tính theo bố cục: hộp đang hiện dần (scale 0.985) làm getBoundingClientRect
+    // lệch theo tỉ lệ → chia lại cho tỉ lệ đó.
+    const viTriTrong = (e) => {
+      const r = than.getBoundingClientRect();
+      const tiLe = r.height ? than.offsetHeight / r.height : 1;
+      return (e.getBoundingClientRect().top - r.top) * tiLe + than.scrollTop;
+    };
+    const cuonDen = (top, coMuot = false) => {
+      const dich = Math.max(0, Math.round(top));
+      if (coMuot && muot()) than.scrollTo({ top: dich, behavior: "smooth" });
+      else than.scrollTop = dich;
+    };
     const cuonToi = (id, tt) => {
       const m = theMuc.get(id) || theMuc.get("chung");
       if (!m) return;
-      // Vị trí của mục TRONG phần cuộn (offsetTop tính theo phần tử định vị gần nhất — ở đây là lớp phủ — nên lố).
-      than.scrollTop = Math.max(0, m.sec.getBoundingClientRect().top - than.getBoundingClientRect().top + than.scrollTop - 4);
+      cuonDen(viTriTrong(m.sec) - 4);
       chon(m.sec.dataset.muc);
+      if (m.sec.dataset.muc === "ket-noi") kiemKetNoi();
       if (id === "ket-noi" && tt) {
         for (const t of m.sec.querySelectorAll(".the-ai.tap-trung")) t.classList.remove("tap-trung");
         const the = [...m.sec.querySelectorAll(".the-ai")][PCA.DS_AI.indexOf(tt)];
         if (the) {
           the.classList.add("tap-trung");
-          the.scrollIntoView({ block: "center" });
+          cuonDen(viTriTrong(the) - Math.max(0, (than.clientHeight - the.offsetHeight) / 2));
         }
       }
     };
@@ -163,20 +192,26 @@
       if (!nut) return;
       const m = theMuc.get(nut.dataset.muc);
       if (!m) return;
-      m.sec.scrollIntoView({ block: "start", behavior: PCA.cuaSo?.an ? "auto" : "smooth" });
+      cuonDen(viTriTrong(m.sec) - 4, true);
       chon(nut.dataset.muc);
+      m.sec.focus({ preventScroll: true });
+      if (nut.dataset.muc === "ket-noi") kiemKetNoi();
     });
     // Tô mục đang xem ở thanh điều hướng: mục cuối cùng có đầu đã cuộn tới (gần) mép trên phần cuộn. Tính ngay trong
-    // sự kiện cuộn (vài mục, rẻ) — không dùng requestAnimationFrame.
+    // sự kiện cuộn (vài mục, rẻ) — không dùng requestAnimationFrame. Cuộn tới mục Kết nối AI thì mới kiểm tra công cụ.
     const tinhMucDangXem = () => {
-      const tren = than.getBoundingClientRect().top;
+      const r = than.getBoundingClientRect();
       let dangXem = null;
-      for (const [k, v] of theMuc) if (v.sec.getBoundingClientRect().top - tren <= 56) dangXem = k;
+      for (const [k, v] of theMuc) if (v.sec.getBoundingClientRect().top - r.top <= 56) dangXem = k;
       chon(dangXem || theMuc.keys().next().value);
+      const kn = ketNoi();
+      if (kn && !kn.daKiem && kn.getBoundingClientRect().top < r.bottom) kiemKetNoi();
     };
     than.addEventListener("scroll", tinhMucDangXem, { passive: true });
     dangMo = { hop: h.hop, than, cuonToi, dong: h.dong };
     cuonToi(muc, tapTrung);
+    // Lý do Kính đang tự tắt: mục Giao diện vừa vào trang.
+    PCA.capNhatKinh?.();
     return dangMo;
   };
 

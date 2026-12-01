@@ -41,7 +41,7 @@
   --vien-dam: light-dark(rgb(27 27 25 / 0.18), rgb(255 255 255 / 0.16));
   --chu: light-dark(#1b1b19, #ecebe6);
   --chu-phu: light-dark(#57564f, #b4b2a9);
-  --chu-mo: light-dark(#727069, #8b897f);
+  --chu-mo: light-dark(#6b6963, #9a988e); /* ≥ 4.5:1 cả trên nền hộp thoại / popover / tiêu đề khối code */
 
   /* nhấn — mặc định "Tím"; apDungGiaoDien ghi đè inline theo MAU_NHAN / màu tự chọn (tính sẵn ra hex) */
   --nhan: #8b7bff;
@@ -58,6 +58,12 @@
   --claude: #e07b53;
   --gemini: #5b8cff;
   --gpt: #19c39c;
+  /* chữ nhỏ mang màu AI / màu nhấn (tên AI, @nhắc, nút Chat riêng): chủ đề sáng dùng bản đậm hơn cho đủ tương phản
+     (≥ 4.5:1, kể cả trong bong bóng tin của bạn). Avatar, chấm màu vẫn dùng màu gốc. */
+  --claude-chu: light-dark(#9c4322, var(--claude));
+  --gemini-chu: light-dark(#2a56c6, var(--gemini));
+  --gpt-chu: light-dark(#0a6a54, var(--gpt));
+  --nhan-chu-nhe: light-dark(#5b4bd6, var(--nhan));
   --loi: light-dark(#c62f42, #ff6b81);
   --tot: light-dark(#11804f, #2bd49a);
   --vang: light-dark(#9a6412, #f5b544);
@@ -159,6 +165,14 @@
   padding: 8px;
   gap: 8px;
 }
+/* khung nổi cách mép trên 8px: đầu khung 40px → tâm ở 8 + 20 = 28px = tâm lớp nút ─ □ ✕ (Kính: cao 56px, main.js) */
+:root[data-chat-lieu="kinh"] {
+  --cao-dau: 40px;
+}
+:root[data-chat-lieu="kinh"] .nut-an-ben {
+  top: 12px; /* tâm 28px như đầu khung */
+  left: 16px; /* nằm gọn trong góc bo của khung nổi */
+}
 :root[data-chat-lieu="kinh"] .thanh-ben {
   border: 0;
   border-radius: var(--bo-kinh);
@@ -204,10 +218,13 @@
   backdrop-filter: blur(var(--kinh-mo-nho)) saturate(var(--kinh-bao-hoa)) brightness(var(--kinh-sang));
 }
 :root[data-chat-lieu="kinh"] .soan {
-  border-radius: 26px; /* viên thuốc; nút bên trong: 26 − 6 = 20px (đồng tâm) */
+  border-radius: 26px; /* viên thuốc */
+}
+:root[data-chat-lieu="kinh"] :is(.nut-gui, .nut-dung) {
+  border-radius: 17px; /* đồng tâm với góc 26px của ô soạn (cách mép ~9px) */
 }
 /* viền bắt sáng 1px (mask XOR) — các phần tử này chưa dùng ::before */
-:root[data-chat-lieu="kinh"] :is(.thanh-ben, .ngan-tac-vu, .soan, .popover, .thong-bao-nho, .ngan-trinh-duyet, .nut-cuon-cuoi)::before {
+:root[data-chat-lieu="kinh"] :is(.thanh-ben, .ngan-tac-vu, .soan, .thong-bao-nho, .ngan-trinh-duyet, .nut-cuon-cuoi)::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -232,7 +249,7 @@
 }
 
 /* tự tắt & trợ năng */
-:root[data-chat-lieu="kinh"][data-kinh="tat"] :is(.thanh-ben, .ngan-tac-vu, .soan, .popover, .thong-bao-nho, .ngan-trinh-duyet, .nut-cuon-cuoi) {
+:root[data-chat-lieu="kinh"][data-kinh="tat"] :is(.thanh-ben, .ngan-tac-vu, .soan, .popover, .thong-bao-nho, .ngan-trinh-duyet, .nut-cuon-cuoi, .lop-phu) {
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
@@ -273,7 +290,7 @@
     border: 1px solid CanvasText;
     box-shadow: none;
   }
-  :root[data-chat-lieu="kinh"] :is(.thanh-ben, .ngan-tac-vu, .soan, .popover, .thong-bao-nho, .ngan-trinh-duyet, .nut-cuon-cuoi)::before {
+  :root[data-chat-lieu="kinh"] :is(.thanh-ben, .ngan-tac-vu, .soan, .thong-bao-nho, .ngan-trinh-duyet, .nut-cuon-cuoi)::before {
     display: none;
   }
 }
@@ -401,8 +418,7 @@ select option {
 }
 
 input[type="checkbox"],
-input[type="radio"],
-input[type="range"] {
+input[type="radio"] {
   accent-color: var(--nguoi-a);
 }
 
@@ -787,15 +803,15 @@ body.an-thanh-ben .vung-lam-viec > .khung-phong:first-of-type .dau {
 }
 
 .nut-rieng.r-claude {
-  color: var(--claude);
+  color: var(--claude-chu);
 }
 
 .nut-rieng.r-gemini {
-  color: var(--gemini);
+  color: var(--gemini-chu);
 }
 
 .nut-rieng.r-gpt {
-  color: var(--gpt);
+  color: var(--gpt-chu);
 }
 
 .nut-rieng:hover {
@@ -948,9 +964,7 @@ body.an-thanh-ben .vung-lam-viec > .khung-phong:first-of-type .dau {
 }
 
 .muc-phong:hover .muc-phong-tach,
-.muc-phong:hover .muc-phong-xoa,
-.muc-phong:focus-visible .muc-phong-tach,
-.muc-phong:focus-visible .muc-phong-xoa {
+.muc-phong:hover .muc-phong-xoa {
   display: grid;
 }
 
@@ -1194,6 +1208,8 @@ body.dang-keo-chia {
   height: var(--cao-dau);
   flex: none;
   padding: 0 10px 0 14px;
+  /* @container (640px / 500px) của chip thành viên đo bề rộng đầu khung (đã trừ phần chừa nút cửa sổ), không đo cả khung */
+  container-type: inline-size;
 }
 
 /* chừa chỗ cho ba nút cửa sổ (Window Controls Overlay; 0 khi không có) ở khung ngoài cùng bên phải */
@@ -1209,8 +1225,8 @@ body.dang-keo-chia {
   display: flex;
   align-items: center;
   gap: 6px;
-  min-width: 120px;
-  flex: 1 1 140px;
+  min-width: 72px; /* tên phòng (có …) nhường chỗ trước, chip thành viên không bị cắt */
+  flex: 1 1 72px;
 }
 
 .bieu-tuong-phong {
@@ -1502,9 +1518,25 @@ input.ten-phong:focus {
   overflow-y: auto;
   min-height: 0;
   padding: var(--kc-5) clamp(16px, 4cqi, 48px) var(--kc-3);
-  /* không có viền dưới đầu khung: nội dung mờ dần khi cuộn qua mép trên */
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px);
-  mask-image: linear-gradient(to bottom, transparent 0, #000 14px);
+}
+
+/* không có viền dưới đầu khung: nội dung mờ dần khi cuộn qua mép trên — lớp phủ màu nền (không dùng mask-image: mask
+   bắt chữ vẽ qua lớp riêng, mất ClearType trên Windows). Chừa 10px bên phải cho thanh cuộn. */
+.cot-chat::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 10px;
+  height: 14px;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(var(--nen), transparent);
+}
+
+:root[data-chat-lieu="kinh"] .cot-chat::before,
+.khung-phong.trong .cot-chat::before {
+  display: none;
 }
 
 .tin {
@@ -1599,15 +1631,15 @@ input.ten-phong:focus {
 }
 
 .tin-claude .tin-ten {
-  color: var(--claude);
+  color: var(--claude-chu);
 }
 
 .tin-gemini .tin-ten {
-  color: var(--gemini);
+  color: var(--gemini-chu);
 }
 
 .tin-gpt .tin-ten {
-  color: var(--gpt);
+  color: var(--gpt-chu);
 }
 
 .tin-gio {
@@ -1749,6 +1781,7 @@ input.ten-phong:focus {
   text-align: left;
   vertical-align: top;
   border-bottom: 1px solid var(--vien);
+  overflow-wrap: normal;
 }
 
 .bang-md tr:last-child td {
@@ -1838,19 +1871,19 @@ input.ten-phong:focus {
 }
 
 .nhac-claude {
-  color: var(--claude);
+  color: var(--claude-chu);
 }
 
 .nhac-gemini {
-  color: var(--gemini);
+  color: var(--gemini-chu);
 }
 
 .nhac-gpt {
-  color: var(--gpt);
+  color: var(--gpt-chu);
 }
 
 .nhac-all {
-  color: var(--nhan);
+  color: var(--nhan-chu-nhe);
 }
 
 /* tin người dùng: bong bóng nhạt căn phải */
@@ -2209,11 +2242,9 @@ input.ten-phong:focus {
   padding-bottom: 9vh;
 }
 
+/* khung thấp / chia đôi: lời chào co lại và cuộn được (không tràn lên đầu khung), ô soạn luôn thấy */
 .khung-phong.trong .luong-tin {
-  flex: none;
-  overflow: visible;
-  -webkit-mask-image: none;
-  mask-image: none;
+  flex: 0 1 auto;
   padding-bottom: var(--kc-2);
 }
 
@@ -2269,6 +2300,7 @@ input.ten-phong:focus {
   grid-template-rows: auto auto;
   column-gap: 10px;
   align-items: center;
+  align-content: center;
   border: 1px solid var(--vien);
   background: var(--nen-the);
   border-radius: var(--bo-md);
@@ -2373,6 +2405,7 @@ textarea.o-nhap::placeholder {
   gap: 6px;
   flex-wrap: wrap;
   min-width: 0;
+  margin-right: auto;
   padding-left: 2px;
 }
 
@@ -2772,6 +2805,14 @@ textarea.o-nhap::placeholder {
   animation: hien-lop 0.15s ease-out;
 }
 
+/* Windows giảm trong suốt / tương phản cao: không blur lớp phủ (mọi chất liệu) */
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .lop-phu {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
 @keyframes hien-lop {
   from {
     opacity: 0;
@@ -3016,6 +3057,10 @@ label.hang-bat {
   font-size: 12.5px;
 }
 
+.cai-dat-chung label {
+  justify-content: space-between;
+}
+
 .cai-dat-chung {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -3035,6 +3080,7 @@ label.hang-bat {
 .cua-so-an *::before,
 .cua-so-an *::after {
   animation-play-state: paused !important;
+  transition: none !important;
 }
 
 .cong-tac {
@@ -3078,6 +3124,19 @@ label.hang-bat {
 
 .cong-tac input:checked + span::before {
   transform: translateX(18px);
+  background: #fff;
+}
+
+.cong-tac span {
+  border-color: light-dark(#8f8d86, var(--vien-dam));
+}
+
+.cong-tac span::before {
+  background: light-dark(#8f8d86, #fff);
+}
+
+.cong-tac input:focus-visible + span {
+  box-shadow: var(--vong-focus);
 }
 
 /* giao diện & dịch */
@@ -3133,6 +3192,24 @@ label.hang-bat {
 /* ô màu nền: viền mảnh để thấy được màu đen trên nền tối / màu trắng trên nền sáng */
 .mau-nen {
   box-shadow: inset 0 0 0 1px var(--vien);
+}
+
+.mau-nen:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--vien), var(--vong-focus);
+}
+
+.nut-cuon-cuoi:focus-visible,
+.mau-tu-chon:has(input:focus-visible) {
+  box-shadow: var(--vong-focus);
+}
+
+:root[data-chat-lieu="kinh"] .nut-cuon-cuoi:focus-visible {
+  box-shadow: var(--vong-focus), var(--kinh-bong);
+}
+
+/* .thanh-vien cuộn ngang (overflow) cắt vòng focus bên ngoài: vẽ vòng bên trong chip */
+.thanh-vien .chip-tv:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--nhan);
 }
 
 /* ô "🎨 tự chọn": bấm vào mở bảng màu của hệ thống */
@@ -3805,7 +3882,7 @@ label.hang-bat {
 
 .thong-bao-nho {
   position: relative;
-  pointer-events: auto;
+  pointer-events: none; /* chỉ có chữ: không bao giờ nuốt cú bấm của thứ nằm dưới (vd. chân bảng Trình duyệt) */
   max-width: 420px;
   border: 1px solid var(--vien);
   background: var(--nen-noi);
@@ -4345,10 +4422,22 @@ svg.svg-vong {
     display: none;
   }
 
-  /* chip hàng công cụ chỉ còn biểu tượng (chữ vẫn có cho trình đọc màn hình qua title của chip) */
+  /* chip hàng công cụ chỉ còn biểu tượng; chữ ẩn kiểu .an-chu — vẫn là tên của ô đánh dấu cho trình đọc màn hình */
   .bat-tat .nhan-chip,
   .nut-tac-vu .nhan-chip {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .nut-tac-vu {
+    position: relative;
   }
 
   .bat-tat,
@@ -4433,7 +4522,8 @@ svg.svg-vong {
   .popover,
   .hop,
   .lop-phu,
-  .nut-cuon-cuoi {
+  .nut-cuon-cuoi,
+  .thong-bao-nho {
     animation: none !important;
   }
 }

@@ -459,7 +459,7 @@
               .join("")}`
           : ""
       }
-      ${!dang.length && !ganDay.length ? '<p class="pa-trong">Chưa phòng nào có agent con. Bật 🧩 Chia agent (hoặc Ultracode của Claude) để AI chia việc.</p>' : ""}`,
+      ${!dang.length && !ganDay.length ? '<p class="pa-trong">Chưa phòng nào có agent con. Bật Chia agent (hoặc Ultracode của Claude) để AI chia việc.</p>' : ""}`,
     );
     hop.addEventListener("click", (e) => {
       const b = e.target.closest(".pa-phong");
@@ -476,7 +476,7 @@
     const goc = el(
       "div",
       "cd-agents",
-      `<label class="cd-agent-hang"><span class="cd-agent-chu"><span class="cd-agent-nhan">Tự mở bảng Agents khi AI chia việc</span><span class="cd-agent-ghi">Agent con đầu tiên của một lượt xuất hiện thì bảng Agents tự mở bên phải khung chat — mỗi lượt một lần, khi khung rộng từ 900px. Bảng vẫn mở được bất cứ lúc nào bằng nút Tác vụ nền của khung.</span></span><input type="checkbox" class="cd-agent-tu-mo" role="switch"></label>`,
+      `<label class="cd-agent-hang"><span class="cd-agent-chu"><span class="cd-agent-nhan">Tự mở bảng Agents khi AI chia việc</span><span class="cd-agent-ghi">Agent con đầu tiên của một lượt xuất hiện thì bảng Agents tự mở bên phải khung chat — mỗi lượt một lần, khi khung rộng từ 900px. Bảng vẫn mở được bất cứ lúc nào bằng nút Agents của khung.</span></span><input type="checkbox" class="cd-agent-tu-mo" role="switch"></label>`,
     );
     const o = goc.querySelector(".cd-agent-tu-mo");
     o.checked = PCA.duLieu?.caiDat?.agentTuMo !== false;
@@ -943,7 +943,7 @@
         o.checked = !!p.mayTinh?.[k];
         o.disabled = chat;
         o.closest("label").classList.toggle("mo", chat);
-        o.closest("label").title = chat ? "Chọn mức quyền cao hơn 'Chỉ trò chuyện' để bật" : k === "trinhDuyet" ? "AI điều khiển trình duyệt Edge (cần Node.js)" : "AI điều khiển chuột, bàn phím, màn hình Windows (cần uv)";
+        o.closest("label").title = chat ? "Chọn mức quyền cao hơn 'Chỉ trò chuyện' để bật" : k === "trinhDuyet" ? "AI điều khiển trình duyệt riêng của phòng (Edge / Chrome / Cốc Cốc — Cài đặt → Trình duyệt; cần Node.js)" : "AI điều khiển chuột, bàn phím, màn hình Windows (cần uv)";
       }
       const ca = this.e["bat-chia-agent"];
       const ucClaude = PCA.claudeUltracode() && PCA.aiTrongPhong(p).includes("claude");
@@ -956,8 +956,8 @@
       ca.closest("label").title = chat
         ? "Chọn mức quyền cao hơn 'Chỉ trò chuyện' để AI chia việc cho agent con"
         : ca.indeterminate
-          ? "Claude đang ở mức Ultracode nên trong phòng này Claude LUÔN được chia việc cho nhiều agent (Workflow), kể cả khi ô này tắt.\nĐổi nỗ lực của Claude khỏi Ultracode nếu không muốn. Bật ô này để GPT / Gemini cũng được chia agent.\nSố agent chạy cùng lúc: đặt trong ⚙ Tác vụ nền."
-          : `Cho phép AI chia việc ra nhiều agent con chạy song song (Claude Agent/Workflow, Codex spawn_agent, Antigravity subagent)\nSố agent chạy cùng lúc: đặt trong ⚙ Tác vụ nền.${ucClaude ? "\nClaude đang ở mức Ultracode: luôn được chia agent." : ""}`;
+          ? "Claude đang ở mức Ultracode nên trong phòng này Claude LUÔN được chia việc cho nhiều agent (Workflow), kể cả khi ô này tắt.\nĐổi nỗ lực của Claude khỏi Ultracode nếu không muốn. Bật ô này để GPT / Gemini cũng được chia agent.\nSố agent chạy cùng lúc: nút Agents → mục Giới hạn song song (cuối bảng)."
+          : `Cho phép AI chia việc ra nhiều agent con chạy song song (Claude Agent/Workflow, Codex spawn_agent, Antigravity subagent)\nSố agent chạy cùng lúc: nút Agents → mục Giới hạn song song (cuối bảng).${ucClaude ? "\nClaude đang ở mức Ultracode: luôn được chia agent." : ""}`;
       const kn = this.e["bat-ket-noi"];
       const toan = p.quyen === "toan";
       kn.checked = toan || !!p.dungKetNoi;
@@ -1036,7 +1036,7 @@
       box.textContent = "";
       const ds = PCA.aiTrongPhong(p);
       if (p?.rieng) {
-        box.innerHTML = `<span class="nhanh-nhan">Chat riêng với <b style="color:var(--${p.rieng})">${AI[p.rieng].ten}</b></span>`;
+        box.innerHTML = `<span class="nhanh-nhan">Chat riêng với <b style="color:var(--${p.rieng}-chu)">${AI[p.rieng].ten}</b></span>`;
         return;
       }
       const them = (nhan, chen) => {
@@ -1045,8 +1045,8 @@
         b.addEventListener("click", () => this.chenNhac(chen));
         box.appendChild(b);
       };
-      for (const id of ds) them(`<span style="color:var(--${id})">@${AI[id].ten.toLowerCase()}</span>`, `@${id} `);
-      if (ds.length > 1) them('<span style="color:var(--nhan)">@all</span>', "@all ");
+      for (const id of ds) them(`<span style="color:var(--${id}-chu)">@${AI[id].ten.toLowerCase()}</span>`, `@${id} `);
+      if (ds.length > 1) them('<span style="color:var(--nhan-chu-nhe)">@all</span>', "@all ");
       if (!ds.length) box.innerHTML = '<span class="nhanh-nhan">Chưa có AI nào — mở Kết nối AI để bật</span>';
     }
 
@@ -1463,9 +1463,9 @@
       const ucClaude = PCA.claudeUltracode() && PCA.aiTrongPhong(p).includes("claude");
       const ghi = ngan.querySelector(".ntv-ghi-agent");
       ghi.textContent = chat
-        ? "💬 Chỉ trò chuyện: AI không được chạy agent con. Chọn mức quyền cao hơn rồi bật 🧩 Chia agent."
+        ? "💬 Chỉ trò chuyện: AI không được chạy agent con. Chọn mức quyền cao hơn rồi bật Chia agent."
         : !p.chiaAgent && !ucClaude
-          ? 'Bật "🧩 Chia agent" trên thanh công cụ để cho phép AI chia việc ra agent con.'
+          ? 'Bật "Chia agent" trên thanh công cụ để cho phép AI chia việc ra agent con.'
           : !p.agentDaDat
             ? "Chưa đặt số: công cụ giữ giới hạn sẵn có (Claude Code tự chia theo máy, Codex 6), AI chỉ được nhắc tối đa 4. Gõ số hoặc tick Không giới hạn để app đặt thẳng vào công cụ."
             : "";

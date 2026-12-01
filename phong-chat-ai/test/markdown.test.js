@@ -17,6 +17,10 @@ test("Bảng: tiêu đề, căn lề, định dạng trong ô, kết thúc ở d
 test("Không phải bảng: thiếu dòng kẻ, số cột lệch, | trong câu thường", () => {
   assert.doesNotMatch(md.render("chọn A | B\nrồi làm tiếp"), /<table/);
   assert.doesNotMatch(md.render("a | b\n---"), /<table/);
+  // GFM: mỗi ô dòng kẻ chỉ cần một gạch.
+  assert.match(md.render("|a|b|\n|:-|-:|\n|1|2|"), /<th>a<\/th><th data-can="phai">b<\/th>/);
+  assert.match(md.render("a | b\n- | -\n1 | 2"), /<table>/);
+  assert.doesNotMatch(md.render("| a |\n-"), /<table/);
   assert.doesNotMatch(md.render("a | b | c\n|---|---|"), /<table/);
 });
 
@@ -34,5 +38,7 @@ test("Các khối cũ vẫn như trước: code, tiêu đề, danh sách, trích
   assert.equal(md.render("# Tiêu đề"), "<h3>Tiêu đề</h3>");
   assert.equal(md.render("- a\n- b"), "<ul><li>a</li><li>b</li></ul>");
   assert.equal(md.render("> trích"), "<blockquote>trích</blockquote>");
+  // Nhiều dòng "> " liền nhau: một khối trích dẫn, không phải nhiều vạch rời.
+  assert.equal(md.render("> dòng 1\n> **dòng 2**\nsau"), "<blockquote>dòng 1<br><strong>dòng 2</strong></blockquote><p>sau</p>");
   assert.match(md.render("hỏi @claude nhé"), /<span class="nhac nhac-claude">@claude<\/span>/);
 });

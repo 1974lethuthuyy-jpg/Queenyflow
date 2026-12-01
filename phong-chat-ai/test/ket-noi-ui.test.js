@@ -74,7 +74,7 @@ class PhanTu {
 }
 
 // Nạp core.js + hop-thoai.js, mở hộp Kết nối AI. window.api.kiemTra trả lời khi test gọi traLoi(...).
-function moHop({ nenTang = "win32", claude = {} } = {}) {
+function moHop({ nenTang = "win32", claude = {}, themApi = {} } = {}) {
   const taiLieu = new PhanTu("html");
   taiLieu.body = new PhanTu("body");
   taiLieu.documentElement = new PhanTu("html");
@@ -89,6 +89,7 @@ function moHop({ nenTang = "win32", claude = {} } = {}) {
     luuDuLieu: async () => true,
     chonLenh: async () => chonFile.shift() ?? null,
     chayNgam: { doc: async () => ({}), dat: async () => ({}) },
+    ...themApi,
   };
   const win = { api, matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {}, innerWidth: 1200, innerHeight: 800 };
   const ngu = { window: win, document: taiLieu, console, setTimeout, clearTimeout };
@@ -183,6 +184,24 @@ test("Kết nối AI: sửa Lệnh (Nâng cao) khi lần kiểm tra cũ còn ch�
   h2.traLoi(h2.soLanKiemTra() - 1, TOT);
   await cho();
   assert.equal(h2.doc().chu, "Đã cài · 2.1.401 (Claude Code)");
+});
+
+test("Kết nối AI: công tắc bật/tắt AI lưu cài đặt, bật thì làm mới hạn mức — không ném lỗi", async () => {
+  const lamMoi = [];
+  const loi = [];
+  const h = moHop({ themApi: { hanMuc: { lamMoi: (id) => lamMoi.push(id) } } });
+  const bat = h.the.querySelector(".bat");
+  assert.ok(bat.nghe.change?.length, "có bộ nghe change trên công tắc");
+  for (const checked of [false, true]) {
+    try {
+      await bat.kichHoat("change", { target: { checked } });
+    } catch (e) {
+      loi.push(e.message);
+    }
+    assert.equal(h.PCA.duLieu.caiDat.ai.claude.batDau, checked);
+  }
+  assert.deepEqual(loi, []);
+  assert.deepEqual(lamMoi, ["claude"], "chỉ lần bật mới làm mới hạn mức");
 });
 
 test("Kết nối AI: lệnh đã lưu dạng \"…có dấu cách…\" (Chọn file…) mà file không còn → chữ trạng thái chỉ một cặp ngoặc kép", async () => {

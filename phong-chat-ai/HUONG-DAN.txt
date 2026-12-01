@@ -10,7 +10,7 @@ TÀI KHOẢN GÓI THÁNG của bạn (không cần API key):
 
 1. CÀI ĐẶT & MỞ APP
 -------------------
-- Nhấp đúp "Xom-Tro-AI-Setup-2.2.6.exe": app tự cài (không cần quyền quản trị), tạo biểu tượng "Xóm Trọ AI"
+- Nhấp đúp "Xom-Tro-AI-Setup-2.3.0.exe": app tự cài (không cần quyền quản trị), tạo biểu tượng "Xóm Trọ AI"
   ngoài Desktop và trong menu Start, cài xong tự mở. Lần sau mở bằng biểu tượng đó.
 - Windows báo "Windows protected your PC": bấm "More info" -> "Run anyway" (app chưa có chữ ký số).
 - App cài vào %LOCALAPPDATA%\Programs\xom-tro-ai\. Thư mục "kich-ban-mau" trong đó có sẵn các file kịch bản
@@ -28,7 +28,7 @@ TÀI KHOẢN GÓI THÁNG của bạn (không cần API key):
 
 2. KẾT NỐI AI (nút "Kết nối AI" góc dưới trái, hoặc Cài đặt -> Kết nối AI)
 --------------------------------------------------------------------------
-Mỗi AI: Cài đặt -> Đăng nhập -> Thử kết nối, rồi bật công tắc. Cài xong KHÔNG cần mở lại app: app tự tìm công cụ
+Mỗi AI: trên thẻ của AI đó bấm lần lượt các nút "Cài đặt", "Đăng nhập", "Thử kết nối", rồi bật công tắc. Cài xong KHÔNG cần mở lại app: app tự tìm công cụ
   ở chỗ bộ cài đặt nó (vd. Claude Code ở %USERPROFILE%\.local\bin, công cụ cài bằng npm ở %APPDATA%\npm, pnpm, bun,
   Yarn, fnm, WinGet, Scoop) và đọc PATH mới nhất của Windows. Rê chuột lên dòng "Đã cài" để xem app đang dùng file nào.
 - Chưa cài Claude Code riêng nhưng có app Claude Desktop (đã dùng tab Code): app dùng luôn Claude Code mà Claude
@@ -69,8 +69,8 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
   có dùng được không; nếu gói/tổ chức tắt dynamic workflows hoặc model không hỗ trợ, app báo một lần trong phòng và
   Claude vẫn trả lời bình thường. Agent của workflow hiện trong bảng "Agents" (số agent chạy cùng lúc đặt ở đó,
   xem mục 4).
-  Ở các phòng đó Claude luôn được chia agent kể cả khi ô "🧩 Chia agent" tắt (ô hiện gạch ngang = bật một phần, chỉ
-  cho Claude). Workflow bị ngắt giữa chừng (Claude Code thoát, quá giờ) thì tin trả lời ghi rõ là "chưa xong".
+  Ở các phòng đó Claude luôn được chia agent kể cả khi chip "Chia agent" tắt (chip có viền nét đứt = bật một phần,
+  chỉ cho Claude). Workflow bị ngắt giữa chừng (Claude Code thoát, quá giờ) thì tin trả lời ghi rõ là "chưa xong".
 
 
 4. THƯ MỤC LÀM VIỆC & MỨC QUYỀN (hàng nút ngay dưới ô soạn tin)
@@ -78,17 +78,21 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
 - 📁 Thư mục làm việc: thư mục AI được làm việc (có thể thêm thư mục phụ). Đổi thư mục = các AI bắt đầu phiên mới.
 - Mức quyền của phòng:
     💬 Chỉ trò chuyện   — AI không dùng công cụ nào.
-    👁 Chỉ đọc          — đọc/tìm file trong thư mục, tra web; không sửa gì.
+    👁 Chỉ đọc          — đọc/tìm file trong thư mục, tra web; không sửa file nào trong thư mục.
     ✏️ Sửa file          — đọc + sửa file trong thư mục (Codex chạy lệnh trong sandbox).
     ⚡ Toàn quyền        — AI làm mọi thứ trên máy, không hỏi lại. App sẽ bắt bạn xác nhận.
-- 🌐 Trình duyệt: AI điều khiển trình duyệt Edge (cần Node.js — có sẵn nếu bạn đã cài Node).
+- 🌐 Trình duyệt: AI điều khiển trình duyệt riêng của phòng (mặc định Edge; Chrome / Cốc Cốc — xem mục 9)
+  (cần Node.js — có sẵn nếu bạn đã cài Node).
   Ở 👁 Chỉ đọc và ✏️ Sửa file, AI không được dùng công cụ "chạy code tùy ý" của trình duyệt (nó chạy được
   mọi thứ trên máy); chỉ ⚡ Toàn quyền mới có. Codex bản cũ (dưới 0.145) không chặn được công cụ đó nên ở hai mức
   này app tạm tắt 🌐 cho Codex — cập nhật Codex để dùng lại.
+  Ở hai mức đó, ảnh chụp và mọi file AI lưu từ trình duyệt chỉ nằm trong thư mục dữ liệu của app
+  (%APPDATA%\Xóm Trọ AI\trinh-duyet\<mã phòng>-ra), không ghi vào thư mục làm việc. Muốn AI lưu thẳng vào thư
+  mục làm việc thì dùng ⚡ Toàn quyền.
 - 🖥 Màn hình: AI điều khiển chuột, bàn phím, chụp màn hình, mở app (cần "uv" — app có nút Cài uv).
   Dưới mức Toàn quyền, công cụ màn hình bị khóa PowerShell/Registry/FileSystem.
   (Antigravity/Gemini chưa nhận công cụ điều khiển máy tính qua app.)
-- 🧩 Chia agent (từ 👁 Chỉ đọc trở lên): cho AI chia việc ra nhiều agent con chạy song song. Tắt thì AI vẫn làm như
+- Chia agent (từ 👁 Chỉ đọc trở lên): cho AI chia việc ra nhiều agent con chạy song song. Tắt thì AI vẫn làm như
   thường lệ. Ở 💬 Chỉ trò chuyện app tắt hẳn agent con (Claude, Gemini CLI, Codex 0.145 trở lên; Antigravity chưa
   có công tắc này).
 - Agents (nút "Agents" cạnh các công tắc, hoặc dòng "Agents" ở thanh bên): bảng bên phải hiện agent con dạng cây
@@ -133,7 +137,7 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
   tròn với hàng nút (thư mục, mức quyền, công tắc) ngay bên dưới. Phòng trống hiện lời chào và ô soạn ở giữa màn hình.
 - CÀI ĐẶT (Ctrl+, hoặc bấm tên bạn ở góc dưới trái): một trang, mục bên trái — Chung (tên, AI trả lời mặc định, số lượt
   tự gọi nhau, phím tắt) · Giao diện · Kết nối AI · Agents · Trình duyệt · Nhạc · Dịch & tóm tắt · Hạn mức · Ứng dụng
-  (chạy ngầm) · Giới thiệu. Các nút cũ (Kết nối AI, 🎨, 文A) mở thẳng đúng mục.
+  (chạy ngầm) · Giới thiệu. Các nút nhỏ ở góc dưới trái (Kết nối AI, Giao diện, Dịch) mở thẳng đúng mục.
 - Giao diện: chủ đề Tối (mặc định) / Sáng / Theo Windows; màu nền riêng cho chủ đề tối và sáng (chọn mẫu, hoặc 🎨 tự
   chọn — có cả màu nền cũ của bản 2.2); màu nhấn; cỡ chữ, mật độ, kiểu tin; chữ tin AI có chân / không chân.
   App chặn màu nền làm chữ khó đọc (nền tối quá sáng, nền sáng quá tối). Lên bản 2.3, ai đang dùng nền mặc định cũ
@@ -144,8 +148,8 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
   rõ vì sao; bỏ ô "Tự tắt kính" nếu vẫn muốn dùng. Máy yếu thấy giật thì chọn lại "Đặc".
 
 
-7. DỊCH & TÓM TẮT TRÊN MÁY (Cài đặt -> Dịch & tóm tắt, hoặc nút 文A ở góc dưới trái)
------------------------------------------------------------------------------------
+7. DỊCH & TÓM TẮT TRÊN MÁY (Cài đặt -> Dịch & tóm tắt, hoặc nút Dịch ở góc dưới trái)
+------------------------------------------------------------------------------------
 - Dùng Ollama (chạy AI ngay trên GPU/CPU của bạn, không tốn lượt gói tháng, không gửi dữ liệu ra ngoài):
   bấm "Tải Ollama" -> cài -> chọn model (gợi ý qwen3:8b) -> "Tải model này về máy".
   Không muốn cài Ollama: chọn "Một AI trong app" (tốn lượt gói tháng).
@@ -186,13 +190,15 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
   sổ ở đầu bảng) rồi làm trong cửa sổ trình duyệt thật.
 - Nút ⏻ trên bảng tắt trình duyệt của phòng (đăng nhập vẫn được giữ). App cũng tự tắt nó khi bạn bỏ tick 🌐, xóa
   phòng, thoát app, hoặc sau 15 phút không có lượt AI nào và không ai xem bảng.
-- Cài đặt → Trình duyệt (hoặc nút ⚙ trên bảng): chọn Edge / Chrome / Cốc Cốc (thử nghiệm); "Chỉ hiện trong app (ẩn
+- Cài đặt → Trình duyệt (hoặc nút "Cài đặt trình duyệt" — biểu tượng thanh trượt — trên bảng): chọn Edge / Chrome / Cốc Cốc (thử nghiệm); "Chỉ hiện trong app (ẩn
   cửa sổ)" — trình duyệt chạy không có cửa sổ riêng (một số trang và màn đăng nhập Google có thể chặn chế độ này);
   "Tự đóng sau 15 phút rảnh". Đổi loại / chế độ ẩn có hiệu lực từ lần mở trình duyệt sau.
 - AN TOÀN: trình duyệt của AI mở một cổng điều khiển cục bộ (127.0.0.1) KHÔNG có mật khẩu — chương trình khác trên
-  máy có thể điều khiển nó và đọc cookie của hồ sơ đó. Đừng đăng nhập tài khoản quan trọng (ngân hàng, email chính…)
-  trong trình duyệt của AI; nên dùng tài khoản phụ. Ở 👁 Chỉ đọc / ✏️ Sửa file, AI vẫn không được chạy code tùy ý qua
-  trình duyệt (chỉ ⚡ Toàn quyền mới có).
+  máy có thể điều khiển nó và đọc cookie của hồ sơ đó. "Chương trình khác" gồm cả lệnh do AI chạy (vd. Codex ở ✏️ Sửa
+  file chạy lệnh trong sandbox, ở bất kỳ phòng nào) trong lúc trình duyệt AI của một phòng đang mở. Đừng đăng nhập tài
+  khoản quan trọng (ngân hàng, email chính…) trong trình duyệt của AI; nên dùng tài khoản phụ. Ở 👁 Chỉ đọc / ✏️ Sửa
+  file, công cụ trình duyệt của AI không có lệnh chạy code tùy ý (chỉ ⚡ Toàn quyền mới có).
+- Xóa phòng thì app xóa luôn trình duyệt của phòng đó: hồ sơ (các trang đã đăng nhập) và ảnh chụp.
 - Không mở được trình duyệt riêng (vd. máy không có Edge): lượt đó AI tự mở Edge riêng như bản cũ — không xem trong
   app được; phòng có ghi chú báo việc này.
 

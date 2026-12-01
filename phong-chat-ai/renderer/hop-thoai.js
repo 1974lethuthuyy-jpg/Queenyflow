@@ -14,7 +14,9 @@
     hop.style.width = `min(${rong}px, calc(100vw - 32px))`;
     hop.setAttribute("role", "dialog");
     hop.setAttribute("aria-modal", "true");
-    hop.innerHTML = `<div class="hop-dau"><h2>${maHoa(tieuDe)}</h2><button class="nut-dong" type="button" aria-label="Đóng" title="Đóng (Esc)">${PCA.icon ? PCA.icon("x", 18) : "×"}</button></div>${moTa ? `<p class="hop-mo-ta">${moTa}</p>` : ""}`;
+    const idTieuDe = `hop-td-${maMoi()}`;
+    hop.setAttribute("aria-labelledby", idTieuDe);
+    hop.innerHTML = `<div class="hop-dau"><h2 id="${idTieuDe}">${maHoa(tieuDe)}</h2><button class="nut-dong" type="button" aria-label="Đóng" title="Đóng (Esc)">${PCA.icon ? PCA.icon("x", 18) : "×"}</button></div>${moTa ? `<p class="hop-mo-ta">${moTa}</p>` : ""}`;
     const than = el("div", "hop-than");
     if (noiDung) than.appendChild(noiDung);
     if (ben) {
@@ -123,8 +125,10 @@
 
   // ---------------------------------------------------------------- Kết nối AI (mục của trang Cài đặt)
   // veLai: vẽ lại cả mục (Khôi phục mặc định). Trả về .ket-noi: thẻ Claude là phần tử con đầu tiên.
-  PCA.taoMucKetNoi = (tapTrung, { veLai } = {}) => {
+  // luoi: chưa kiểm tra công cụ ngay (trang Cài đặt mở ở mục khác) — gọi nd.kiemTraNgay() khi người dùng tới mục này.
+  PCA.taoMucKetNoi = (tapTrung, { veLai, luoi = false } = {}) => {
     const nd = el("div", "ket-noi");
+    const dsKiem = [];
     const cd = PCA.duLieu.caiDat;
     for (const id of PCA.DS_AI) {
       const c = cd.ai[id];
@@ -232,7 +236,6 @@
         for (const v of PCA.khung.values()) v.capNhat?.();
         PCA.capNhatChamTong();
         PCA.veVongHanMuc?.();
-        veChung();
         if (c.batDau) {
           await PCA.luuNgay();
           window.api.hanMuc?.lamMoi(id);
@@ -336,21 +339,28 @@
       });
       nd.appendChild(the);
       veUltracode(false);
-      kiemTra();
+      dsKiem.push(kiemTra);
     }
 
     const mayTinh = el("div", "khoi-cai-dat");
     mayTinh.innerHTML = `<h3>Điều khiển máy tính (cho mọi AI)</h3><p class="chu-mo">Bật trong từng phòng (🌐 Trình duyệt, 🖥 Màn hình) khi mức quyền cao hơn "Chỉ trò chuyện".</p><div class="hang-mt"><span class="mt-npx">Trình duyệt (Playwright, cần Node.js/npx): đang kiểm tra…</span><button type="button" class="nut-phu mt-node" hidden>Tải Node.js</button></div><div class="hang-mt"><span class="mt-uvx">Màn hình (Windows-MCP, cần uv): đang kiểm tra…</span><button type="button" class="nut-phu mt-uv" hidden>Cài uv</button></div>`;
-    window.api.kiemTraMayTinh().then((kq) => {
-      mayTinh.querySelector(".mt-npx").innerHTML = `Trình duyệt (Playwright, cần Node.js/npx): ${kq.npx ? '<b class="tot">sẵn sàng</b>' : '<b class="loi">chưa có npx</b>'}`;
-      mayTinh.querySelector(".mt-uvx").innerHTML = `Màn hình (Windows-MCP, cần uv): ${kq.uvx ? '<b class="tot">sẵn sàng</b>' : '<b class="loi">chưa có uv</b>'}`;
-      mayTinh.querySelector(".mt-node").hidden = kq.npx;
-      mayTinh.querySelector(".mt-uv").hidden = kq.uvx;
-    });
+    dsKiem.push(() =>
+      window.api.kiemTraMayTinh().then((kq) => {
+        mayTinh.querySelector(".mt-npx").innerHTML = `Trình duyệt (Playwright, cần Node.js/npx): ${kq.npx ? '<b class="tot">sẵn sàng</b>' : '<b class="loi">chưa có npx</b>'}`;
+        mayTinh.querySelector(".mt-uvx").innerHTML = `Màn hình (Windows-MCP, cần uv): ${kq.uvx ? '<b class="tot">sẵn sàng</b>' : '<b class="loi">chưa có uv</b>'}`;
+        mayTinh.querySelector(".mt-node").hidden = kq.npx;
+        mayTinh.querySelector(".mt-uv").hidden = kq.uvx;
+      }),
+    );
     mayTinh.querySelector(".mt-node").addEventListener("click", () => window.api.caiMayTinh("node"));
     mayTinh.querySelector(".mt-uv").addEventListener("click", () => window.api.caiMayTinh("uv"));
     nd.appendChild(mayTinh);
-
+    nd.kiemTraNgay = () => {
+      if (nd.daKiem) return;
+      nd.daKiem = true;
+      for (const f of dsKiem) f();
+    };
+    if (!luoi) nd.kiemTraNgay();
     return nd;
   };
   // Dùng khi chưa có trang Cài đặt (kiểm thử nạp riêng file này): hộp Kết nối AI như cũ.
@@ -492,7 +502,7 @@
         ${
           g.chatLieu === "kinh"
             ? `${hangChon("Độ trong của kính", "kinhTo", [["trong", "Trong"], ["mau", "Tô màu (dễ đọc hơn)"]], g)}
-        <div class="nhom-gd"><label class="hang-bat"><input type="checkbox" class="gd-kinh-tu-tat" ${g.kinhTuTat === false ? "" : "checked"}> Tự tắt kính khi máy không tăng tốc đồ họa, đang chạy pin, hoặc Windows bật giảm trong suốt / tương phản cao</label><p class="chu-mo gd-ly-do-kinh" hidden></p></div>`
+        <div class="nhom-gd"><label class="hang-bat"><input type="checkbox" class="gd-kinh-tu-tat" ${g.kinhTuTat === false ? "" : "checked"}> Tự tắt kính khi máy không tăng tốc đồ họa hoặc đang chạy pin</label><p class="chu-mo gd-ly-do-kinh" hidden></p></div>`
             : ""
         }
         ${hangChon("Chữ tin nhắn của AI", "phongTinAi", [["co-chan", "Có chân (dễ đọc, như sách)"], ["khong-chan", "Không chân"]], g)}
@@ -513,7 +523,7 @@
           .map((n) => `<button type="button" class="chon-gd ${PCA.bocCuc.khung.length === n ? "chon" : ""}" data-khung="${n}">${"▮".repeat(n)} ${n} khung</button>`)
           .join("")}</div></div>
         <div class="nhom-gd"><label class="hang-bat"><input type="checkbox" class="gd-thanh-ben" ${g.thanhBen === false ? "" : "checked"}> Hiện thanh bên (Ctrl+B)</label></div>`;
-      PCA.capNhatKinh?.();
+      PCA.capNhatKinh?.(nd);
     };
     ve();
     nd.addEventListener("click", (e) => {
@@ -523,7 +533,10 @@
       else if (b.dataset.k) g[b.dataset.k] = b.dataset.v;
       PCA.apDungGiaoDien();
       PCA.luu();
+      const { k, v, khung } = b.dataset;
       ve();
+      // Vẽ lại thay toàn bộ nút: trả focus về nút tương ứng để bàn phím không rơi ra ngoài hộp thoại.
+      (khung ? nd.querySelector(`[data-khung="${khung}"]`) : nd.querySelector(`button[data-k="${k}"][data-v="${v}"]`))?.focus({ preventScroll: true });
     });
     // Bảng màu tự chọn: "input" áp ngay khi kéo chọn, "change" (đóng bảng màu) mới vẽ lại hộp.
     const loiMau = (k, v) => {

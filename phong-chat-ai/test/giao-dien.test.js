@@ -63,6 +63,10 @@ test("Giá trị rác / thiếu khóa → mặc định; khóa lạ giữ nguyê
   assert.deepEqual(g.khoaLa, { a: 1 });
   assert.deepEqual(gd.chuanHoaGiaoDien(g), g);
   assert.equal(gd.chuanHoaGiaoDien({ coChu: 40 }).coChu, 19);
+  // Thanh trượt bước 0,5: nửa cỡ giữ nguyên sau khi lưu / mở lại; số lẻ hơn làm tròn về bước 0,5.
+  assert.equal(gd.chuanHoaGiaoDien({ coChu: 15.5 }).coChu, 15.5);
+  assert.equal(gd.chuanHoaGiaoDien({ coChu: 15.3 }).coChu, 15.5);
+  assert.equal(gd.chuanHoaGiaoDien({ coChu: 11.6 }).coChu, 12);
   assert.equal(gd.chuanHoaGiaoDien({ coChu: 3 }).coChu, 12);
   for (const x of [null, [], "chuoi", 7]) assert.deepEqual(gd.chuanHoaGiaoDien(x), gd.MAC_DINH);
   const kinh = gd.chuanHoaGiaoDien({ chatLieu: "kinh", kinhTo: "mau", kinhTuTat: false, phongTinAi: "khong-chan" });

@@ -70,6 +70,7 @@ contextBridge.exposeInMainWorld("api", {
     dong: goi("trinh-duyet:dong"), // bảng thôi xem
     moPhong: goi("trinh-duyet:mo-phong"), // mở trình duyệt của phòng (tiến trình chính kiểm lại dữ liệu đã lưu)
     dongPhong: goi("trinh-duyet:dong-phong"), // tắt trình duyệt của phòng
+    xoaPhong: goi("trinh-duyet:xoa-phong"), // xóa phòng: tắt trình duyệt + xóa hồ sơ (đăng nhập) và ảnh chụp của phòng
     chonTab: goi("trinh-duyet:chon-tab"), // { phongId, targetId } — targetId rỗng = tự theo tab AI dùng
     dieuHuong: goi("trinh-duyet:dieu-huong"), // { phongId, hanhDong: url|lui|toi|tai-lai, url }
     cuaSoThat: goi("trinh-duyet:cua-so-that"),

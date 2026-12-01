@@ -492,13 +492,13 @@ test("Máy chủ MCP trình duyệt trên Windows: cmd.exe theo đường dẫn 
   const ctx = { quyen: "doc", phongId: "p1", mayTinh: { trinhDuyet: true } };
   const td = cli.mayChuMcp(ctx, thuMucApp, { nenTang: "win32", env: envGoc({ SystemRoot: "D:\\Win" }) })["trinh-duyet"];
   assert.equal(td.command, "D:\\Win\\System32\\cmd.exe");
-  assert.deepEqual(td.args.slice(0, 2), ["/c", "npx"]);
+  assert.deepEqual(td.args.slice(0, 7), ["/d", "/c", "cd", "/d", path.join(thuMucApp, "trinh-duyet", "p1-ra"), "&&", "npx"]);
   assert.ok(td.args.includes("msedge"));
   assert.equal(td.env.NoDefaultCurrentDirectoryInExePath, "1");
   const linux = cli.mayChuMcp(ctx, thuMucApp, { nenTang: "linux", env: {} })["trinh-duyet"];
-  assert.equal(linux.command, "npx");
+  assert.equal(linux.command, "/bin/sh");
   assert.ok(linux.args.includes("chromium"));
-  assert.deepEqual(linux.env, {});
+  assert.deepEqual(linux.env, { npm_config_prefix: path.join(thuMucApp, "trinh-duyet", ".npx-goc") });
   fs.rmSync(thuMucApp, { recursive: true, force: true });
 });
 

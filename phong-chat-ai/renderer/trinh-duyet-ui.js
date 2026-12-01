@@ -788,7 +788,7 @@
     if (td.mo) veTatCa();
   });
   PCA.khiXoaPhong.add((phongId) => {
-    api.dongPhong({ phongId }).catch(() => {});
+    (api.xoaPhong || api.dongPhong)({ phongId }).catch(() => {});
     td.chay.delete(phongId);
     if (td.mo && td.phongId === phongId) setTimeout(() => td.mo && doiPhong(phongMacDinh()), 0);
   });

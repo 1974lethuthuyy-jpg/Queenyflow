@@ -395,11 +395,15 @@ async function donMoCoi(fileCong) {
   }
 }
 
+// Mở dở thì bị hủy (tắt 🌐, Chỉ trò chuyện, xóa phòng, thoát app): lỗi có cờ huy — damBao KHÔNG coi là "mở không được"
+// (không quay về kiểu cũ để AI tự mở Edge riêng ngay sau khi người dùng vừa tắt).
+const loiHuy = (thongDiep = "Đã hủy mở trình duyệt") => Object.assign(new Error(thongDiep), { huy: true });
+
 async function choCong(fileCong, tt, viec) {
   const den = Date.now() + (pt.choCongMs ?? CHO_CONG_MS);
   let thoatLuc = 0;
   for (;;) {
-    if (viec.huy) throw new Error("Đã hủy mở trình duyệt");
+    if (viec.huy) throw loiHuy();
     if (tt.loi && !tt.daThoat) throw new Error(`Không chạy được trình duyệt: ${tt.loi.message}`);
     try {
       const ws = docDevToolsActivePort(pt.fs.readFileSync(fileCong, "utf8"));
@@ -573,7 +577,7 @@ function datLaiXemCua(muc) {
 function moTrinhDuyet(phongId) {
   if (!ngc) return Promise.reject(new Error("Mô-đun trình duyệt chưa sẵn sàng"));
   if (!laPhongId(phongId)) return Promise.reject(new Error("Mã phòng không hợp lệ"));
-  if (dangThoat) return Promise.reject(new Error("App đang thoát"));
+  if (dangThoat) return Promise.reject(loiHuy("App đang thoát"));
   const co = chay.get(phongId);
   if (co) return Promise.resolve(co);
   const dang = dangMo.get(phongId);
@@ -598,7 +602,7 @@ async function moThat(phongId, viec) {
   pt.fs.mkdirSync(hoSo, { recursive: true });
   const fileCong = path.join(hoSo, "DevToolsActivePort");
   await donMoCoi(fileCong);
-  if (viec.huy) throw new Error("Đã hủy mở trình duyệt");
+  if (viec.huy) throw loiHuy();
   const proc = pt.spawn(file, thamSo({ hoSo, an: cd.an, loai }), { stdio: "ignore", detached: pt.nenTang !== "win32", windowsHide: false });
   const tt = theoDoiTienTrinh(proc);
   conSong.add(proc);
@@ -610,7 +614,7 @@ async function moThat(phongId, viec) {
     const muc = { phongId, proc, tt, ws, loai, an: cd.an, hoSo, cdp, luot: 0, lanCuoi: Date.now(), tabs: new Map(), dangDong: null, henTab: null };
     ganSuKienCdp(muc);
     await cdp.gui("Target.setDiscoverTargets", { discover: true });
-    if (viec.huy || dangThoat) throw new Error("Đã hủy mở trình duyệt");
+    if (viec.huy || dangThoat) throw loiHuy();
     chay.set(phongId, muc);
     tt.khiThoat(() => khiMat(muc));
     cdp.onDong(() => khiMat(muc));
@@ -661,6 +665,27 @@ function dongPhong(phongId, lyDo = "") {
 }
 
 /**
+ * Xóa phòng: đóng trình duyệt của phòng rồi xóa mọi thứ của nó trong dữ liệu app — hồ sơ Edge / Chrome / Cốc Cốc (cookie
+ * đăng nhập, lịch sử) và thư mục ra (ảnh chụp, file AI xuất). Làm hết sức (file còn bị khóa thì thử lại vài lần rồi thôi).
+ */
+async function xoaDuLieuPhong(phongId) {
+  if (!ngc || !laPhongId(phongId)) return { ok: false, loi: "Mã phòng không hợp lệ" };
+  await dongPhong(phongId, "Đã xóa phòng").catch(() => {});
+  const goc = thuMucHoSo(ngc.thuMucApp(), phongId, "edge");
+  const ds = [...Object.keys(LOAI).map((loai) => thuMucHoSo(ngc.thuMucApp(), phongId, loai)), `${goc}-ra`];
+  const rm = pt.fs.promises?.rm || fs.promises.rm;
+  const loi = [];
+  for (const d of ds) {
+    try {
+      await rm(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    } catch (e) {
+      loi.push(`${path.basename(d)}: ${e.code || e.message}`);
+    }
+  }
+  return loi.length ? { ok: false, loi: loi.join("; ") } : { ok: true };
+}
+
+/**
  * Gọi trong hoiAi TRƯỚC cli.hoi. Trả về { phong, cdp, xong() }:
  *  - phong: bản sao của phong giao diện gửi lên, đã bỏ mọi trinhDuyetCdp của nó; nếu lượt này cần trình duyệt và mở được
  *    thì trinhDuyetCdp = endpoint do chính tiến trình chính mở (cli.js kiểm lại bằng regex);
@@ -688,6 +713,9 @@ async function damBao(phong, { cauHinh, onSuKien } = {}) {
       },
     };
   } catch (e) {
+    // Bị hủy giữa chừng (người dùng vừa tắt 🌐 / đổi quyền / xóa phòng, hoặc app đang thoát): lượt này không có trình
+    // duyệt — tuyệt đối không quay về kiểu cũ.
+    if (e?.huy || dangThoat) return { phong: { ...sach, mayTinh: { ...(sach.mayTinh || {}), trinhDuyet: false } }, cdp: null, xong: boQua };
     dangDuPhong.set(phongId, (dangDuPhong.get(phongId) || 0) + 1);
     try {
       onSuKien?.({ loai: "ghi-chu", text: `Không mở được trình duyệt của phòng (${e.message}) — AI tự mở Edge riêng — không xem trong app được.` });
@@ -1010,6 +1038,7 @@ function dangKy(ngCanh, phuThuoc = {}) {
   });
   xuLy("trinh-duyet:mo-phong", (yc) => moTuBang(yc));
   xuLy("trinh-duyet:dong-phong", (yc) => (laPhongId(yc.phongId) ? dongPhong(yc.phongId).then((daDong) => ({ ok: true, daDong })) : { ok: false, loi: "Mã phòng không hợp lệ" }));
+  xuLy("trinh-duyet:xoa-phong", (yc) => xoaDuLieuPhong(yc.phongId));
   xuLy("trinh-duyet:chon-tab", (yc) => chonTab(yc));
   xuLy("trinh-duyet:dieu-huong", (yc) => dieuHuong(yc));
   xuLy("trinh-duyet:cua-so-that", (yc) => cuaSoThat(yc));
@@ -1054,6 +1083,7 @@ module.exports = {
   timFileChay,
   thamSo,
   thuMucHoSo,
+  xoaDuLieuPhong,
   docDevToolsActivePort,
   lamSachPhong,
   canTrinhDuyet,
