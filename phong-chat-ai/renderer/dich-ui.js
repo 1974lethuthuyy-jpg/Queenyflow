@@ -36,9 +36,17 @@
     const ma = PCA.maMoi();
     const k = veKhung(hop, loai);
     let daXong = false;
+    // Cửa sổ đang ẩn / thu nhỏ: chỉ giữ chữ mới nhất, hiện lại mới vẽ (PCA.khiHienLai).
+    let choVe = null;
+    const veBu = () => {
+      if (choVe !== null && !daXong) k.than.innerHTML = window.markdown.render(choVe);
+      choVe = null;
+    };
+    PCA.khiHienLai?.add(veBu);
     const boNghe = window.api.dich.onTienDo((d) => {
       if (d.ma !== ma || daXong) return;
-      k.than.innerHTML = window.markdown.render(d.text);
+      if (PCA.cuaSo?.an) choVe = d.text;
+      else k.than.innerHTML = window.markdown.render(d.text);
     });
     k.huy.addEventListener("click", () => window.api.dich.huy(ma));
     k.dong.addEventListener("click", () => {
@@ -54,6 +62,7 @@
     }
     daXong = true;
     boNghe();
+    PCA.khiHienLai?.delete(veBu);
     k.huy.hidden = true;
     if (kq?.ok) {
       k.nguon.textContent = kq.nguon || "";

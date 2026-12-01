@@ -1,5 +1,5 @@
 const { app, BrowserWindow, ipcMain, shell, nativeTheme, dialog, Menu, Tray, Notification, nativeImage } = require("electron");
-const { exec } = require("node:child_process");
+const { exec, execFile } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
 const chayNgam = require("./renderer/chay-ngam"); // chạy ngầm ở khay hệ thống (logic thuần, có kiểm thử)
@@ -231,7 +231,11 @@ const boNhanDong = chayNgam.taoBoNhanDong();
 const boHanCheThongBao = chayNgam.taoBoHanChe();
 const hopThoaiDangMo = new Set(); // AbortController của các hộp thoại hỏi: đóng hết khi thoát thật
 const dangThoatApp = () => dangThoat;
-const coKhay = () => !!khay && !khay.isDestroyed();
+// Biểu tượng có nhìn thấy được không: Windows / macOS luôn có vùng khay; Linux phải dò (null = đang dò, xem doKhayLinux).
+let khayHienDuoc = process.platform === "win32" || process.platform === "darwin" ? true : null;
+const coBieuTuongKhay = () => !!khay && !khay.isDestroyed();
+// Ẩn xuống khay được: có biểu tượng và nó hiện ở đâu đó. Không thì bấm ✕ không bao giờ ẩn (hỏi / thu nhỏ / thoát).
+const coKhay = () => coBieuTuongKhay() && khayHienDuoc === true;
 
 // Việc đang chạy: lượt AI (ai:hoi, kể cả lượt hỏi lại khi mất phiên), tải model, dịch; mô phỏng + AI viết kịch bản
 // do main-mo-phong.js đếm.
@@ -296,15 +300,51 @@ function taoKhay() {
       (f || hienCuaSo)();
     });
     capNhatKhay();
+    doKhayLinux();
   } catch {
     // Không có khay hệ thống (vd. Linux không có vùng thông báo): bấm ✕ sẽ không ẩn mà hỏi / thu nhỏ.
     khay = null;
   }
 }
 
+// Linux: new Tray() thành công cả khi màn hình không có vùng khay — biểu tượng không hiện ở đâu, Electron không báo gì.
+// Chỉ coi là có khay khi DBus phiên có chủ khay StatusNotifierWatcher (chayNgam.LENH_HOI_KHAY_LINUX). Không có DBus /
+// không có chủ khay / không hỏi được → như máy không có khay. Khay XEmbed kiểu cũ (i3bar, tint2…) không dò được nên
+// cũng vậy: ✕ thu nhỏ thay vì ẩn — kém tiện chút nhưng không bao giờ mất cửa sổ.
+function doKhayLinux() {
+  if (khayHienDuoc !== null) return;
+  const diaChi = chayNgam.diaChiDbusPhien(process.env, (f) => fs.existsSync(f));
+  if (!diaChi) {
+    khayHienDuoc = false;
+    return;
+  }
+  const env = { ...process.env, DBUS_SESSION_BUS_ADDRESS: diaChi };
+  const xong = (co) => {
+    khayHienDuoc = co;
+    if (!co) hienNeuAnVaoHuKhong();
+  };
+  const thu = (ds) => {
+    if (!ds.length) return xong(false);
+    const [lenh, thamSo] = ds[0];
+    execFile(lenh, thamSo, { env, timeout: 4000, windowsHide: true }, (loi, ra) => {
+      const co = loi ? null : chayNgam.docCoChuKhay(ra);
+      if (co === null) thu(ds.slice(1));
+      else xong(co);
+    });
+  };
+  thu(chayNgam.LENH_HOI_KHAY_LINUX);
+}
+// Mở "--an" lúc còn đang dò khay mà dò ra không có khay: hiện cửa sổ lại (thu nhỏ), không để nó ẩn vào hư không.
+function hienNeuAnVaoHuKhong() {
+  const win = cuaSoChinh;
+  if (dangThoat || coKhay() || !win || win.isDestroyed() || win.isVisible()) return;
+  win.showInactive();
+  win.minimize();
+}
+
 let kyKhay = "";
 function capNhatKhay() {
-  if (!coKhay()) return;
+  if (!coBieuTuongKhay()) return;
   const dem = demViec();
   const chuThich = chayNgam.chuChuThich(dem);
   const trangThai = chayNgam.dongTrangThai(dem);
@@ -354,7 +394,17 @@ function trangThaiCuaSo() {
   if (!win || win.isDestroyed()) return { an: true, focus: false };
   return { an: !win.isVisible() || win.isMinimized(), focus: win.isFocused() };
 }
-const baoTrangThaiCuaSo = () => guiLen("chay-ngam:cua-so", trangThaiCuaSo());
+// Giao diện ngừng vẽ trực tiếp khi tin là cửa sổ đang ẩn, nên không được kẹt ở "ẩn". Lúc thu nhỏ / khôi phục, Windows có
+// thể báo sự kiện khi trạng thái chưa đổi xong (vd. focus trước khi hết thu nhỏ): gửi lại một lần sau khi đã ổn định.
+let henBaoCuaSo = null;
+function baoTrangThaiCuaSo() {
+  guiLen("chay-ngam:cua-so", trangThaiCuaSo());
+  clearTimeout(henBaoCuaSo);
+  henBaoCuaSo = setTimeout(() => {
+    henBaoCuaSo = null;
+    guiLen("chay-ngam:cua-so", trangThaiCuaSo());
+  }, 300);
+}
 
 // Hộp thoại gốc của hệ điều hành. Cửa sổ đang ẩn / thu nhỏ thì hiện hộp riêng (không gắn vào cửa sổ không nhìn thấy);
 // thoát thật thì tự đóng.
@@ -559,7 +609,7 @@ function ganChayNgamChoCuaSo(win) {
     cli.dungTatCa();
     app.quit();
   });
-  for (const ten of ["show", "hide", "minimize", "restore", "focus", "blur"]) win.on(ten, baoTrangThaiCuaSo);
+  for (const ten of ["show", "hide", "minimize", "restore", "maximize", "unmaximize", "focus", "blur"]) win.on(ten, baoTrangThaiCuaSo);
   win.webContents.on("did-finish-load", baoTrangThaiCuaSo);
   // Giao diện tải lại / sập / bị hủy: các chuỗi lượt nó điều phối không còn nữa.
   const boPhongChat = () => {
@@ -889,9 +939,10 @@ app.whenReady().then(() => {
     }
   }
   taoKhay();
-  taoCuaSo({ an: moAn && coKhay(), giaoDien: duLieu.caiDat.giaoDien });
+  const taoAn = chayNgam.taoAnLucMo({ moAn, coBieuTuong: coBieuTuongKhay(), khayHien: khayHienDuoc });
+  taoCuaSo({ an: taoAn, giaoDien: duLieu.caiDat.giaoDien });
   // Không có khay: không bao giờ ẩn vào hư không — mở cửa sổ ở dạng thu nhỏ.
-  if (moAn && !coKhay()) cuaSoChinh?.minimize();
+  if (moAn && !taoAn) cuaSoChinh?.minimize();
   dongBoMoCungMay();
   // Linux / macOS tắt máy: thoát thật, không hỏi, không chặn (Windows: "session-end" của cửa sổ).
   try {
@@ -921,7 +972,8 @@ app.on("before-quit", () => {
 
 app.on("will-quit", () => {
   clearTimeout(henKhay);
-  if (coKhay()) khay.destroy(); // Windows: không để lại biểu tượng "ma" ở khay
+  clearTimeout(henBaoCuaSo);
+  if (coBieuTuongKhay()) khay.destroy(); // Windows: không để lại biểu tượng "ma" ở khay
   khay = null;
 });
 

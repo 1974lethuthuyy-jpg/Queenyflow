@@ -220,6 +220,43 @@ test("Mở cùng Windows: tham số --an, nhận ra lần chạy ẩn", () => {
   assert.equal(cn.moAn(undefined), false);
 });
 
+// ---------------------------------------------------------------- Linux: có vùng khay thật không?
+test("Linux: chỉ coi là có khay khi DBus phiên có chủ khay StatusNotifierWatcher", () => {
+  // Địa chỉ DBus phiên: biến môi trường; không có thì $XDG_RUNTIME_DIR/bus nếu có file; không có gì → null (không hỏi)
+  const co = (ds) => (f) => ds.includes(f);
+  assert.equal(cn.diaChiDbusPhien({ DBUS_SESSION_BUS_ADDRESS: "unix:path=/run/user/1000/bus" }), "unix:path=/run/user/1000/bus");
+  assert.equal(cn.diaChiDbusPhien({ DBUS_SESSION_BUS_ADDRESS: " unix:abstract=/tmp/dbus-x,guid=1 " }), "unix:abstract=/tmp/dbus-x,guid=1");
+  assert.equal(cn.diaChiDbusPhien({ DBUS_SESSION_BUS_ADDRESS: "", XDG_RUNTIME_DIR: "/run/user/1000/" }, co(["/run/user/1000/bus"])), "unix:path=/run/user/1000/bus");
+  assert.equal(cn.diaChiDbusPhien({ XDG_RUNTIME_DIR: "/run/user/1000" }, co([])), null);
+  assert.equal(cn.diaChiDbusPhien({ XDG_RUNTIME_DIR: "tuong-doi" }, () => true), null);
+  assert.equal(cn.diaChiDbusPhien({}), null); // xvfb trần: không có DBus → không có khay
+  assert.equal(cn.diaChiDbusPhien(undefined), null);
+  // Lệnh hỏi: dbus-send rồi gdbus, cùng hỏi NameHasOwner("org.kde.StatusNotifierWatcher") trên DBus phiên
+  assert.equal(cn.TEN_CHU_KHAY, "org.kde.StatusNotifierWatcher");
+  assert.deepEqual(
+    cn.LENH_HOI_KHAY_LINUX.map(([lenh]) => lenh),
+    ["dbus-send", "gdbus"],
+  );
+  for (const [, thamSo] of cn.LENH_HOI_KHAY_LINUX) {
+    assert.ok(thamSo.includes("--session"));
+    assert.ok(thamSo.includes("org.freedesktop.DBus.NameHasOwner"));
+    assert.ok(thamSo.some((x) => x.endsWith("org.kde.StatusNotifierWatcher")));
+  }
+  // Đọc trả lời (đúng định dạng in của dbus-send / gdbus)
+  assert.equal(cn.docCoChuKhay("method return time=1796126607.77 sender=org.freedesktop.DBus -> destination=:1.2 serial=3 reply_serial=2\n   boolean true\n"), true);
+  assert.equal(cn.docCoChuKhay("method return time=1796126607.75 sender=org.freedesktop.DBus -> destination=:1.0 serial=3 reply_serial=2\n   boolean false\n"), false);
+  assert.equal(cn.docCoChuKhay("(true,)\n"), true);
+  assert.equal(cn.docCoChuKhay("(false,)\n"), false);
+  for (const hong of ["", undefined, "Error org.freedesktop.DBus.Error.ServiceUnknown", "boolean truer", "string \"boolean true\"", "(maybe,)"]) assert.equal(cn.docCoChuKhay(hong), null, String(hong));
+  // Mở "--an": ẩn khi có biểu tượng và chưa chắc là không có khay (đang dò → ẩn, dò ra không có thì app hiện lại)
+  assert.equal(cn.taoAnLucMo({ moAn: true, coBieuTuong: true, khayHien: true }), true);
+  assert.equal(cn.taoAnLucMo({ moAn: true, coBieuTuong: true, khayHien: null }), true);
+  assert.equal(cn.taoAnLucMo({ moAn: true, coBieuTuong: true, khayHien: false }), false);
+  assert.equal(cn.taoAnLucMo({ moAn: true, coBieuTuong: false, khayHien: true }), false);
+  assert.equal(cn.taoAnLucMo({ moAn: false, coBieuTuong: true, khayHien: true }), false);
+  assert.equal(cn.taoAnLucMo(), false);
+});
+
 // ---------------------------------------------------------------- biểu tượng khay
 test("Biểu tượng khay: renderer/icon.ico (được đóng gói) giống build/icon.ico, lấy được ảnh PNG đúng cỡ", () => {
   const ico = fs.readFileSync(path.join(GOC, "renderer", "icon.ico"));
@@ -236,6 +273,26 @@ test("Biểu tượng khay: renderer/icon.ico (được đóng gói) giống bui
   const pkg = JSON.parse(fs.readFileSync(path.join(GOC, "package.json"), "utf8"));
   assert.ok(pkg.build.files.includes("renderer/**"));
   assert.equal(cn.APP_USER_MODEL_ID, pkg.build.appId, "AppUserModelId phải trùng build.appId (lối tắt do bộ cài tạo)");
+});
+
+test("Gỡ app: bộ gỡ cài đặt xóa mục Mở cùng Windows (khóa Run, tên = AppUserModelId), cập nhật thì giữ", () => {
+  const nsh = fs.readFileSync(path.join(GOC, "build", "installer.nsh"), "utf8").replace(/^﻿/, "");
+  const lenh = nsh
+    .split(/\r?\n/)
+    .map((d) => d.trim())
+    .filter((d) => d && !d.startsWith(";"));
+  assert.deepEqual(lenh, [
+    "!macro customUnInstall",
+    "${ifNot} ${isUpdated}",
+    'DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "${APP_ID}"',
+    'DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run" "${APP_ID}"',
+    "${endIf}",
+    "!macroend",
+  ]);
+  // Electron đặt tên giá trị trong khóa Run = AppUserModelId (app.setLoginItemSettings, mặc định name), ${APP_ID} của
+  // bộ cài = build.appId — hai bên phải trùng nhau thì mới xóa đúng mục.
+  const pkg = JSON.parse(fs.readFileSync(path.join(GOC, "package.json"), "utf8"));
+  assert.equal(cn.APP_USER_MODEL_ID, pkg.build.appId);
 });
 
 // ---------------------------------------------------------------- main-mo-phong.js: đếm việc, báo kết thúc

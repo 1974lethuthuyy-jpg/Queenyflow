@@ -1963,6 +1963,14 @@ label.hang-bat {
   line-height: 1.45;
 }
 
+/* Cửa sổ ẩn ở khay / thu nhỏ (core.js): không ai nhìn mà Chromium vẫn vẽ (backgroundThrottling tắt) — dừng mọi hiệu ứng
+   (chấm nhịp, vòng quay, chấm gõ…) cho khỏi tốn CPU; hiện lại thì chạy tiếp. */
+.cua-so-an *,
+.cua-so-an *::before,
+.cua-so-an *::after {
+  animation-play-state: paused !important;
+}
+
 .cong-tac {
   position: relative;
   width: 42px;

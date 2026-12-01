@@ -478,6 +478,10 @@
   // lấy từ tiến trình chính.
   PCA.cuaSo = { an: false, focus: true };
   PCA.khongXemApp = () => document.hidden || PCA.cuaSo.an || !PCA.cuaSo.focus;
+  // Cửa sổ ẩn ở khay / thu nhỏ: không ai nhìn mà Chromium vẫn vẽ đủ 60 khung/giây (backgroundThrottling tắt) — dừng hiệu
+  // ứng CSS lặp (lớp "cua-so-an" trên <html>) và bỏ qua phần vẽ trực tiếp; dữ liệu vẫn nhận đủ. Hiện lại thì các phần
+  // đã bỏ qua tự vẽ bù (đăng ký ở đây).
+  PCA.khiHienLai = new Set();
   PCA.ngheChayNgam = new Set(); // hộp thoại đang mở muốn biết khi cài đặt chạy ngầm đổi (vd. tick ở khay)
   // Báo tiến trình chính số phòng chat đang chạy: giữa hai lượt (giao diện lưu rồi mới gọi AI kế) tiến trình chính không
   // thấy lượt nào đang chạy, nhưng phòng vẫn đang làm — bấm ✕ / Thoát hẳn lúc đó vẫn phải hỏi.
@@ -492,7 +496,12 @@
   PCA.ganChayNgam = () => {
     const cn = window.api.chayNgam;
     if (!cn) return;
-    const datCuaSo = (s) => (PCA.cuaSo = { an: !!s?.an, focus: s?.focus !== false });
+    const datCuaSo = (s) => {
+      const anTruoc = PCA.cuaSo.an;
+      PCA.cuaSo = { an: !!s?.an, focus: s?.focus !== false };
+      document.documentElement.classList.toggle("cua-so-an", PCA.cuaSo.an);
+      if (anTruoc && !PCA.cuaSo.an) for (const f of PCA.khiHienLai) f();
+    };
     cn.onCuaSo(datCuaSo);
     // Trạng thái lúc này (vd. mở cùng Windows: cửa sổ ẩn từ đầu); thay đổi sau đó tới qua onCuaSo theo đúng thứ tự.
     cn.doc()

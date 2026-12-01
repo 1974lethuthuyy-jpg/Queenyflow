@@ -47,10 +47,20 @@
       for (const v of PCA.khung.values()) if (v.phongId === phongId) v.veTrangThai?.();
       if (!cu || cu.dangChay !== trangThai.dangChay || cu.tamDung !== trangThai.tamDung) PCA.veThanhBen();
     });
+    // Cửa sổ đang ẩn / thu nhỏ: chỉ giữ chữ "đang viết", hiện lại mới vẽ các phòng có chữ mới.
+    const choVeDangViet = new Set();
+    PCA.khiHienLai?.add(() => {
+      for (const v of PCA.khung.values()) if (choVeDangViet.has(v.phongId)) v.veDangViet?.();
+      choVeDangViet.clear();
+    });
     mp.onDangViet(({ phongId, nhanVat, text }) => {
       let m = PCA.dangVietMoPhong.get(phongId);
       if (!m) PCA.dangVietMoPhong.set(phongId, (m = new Map()));
       m.set(nhanVat || "?", text);
+      if (PCA.cuaSo?.an) {
+        choVeDangViet.add(phongId);
+        return;
+      }
       for (const v of PCA.khung.values()) if (v.phongId === phongId) v.veDangViet?.();
     });
     mp.onNgung(({ phongId }) => {

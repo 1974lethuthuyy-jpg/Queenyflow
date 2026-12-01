@@ -235,6 +235,39 @@
   }
   const moAn = (argv) => Array.isArray(argv) && argv.some((x) => String(x).toLowerCase() === CO_AN);
 
+  // ------------------------------------------------ Linux: có vùng khay thật không?
+  // Electron tạo biểu tượng khay được cả khi màn hình không có vùng khay (GNOME không có AppIndicator, Wayland, xvfb…):
+  // biểu tượng khi đó không hiện ở đâu và Electron không báo gì. Biểu tượng chỉ chắc chắn hiện khi DBus phiên có "chủ
+  // khay" StatusNotifierWatcher (KDE, GNOME có AppIndicator, XFCE, Cinnamon, MATE, LXQt…) — Chromium cũng hỏi đúng tên
+  // này trước khi đặt biểu tượng. Hỏi bằng dbus-send, không có thì gdbus (cùng một câu NameHasOwner).
+  const TEN_CHU_KHAY = "org.kde.StatusNotifierWatcher";
+  const LENH_HOI_KHAY_LINUX = [
+    ["dbus-send", ["--session", "--print-reply", "--reply-timeout=2000", "--dest=org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus.NameHasOwner", `string:${TEN_CHU_KHAY}`]],
+    ["gdbus", ["call", "--session", "--timeout", "2", "--dest", "org.freedesktop.DBus", "--object-path", "/org/freedesktop/DBus", "--method", "org.freedesktop.DBus.NameHasOwner", TEN_CHU_KHAY]],
+  ];
+  // Địa chỉ DBus phiên: biến môi trường, không có thì ổ cắm mặc định $XDG_RUNTIME_DIR/bus. Không có → null (không hỏi,
+  // để dbus-send khỏi tự dựng một DBus mới).
+  function diaChiDbusPhien(env, coFile = () => false) {
+    const e = env && typeof env === "object" ? env : {};
+    const dc = String(e.DBUS_SESSION_BUS_ADDRESS ?? "").trim();
+    if (dc) return dc;
+    const run = String(e.XDG_RUNTIME_DIR ?? "")
+      .trim()
+      .replace(/\/+$/, "");
+    if (run.startsWith("/") && coFile(`${run}/bus`)) return `unix:path=${run}/bus`;
+    return null;
+  }
+  // Trả lời của NameHasOwner: dbus-send in "boolean true", gdbus in "(true,)". Không đọc được → null.
+  function docCoChuKhay(ra) {
+    const s = String(ra ?? "");
+    if (/^\s*boolean\s+true\s*$/m.test(s) || /^\s*\(\s*true\s*,?\s*\)\s*$/m.test(s)) return true;
+    if (/^\s*boolean\s+false\s*$/m.test(s) || /^\s*\(\s*false\s*,?\s*\)\s*$/m.test(s)) return false;
+    return null;
+  }
+  // Mở "--an": tạo cửa sổ ẩn khi có biểu tượng khay và chưa chắc là không có vùng khay (khayHien: true / false / null =
+  // Linux đang dò — dò ra không có thì app hiện cửa sổ lại). Chắc chắn không có khay → mở cửa sổ (thu nhỏ).
+  const taoAnLucMo = ({ moAn: an, coBieuTuong, khayHien } = {}) => !!an && !!coBieuTuong && khayHien !== false;
+
   // ------------------------------------------------ ảnh cho khay
   // File .ico (mọi cỡ lưu dạng PNG, xem scripts/tao-icon.js) → dữ liệu PNG đúng cỡ `co` px (không có thì cỡ lớn kế tiếp,
   // rồi cỡ lớn nhất). Không đọc được → null.
@@ -293,6 +326,11 @@
     taoBoNhanDong,
     thamSoMoCungMay,
     moAn,
+    TEN_CHU_KHAY,
+    LENH_HOI_KHAY_LINUX,
+    diaChiDbusPhien,
+    docCoChuKhay,
+    taoAnLucMo,
     anhTuIco,
   };
   if (typeof module === "object" && module?.exports) module.exports = api;

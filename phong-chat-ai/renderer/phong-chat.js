@@ -160,11 +160,16 @@
   function henCapNhatLive(phongId) {
     const run = PCA.chay.get(phongId);
     if (!run || run.henVe) return;
+    // Cửa sổ đang ẩn / thu nhỏ: không vẽ (run.live vẫn nhận đủ dữ liệu) — hiện lại thì vẽ bù (dưới).
+    if (PCA.cuaSo?.an) return;
     run.henVe = requestAnimationFrame(() => {
       run.henVe = null;
       PCA.capNhatPhong(phongId, "live");
     });
   }
+  PCA.khiHienLai?.add(() => {
+    for (const [phongId, run] of PCA.chay) if (run.live) henCapNhatLive(phongId);
+  });
 
   function xuLySuKien(phongId, run, ev) {
     const l = run.live;
@@ -803,7 +808,7 @@
 
     capNhatDongHoLive() {
       const l = PCA.chay.get(this.phongId)?.live;
-      if (!l || !this.liveEl) return;
+      if (!l || !this.liveEl || PCA.cuaSo?.an) return; // đang ẩn: hiện lại thì vẽ bù cả ô "đang làm…"
       const s = Math.round((Date.now() - l.batDauLuc) / 1000);
       const dh = this.liveEl.querySelector(".live-dong-ho");
       if (dh) dh.textContent = `đang làm… ${s >= 60 ? `${Math.floor(s / 60)}p ${s % 60}s` : `${s}s`}`;
