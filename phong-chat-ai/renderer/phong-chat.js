@@ -475,7 +475,7 @@
   function taoMucCaiDatAgent() {
     const goc = el(
       "div",
-      "khoi-cai-dat cd-agents",
+      "cd-agents",
       `<label class="cd-agent-hang"><span class="cd-agent-chu"><span class="cd-agent-nhan">Tự mở bảng Agents khi AI chia việc</span><span class="cd-agent-ghi">Agent con đầu tiên của một lượt xuất hiện thì bảng Agents tự mở bên phải khung chat — mỗi lượt một lần, khi khung rộng từ 900px. Bảng vẫn mở được bất cứ lúc nào bằng nút Tác vụ nền của khung.</span></span><input type="checkbox" class="cd-agent-tu-mo" role="switch"></label>`,
     );
     const o = goc.querySelector(".cd-agent-tu-mo");
@@ -1593,6 +1593,7 @@
       if (demDaVe) henDemAgent();
       const ui = this.agUi;
       if (!ui || this.e["ngan-tac-vu"].hidden) return;
+      this.veGioiHanTom(); // đổi nỗ lực (Ultracode) / AI trong phòng lúc bảng đang mở: ghi chú về đúng chỗ
       const l = PCA.chay.get(this.phongId)?.live || null;
       if (l !== ui.liveDaVe) return this.veTacVu();
       if (!l) return;

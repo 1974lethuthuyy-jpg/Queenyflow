@@ -960,9 +960,14 @@ test("Agents · Claude: cha của bước và agent, maCongCu / loaiViec, bỏ a
   );
   // Giao diện: agent nền biến mất mà còn "đang" bị đóng (kèm agent con trong workflow); agent tiền cảnh giữ nguyên.
   const { PCA, run, nap } = napGiaoDien();
-  nap(ev);
   const a = (id) => run.live.agent.get(id);
+  // tới ngay sau tiến độ đến muộn của b1 (trước danh sách nền rỗng cuối cùng)
+  const iCuoi = ev.findLastIndex((e) => e.loai === "agent-nen");
+  nap(ev.slice(0, iCuoi));
   assert.deepEqual([a("b1").trangThai, a("b1").daDongNen], ["xong", true], "b1 biến mất khỏi danh sách nền → đóng; tiến độ đến muộn không mở lại");
+  assert.equal(a("w1").trangThai, "dang", "w1 vẫn trong danh sách nền: chưa đóng");
+  nap(ev.slice(iCuoi));
+  assert.deepEqual([a("b1").trangThai, a("b1").daDongNen], ["xong", true]);
   assert.equal(typeof a("b1").ketThuc, "number");
   assert.deepEqual([a("w1").trangThai, a("w1/1").trangThai, a("w1/2").trangThai], ["xong", "xong", "xong"], "workflow kẹt → đóng cả agent bên trong");
   assert.deepEqual([a("t1").trangThai, a("t2").trangThai], ["dang", "loi"], "agent tiền cảnh (t1) không bị đụng tới");
