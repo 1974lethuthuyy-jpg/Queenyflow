@@ -280,6 +280,13 @@
         PCA.khung.delete(id);
       }
     }
+    // Gỡ khung ra khỏi trang rồi gắn lại làm trình duyệt đưa vị trí cuộn về 0 (bấm lại phòng đang mở, tách / đóng khung
+    // là luồng tin nhảy lên tận đầu). Nhớ trước khi gỡ: đang ở cuối thì giữ ở cuối, đang đọc giữa chừng thì giữ chỗ đó.
+    const viTriCuon = new Map();
+    for (const [id, v] of PCA.khung) {
+      const l = v.e?.["luong-tin"];
+      if (l?.isConnected) viTriCuon.set(id, { tren: l.scrollTop, cuoi: l.scrollHeight - l.scrollTop - l.clientHeight < 80 });
+    }
     vung.textContent = "";
     bc.khung.forEach((k, i) => {
       if (i > 0) vung.appendChild(taoThanhChia(i));
@@ -295,6 +302,12 @@
       v.goc.classList.toggle("dang-chon", k.id === bc.chon);
       v.goc.classList.toggle("nhieu-khung", bc.khung.length > 1);
       vung.appendChild(v.goc);
+      const cuon = viTriCuon.get(k.id);
+      const l = v.e?.["luong-tin"];
+      if (cuon && l) {
+        l.scrollTop = cuon.cuoi ? l.scrollHeight : cuon.tren;
+        v.nutCuon?.capNhat();
+      }
       v.veDau?.(); // nút ✕ / ⧉ phụ thuộc số khung
     });
     vung.dataset.soKhung = String(bc.khung.length);
@@ -469,6 +482,58 @@
     // "ultracode" không phải mức nỗ lực thường: hiện nhãn đầy đủ "Ultracode (nhiều agent)".
     const effort = cd.effort === "ultracode" ? PCA.TEN_EFFORT?.ultracode || "Ultracode" : cd.effort;
     return [tenModel, effort].filter(Boolean).join(" · ");
+  };
+
+  // ---------------------------------------------------------------- nút cuộn xuống cuối
+  // Nút "↓" nổi ngay trên ô soạn tin (đặt trong vungSoan nên tự theo chiều cao ô soạn): chỉ hiện khi đã cuộn lên xa khỏi
+  // cuối luồng tin; bấm là xuống tin mới nhất. Kèm số tin mới đến trong lúc đang đọc phía trên, hoặc chấm nhấp nháy khi
+  // AI đang trả lời. capNhat({ them, traLoi, datLai }) gọi sau mỗi lần vẽ luồng tin (nội dung dài ra không sinh sự kiện
+  // scroll nên phải tự báo).
+  PCA.taoNutCuonCuoi = (luong, vungSoan, { nguong = 240 } = {}) => {
+    const nut = document.createElement("button");
+    nut.type = "button";
+    nut.className = "nut-cuon-cuoi";
+    nut.hidden = true;
+    nut.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg><span class="dem-tin-moi" hidden></span>';
+    vungSoan.appendChild(nut);
+    const dem = nut.querySelector(".dem-tin-moi");
+    let soMoi = 0;
+    let dangTraLoi = false;
+    let henVe = 0;
+    const xa = () => luong.scrollHeight - luong.scrollTop - luong.clientHeight > nguong;
+    const ve = () => {
+      henVe = 0;
+      const hien = luong.isConnected && xa();
+      if (!hien) soMoi = 0; // đã ở cuối: tin mới đều thấy rồi
+      nut.hidden = !hien;
+      const coDem = hien && (soMoi > 0 || dangTraLoi);
+      dem.hidden = !coDem;
+      dem.classList.toggle("cho", coDem && !soMoi);
+      dem.textContent = soMoi ? (soMoi > 99 ? "99+" : String(soMoi)) : "";
+      const nhan = soMoi ? `${soMoi} tin mới — xuống tin mới nhất` : dangTraLoi ? "AI đang trả lời — xuống tin mới nhất" : "Xuống tin mới nhất";
+      nut.title = nhan;
+      nut.setAttribute("aria-label", nhan);
+    };
+    const henLai = () => {
+      if (!henVe) henVe = requestAnimationFrame(ve);
+    };
+    luong.addEventListener("scroll", henLai, { passive: true });
+    // Khung đổi kích thước (kéo cửa sổ, chia khung, ô soạn cao lên) cũng đổi khoảng cách tới cuối.
+    if (typeof ResizeObserver === "function") new ResizeObserver(henLai).observe(luong);
+    nut.addEventListener("click", () => {
+      soMoi = 0;
+      nut.hidden = true;
+      luong.scrollTo({ top: luong.scrollHeight, behavior: "smooth" });
+    });
+    return {
+      nut,
+      capNhat({ them = 0, traLoi, datLai = false } = {}) {
+        if (datLai) soMoi = 0;
+        if (them > 0) soMoi += them;
+        if (traLoi !== undefined) dangTraLoi = !!traLoi;
+        henLai();
+      },
+    };
   };
 
   // ---------------------------------------------------------------- sự kiện từ tiến trình chính

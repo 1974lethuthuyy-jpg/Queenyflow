@@ -288,6 +288,8 @@
         PCA.capNhatPhong(phongId, "tin");
         if (tin.loi) continue;
         tuDichNeuCan(p, tin);
+        // Người dùng đã nhắn dồn trong lúc chờ: các AI không tự gọi nhau thêm lượt nữa — nhường lượt cho tin của người dùng.
+        if (PCA.choGui.get(phongId)?.length) continue;
         for (const ke of timNhac(tin.text, p, id)) {
           if (tuDong >= toiDa) break;
           if (!hangDoi.includes(ke)) {
@@ -300,6 +302,9 @@
       PCA.chay.delete(phongId);
       PCA.baoPhongChay?.();
       PCA.capNhatPhong(phongId, "chay");
+      // Tin nhắn dồn: lượt xong (hoặc bấm "Gửi ngay") thì gửi cả hàng chờ một lượt. Bấm Dừng thì giữ lại, chờ người dùng
+      // tự gửi (nút "Gửi ngay" trên hàng chờ, hoặc gửi tin mới là gửi kèm).
+      if (PCA.choGui.get(phongId)?.length && (!run.daBamDung || run.guiNgay)) PCA.guiHangCho(phongId);
     }
   };
 
@@ -333,29 +338,89 @@
     });
   }
 
-  PCA.guiTinChat = (phongId, textGoc) => {
-    const text = String(textGoc || "").trim();
+  // Tin "nhắn dồn": người dùng nhắn tiếp trong lúc AI đang trả lời (như Claude). Không đưa ngay vào p.tinNhan — mỗi AI
+  // nhớ đã đọc tới tin thứ mấy (phien.den), chèn giữa lượt thì AI đang trả lời sẽ coi như đã đọc mà thật ra chưa thấy.
+  // Giữ ở đây (trong bộ nhớ) rồi gửi một lượt khi lượt hiện tại xong / bấm "Gửi ngay".
+  PCA.choGui = new Map(); // phongId → [{ id, text, luc }]
+
+  // Gửi một lượt gồm các tin của người dùng (một tin, hoặc cả hàng chờ): AI được gọi theo @ trong các tin đó.
+  function guiLuot(phongId, ds, { tuHangCho = false } = {}) {
     const p = PCA.phong(phongId);
-    if (!text || !p || PCA.chay.get(phongId)?.dangBan) return false;
+    if (!p || !ds.length) return false;
     const trong = PCA.aiTrongPhong(p);
     if (!trong.length) {
       PCA.moHopKetNoi();
       return false;
     }
-    let hangDoi = p.rieng ? [p.rieng] : timNhac(text, p);
+    const tatCa = ds.map((t) => t.text).join("\n");
+    let hangDoi = p.rieng ? [p.rieng] : timNhac(tatCa, p);
     if (!hangDoi.length) {
       const md = PCA.duLieu.caiDat.aiMacDinh;
       hangDoi = [trong.includes(md) ? md : trong[0]];
     }
+    // Không gửi (hạn mức gần hết, người dùng chọn không): tin gõ tay giữ trong ô soạn; tin trong hàng chờ vẫn ở hàng chờ.
     if (PCA.xacNhanHanMuc && !PCA.xacNhanHanMuc(hangDoi)) return false;
-    p.tinNhan.push({ id: maMoi(), tu: "nguoi", text, luc: Date.now() });
+    if (tuHangCho) PCA.choGui.delete(phongId);
+    for (const t of ds) p.tinNhan.push({ id: t.id || maMoi(), tu: "nguoi", text: t.text, luc: t.luc || Date.now() });
     const doiTen = p.ten === "Phòng chat mới";
-    if (doiTen) p.ten = text.replace(/@\w+/g, "").trim().slice(0, 40) || "Phòng chat";
+    if (doiTen) p.ten = ds[0].text.replace(/@\w+/g, "").trim().slice(0, 40) || "Phòng chat";
     PCA.luu();
     PCA.capNhatPhong(phongId, "tin");
     if (doiTen) PCA.capNhatPhong(phongId, "dau");
     PCA.chayHangDoi(phongId, hangDoi);
     return true;
+  }
+
+  // Gửi cả hàng chờ của phòng: đang bận thì dừng câu đang trả lời rồi gửi ngay (finally của chayHangDoi gửi).
+  PCA.guiHangCho = (phongId) => {
+    const ds = PCA.choGui.get(phongId);
+    if (!ds?.length) return false;
+    const run = PCA.chay.get(phongId);
+    if (run?.dangBan) {
+      run.guiNgay = true;
+      PCA.dungPhong(phongId);
+      PCA.capNhatPhong(phongId, "tin");
+      return true;
+    }
+    return guiLuot(phongId, [...ds], { tuHangCho: true });
+  };
+
+  PCA.boHangCho = (phongId, idTin) => {
+    const ds = PCA.choGui.get(phongId) || [];
+    const i = ds.findIndex((t) => t.id === idTin);
+    if (i < 0) return null;
+    const [t] = ds.splice(i, 1);
+    if (!ds.length) PCA.choGui.delete(phongId);
+    PCA.capNhatPhong(phongId, "tin");
+    return t;
+  };
+
+  // guiNgay: gửi ngay cả khi AI đang trả lời (dừng câu đang trả lời) — Ctrl+Enter.
+  PCA.guiTinChat = (phongId, textGoc, { guiNgay = false } = {}) => {
+    const text = String(textGoc || "").trim();
+    const p = PCA.phong(phongId);
+    if (!text || !p) return false;
+    if (!PCA.aiTrongPhong(p).length) {
+      PCA.moHopKetNoi();
+      return false;
+    }
+    const cho = PCA.choGui.get(phongId) || [];
+    if (PCA.chay.get(phongId)?.dangBan) {
+      cho.push({ id: maMoi(), text, luc: Date.now() });
+      PCA.choGui.set(phongId, cho);
+      if (guiNgay) PCA.guiHangCho(phongId);
+      else PCA.capNhatPhong(phongId, "tin");
+      return true;
+    }
+    // Rảnh mà còn tin chờ (vừa bấm Dừng): gửi kèm cùng lượt, đúng thứ tự.
+    if (cho.length) {
+      cho.push({ id: maMoi(), text, luc: Date.now() });
+      PCA.choGui.set(phongId, cho);
+      if (guiLuot(phongId, [...cho], { tuHangCho: true })) return true;
+      cho.pop();
+      return false;
+    }
+    return guiLuot(phongId, [{ text, luc: Date.now() }]);
   };
 
   PCA.dungPhong = (phongId) => {
@@ -399,6 +464,7 @@
         this.e[ten] = this.goc.querySelector(`.${ten}`);
       }
       this.chonGoiY = 0;
+      this.nutCuon = PCA.taoNutCuonCuoi(this.e["luong-tin"], this.goc.querySelector(".vung-soan"));
       this.ganSuKien();
       PCA.ganKeoTha(this);
       if (this.phong) chuanHoaPhong(this.phong);
@@ -644,8 +710,14 @@
 
     capNhatNut() {
       const ban = !!PCA.chay.get(this.phongId)?.dangBan;
-      this.e["nut-gui"].disabled = ban;
+      // Đang trả lời vẫn gửi được: tin xếp hàng (nhắn dồn), gửi khi AI xong; Ctrl+Enter gửi ngay.
+      this.e["nut-gui"].disabled = false;
+      this.e["nut-gui"].classList.toggle("xep-hang", ban);
+      this.e["nut-gui"].title = ban ? "Nhắn dồn: tin chờ và gửi khi AI trả lời xong (Ctrl+Enter: gửi ngay)" : "Gửi (Enter)";
       this.e["nut-dung"].hidden = !ban;
+      this.goc.dataset.ban = ban ? "1" : "";
+      const meo = this.goc.querySelector(".vung-soan .meo");
+      if (meo) meo.textContent = ban ? "AI đang trả lời · Enter: nhắn dồn (gửi khi xong) · Ctrl+Enter: gửi ngay" : "Enter gửi · Shift+Enter xuống dòng";
     }
 
     // ------------------------------------------------ luồng tin
@@ -661,10 +733,57 @@
         return;
       }
       p.tinNhan.forEach((t, i) => luong.appendChild(this.veTin(t, i)));
+      this.veChoGui();
       this.veLive();
       if (oDay || !this.daCuon) {
         this.daCuon = true;
         this.cuonXuong();
+      }
+      // Nút ↓: đếm tin mới của AI đến trong lúc đang đọc phía trên (tin của chính mình không tính).
+      const cu = this.soTinDaVe?.phong === p.id ? this.soTinDaVe.so : null;
+      const them = cu === null ? 0 : p.tinNhan.slice(cu).filter((t) => t.tu !== "nguoi").length;
+      this.soTinDaVe = { phong: p.id, so: p.tinNhan.length };
+      this.nutCuon.capNhat({ them: oDay ? 0 : them, traLoi: !!PCA.chay.get(p.id)?.live, datLai: cu === null });
+    }
+
+    // Tin nhắn dồn đang chờ gửi: cuối luồng (sau ô "đang làm…"), mờ, kèm Bỏ / Sửa / Gửi ngay.
+    veChoGui() {
+      const luong = this.e["luong-tin"];
+      luong.querySelector(".nhom-cho-gui")?.remove();
+      const ds = PCA.choGui.get(this.phongId) || [];
+      if (!ds.length) return;
+      const ban = !!PCA.chay.get(this.phongId)?.dangBan;
+      const nhom = el("div", "nhom-cho-gui");
+      for (const t of ds) {
+        const e = el(
+          "div",
+          "tin tin-nguoi tin-cho-gui",
+          `<div class="tin-than"><div class="tin-noi-dung">${window.markdown.render(t.text)}</div><div class="hanh-dong-cho"><button type="button" data-cho="sua" data-id="${maHoa(t.id)}" title="Đưa về ô soạn để sửa">Sửa</button><button type="button" data-cho="bo" data-id="${maHoa(t.id)}" title="Bỏ tin này">✕ Bỏ</button></div></div>`,
+        );
+        nhom.appendChild(e);
+      }
+      nhom.appendChild(
+        el(
+          "div",
+          "thanh-cho-gui",
+          `<span>⏳ ${ds.length} tin chờ gửi${ban ? " — tự gửi khi AI trả lời xong" : ""}</span><button type="button" data-cho="gui-ngay" title="${ban ? "Dừng câu đang trả lời và gửi ngay (Ctrl+Enter)" : "Gửi các tin này"}">⚡ Gửi ngay</button>`,
+        ),
+      );
+      luong.appendChild(nhom);
+    }
+
+    hanhDongCho(nut) {
+      const loai = nut.dataset.cho;
+      if (loai === "gui-ngay") {
+        PCA.guiHangCho(this.phongId);
+        return this.cuonXuong();
+      }
+      const t = PCA.boHangCho(this.phongId, nut.dataset.id);
+      if (t && loai === "sua") {
+        const o = this.e["o-nhap"];
+        o.value = o.value.trim() ? `${t.text}\n${o.value}` : t.text;
+        this.tuCoGian();
+        o.focus();
       }
     }
 
@@ -765,7 +884,7 @@
         });
         this.kyAgent = "";
         this.kyBuoc = "";
-        luong.appendChild(this.liveEl);
+        luong.insertBefore(this.liveEl, luong.querySelector(".nhom-cho-gui"));
       }
       const q = (s) => this.liveEl.querySelector(s);
       q(".live-model").textContent = l.model || "";
@@ -806,6 +925,7 @@
       else if (!chu.querySelector(".cham-go")) chu.innerHTML = '<span class="cham-go"><i></i><i></i><i></i></span>';
       this.capNhatDongHoLive();
       if (oDay) this.cuonXuong();
+      this.nutCuon.capNhat({ traLoi: true });
     }
 
     capNhatDongHoLive() {
@@ -988,11 +1108,12 @@
       box.hidden = false;
     }
 
-    gui() {
+    gui({ guiNgay = false } = {}) {
       const o = this.e["o-nhap"];
-      if (PCA.guiTinChat(this.phongId, o.value)) {
+      if (PCA.guiTinChat(this.phongId, o.value, { guiNgay })) {
         o.value = "";
         this.tuCoGian();
+        this.cuonXuong();
       }
     }
 
@@ -1174,13 +1295,15 @@
         }
         if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
           ev.preventDefault();
-          this.gui();
+          this.gui({ guiNgay: ev.ctrlKey || ev.metaKey });
         }
       });
       e["luong-tin"].addEventListener("click", (ev) => {
         const gt = ev.target.closest(".nut-giai-thich");
         if (gt && gt.closest(".tin")) return this.giaiThichCode(gt);
         if (PCA.xuLyNutCode(ev)) return;
+        const cho = ev.target.closest("[data-cho]");
+        if (cho) return this.hanhDongCho(cho);
         const hd = ev.target.closest(".tin-hanh-dong button");
         if (hd) return this.hanhDongTin(hd);
       });

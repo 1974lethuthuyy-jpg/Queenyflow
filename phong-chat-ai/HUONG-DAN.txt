@@ -10,7 +10,7 @@ TÀI KHOẢN GÓI THÁNG của bạn (không cần API key):
 
 1. CÀI ĐẶT & MỞ APP
 -------------------
-- Nhấp đúp "Xom-Tro-AI-Setup-2.2.4.exe": app tự cài (không cần quyền quản trị), tạo biểu tượng "Xóm Trọ AI"
+- Nhấp đúp "Xom-Tro-AI-Setup-2.2.5.exe": app tự cài (không cần quyền quản trị), tạo biểu tượng "Xóm Trọ AI"
   ngoài Desktop và trong menu Start, cài xong tự mở. Lần sau mở bằng biểu tượng đó.
 - Windows báo "Windows protected your PC": bấm "More info" -> "Run anyway" (app chưa có chữ ký số).
 - App cài vào %LOCALAPPDATA%\Programs\xom-tro-ai\. Thư mục "kich-ban-mau" trong đó có sẵn các file kịch bản
@@ -100,6 +100,11 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
   Tài khoản tổ chức có thể bị chính sách công ty đặt trần riêng. Nhiều agent = tốn hạn mức gói tháng rất nhanh.
 - Khi AI làm việc, bong bóng "đang làm…" hiện TRỰC TIẾP từng bước (đọc file nào, chạy lệnh gì) + chữ đang viết.
   Xong thì bấm "⚙️ N bước đã làm" để xem lại. Nút "Dừng" cắt ngang bất cứ lúc nào.
+- Nhắn dồn: AI đang trả lời vẫn gõ và gửi tiếp được. Enter → tin hiện mờ "⏳ chờ gửi" (Sửa / ✕ Bỏ từng tin) và
+  tự gửi một lượt khi AI trả lời xong (AI đọc đủ các tin dồn). Ctrl+Enter hoặc nút "⚡ Gửi ngay" → dừng câu đang
+  trả lời và gửi luôn. Bấm "Dừng" thì tin chờ được giữ lại, gửi khi bạn bấm "⚡ Gửi ngay" hoặc gửi tin mới.
+- Nút ↓ (giữa, ngay trên ô soạn tin) hiện khi bạn cuộn lên xa: bấm là xuống tin mới nhất. Số trên nút = tin mới
+  đến trong lúc bạn đọc phía trên; chấm nhấp nháy = AI đang trả lời.
 - Kéo file từ máy vào khung chat để chèn đường dẫn cho AI đọc.
 
 

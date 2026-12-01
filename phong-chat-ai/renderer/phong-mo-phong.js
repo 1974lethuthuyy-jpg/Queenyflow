@@ -156,6 +156,7 @@
         this.e[ten] = this.goc.querySelector(`.${ten}`);
       }
       this.choLenh = new Map(); // nhanVat -> phần tử lệnh đang chờ kết quả
+      this.nutCuon = PCA.taoNutCuonCuoi(this.e["luong-tin"], this.goc.querySelector(".vung-soan"));
       this.ganSuKien();
       PCA.ganKeoTha(this);
       this.e["chon-toc-do"].innerHTML = TOC_DO.map(([v, t]) => `<option value="${v}">${t}</option>`).join("");
@@ -298,6 +299,7 @@
       }
       this.veDangViet();
       this.cuonXuong(true);
+      this.nutCuon.capNhat({ datLai: true });
     }
 
     veChao() {
@@ -329,6 +331,7 @@
         if (e.loai === "trang-thai") return;
         this.veDangViet();
         if (oDay) this.cuonXuong();
+        this.nutCuon.capNhat({ them: !oDay && phan ? 1 : 0 });
       }
     }
 
