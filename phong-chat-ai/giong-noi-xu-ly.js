@@ -2,8 +2,9 @@
 // @huggingface/transformers (bản Node) + onnxruntime-node trên CPU. Chỉ đọc model trong thư mục dữ liệu app (không bao giờ
 // tải gì từ mạng); âm thanh chỉ ở bộ nhớ.
 //
-// Thông điệp (main → đây):  { id, loai: "nap", thuMuc, model, dtype, doan } → { id, loai: "san-sang", ms, napBoNho }
-//                           (doan: số giây tối đa của một khúc khi cắt đoạn nói dài — 20 cho PhoWhisper, 30 cho turbo)
+// Thông điệp (main → đây):  { id, loai: "nap", thuMuc, model, dtype, doan, ngung } → { id, loai: "san-sang", ms, napBoNho }
+//                           (doan: số giây tối đa của một khúc — 20 cho PhoWhisper, 30 cho turbo; ngung: tách khúc ở chỗ
+//                           ngừng đầu tiên sau ngần ấy giây — 8 cho PhoWhisper, 0 cho turbo; xem catDoan)
 //                           { id, loai: "nhan-dang", pcm, ngonNgu }          → { id, loai: "ket-qua", text, ms, ngonNgu }
 // Lỗi: { id, loai: "loi", ma, chiTiet } — ma: "thieu-vcredist" (Windows thiếu Microsoft Visual C++ Redistributable),
 // "bo-chay" (không nạp được onnxruntime), "model-hong", "chua-nap", "nhan-dang".
@@ -55,6 +56,7 @@ let tf = null;
 let asr = null;
 let dangNap = null; // { model, dtype }
 let doanGiay = 30;
+let ngungGiay = 0;
 
 function phanLoaiLoiNap(e) {
   const s = `${e?.code || ""} ${e?.message || e}`;
@@ -64,8 +66,9 @@ function phanLoaiLoiNap(e) {
   return { ma: "bo-chay", chiTiet: String(e?.message || e).slice(0, 400) };
 }
 
-async function nap({ thuMuc, model, dtype, doan }) {
+async function nap({ thuMuc, model, dtype, doan, ngung }) {
   doanGiay = Number.isFinite(doan) && doan >= 10 && doan <= 30 ? doan : 30;
+  ngungGiay = Number.isFinite(ngung) && ngung >= 2 && ngung < doanGiay ? ngung : 0;
   if (asr && dangNap?.model === model && dangNap?.dtype === dtype) return;
   if (!tf) {
     try {
@@ -123,9 +126,9 @@ async function nhanDang({ pcm, ngonNgu }) {
   if (!asr) throw Object.assign(new Error("chưa nạp model"), { ma: "chua-nap", chiTiet: "Chưa nạp model" });
   try {
     const language = ngonNgu === "tu-dong" ? await doanNgonNgu(pcm) : "vi";
-    // Dài hơn một khúc: cắt ở chỗ im (không gối khúc), nhận dạng từng khúc rồi nối — xem catDoan.
+    // Cắt ở chỗ ngừng (không gối khúc), nhận dạng từng khúc rồi nối — xem catDoan.
     const ra = [];
-    for (const khuc of catDoan(pcm, doanGiay * TAN_SO)) {
+    for (const khuc of catDoan(pcm, doanGiay * TAN_SO, { toiThieu: ngungGiay * TAN_SO })) {
       let dinh = 0;
       for (let i = 0; i < khuc.length; i += 1) dinh = Math.max(dinh, Math.abs(khuc[i]));
       if (dinh < 0.01 || khuc.length < TAN_SO * 0.3) continue; // khúc lặng / quá ngắn: Whisper hay "bịa" chữ

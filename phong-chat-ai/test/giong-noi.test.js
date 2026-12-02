@@ -146,6 +146,52 @@ test("catDoan: chỗ ngừng duy nhất nằm ở nửa đầu khúc vẫn đư�
   assert.ok(lang.length >= 3 && lang.every((k) => k.length <= 20 * S && k.length > 0));
 });
 
+test("catDoan (PhoWhisper, toiThieu): tách ở chỗ ngừng đầu tiên sau toiThieu, cả với đoạn ngắn; cắt giữa quãng lặng", () => {
+  const S = gn.TAN_SO;
+  const nhieu = (n) => {
+    const p = new Float32Array(n);
+    let x = 3;
+    for (let i = 0; i < n; i += 1) {
+      x = (x * 1103515245 + 12345) % 2147483648;
+      p[i] = (x / 2147483648 - 0.5) * 0.6;
+    }
+    return p;
+  };
+  const dai = (ds) => ds.map((k) => +(k.length / S).toFixed(2));
+  // đoạn 18 s (ngắn hơn khúc tối đa) có hai câu: ngừng ở 3–3,6 s (trước 8 s: bỏ qua) và 9–9,8 s → tách giữa quãng 9–9,8
+  let pcm = nhieu(18 * S);
+  pcm.fill(0, 3 * S, 3.6 * S);
+  pcm.fill(0, 9 * S, 9.8 * S);
+  let ds = gn.catDoan(pcm, 20 * S, { toiThieu: 8 * S });
+  assert.equal(ds.length, 2, JSON.stringify(dai(ds)));
+  assert.ok(Math.abs(ds[0].length / S - 9.4) <= 0.1, `cắt giữa quãng lặng: ${dai(ds)}`);
+  // không có chỗ ngừng nào sau 8 s và ngắn hơn khúc tối đa → giữ nguyên
+  pcm = nhieu(15 * S);
+  pcm.fill(0, 3 * S, 3.6 * S);
+  assert.deepEqual(dai(gn.catDoan(pcm, 20 * S, { toiThieu: 8 * S })), [15]);
+  // đoạn dài nhiều câu: mỗi khúc kết thúc ở chỗ ngừng đầu tiên sau 8 s; khúc không có chỗ ngừng thì ≤ 20 s
+  pcm = nhieu(70 * S);
+  for (const t of [4, 10, 12, 21, 45]) pcm.fill(0, t * S, (t + 0.6) * S);
+  ds = gn.catDoan(pcm, 20 * S, { toiThieu: 8 * S });
+  // ranh giới các khúc: 10,3 (giữa quãng 10–10,6), 21,3 (giữa 21–21,6), rồi một khúc không có chỗ ngừng (≤ 20 s), rồi
+  // giữa quãng 45–45,6
+  const ranh = [];
+  let tong = 0;
+  for (const k of ds.slice(0, -1)) ranh.push(+((tong += k.length) / S).toFixed(2));
+  assert.ok(Math.abs(ranh[0] - 10.3) <= 0.1 && Math.abs(ranh[1] - 21.3) <= 0.1, JSON.stringify(ranh));
+  assert.ok(ranh[2] - ranh[1] <= 20 && ranh[2] > 29.3, JSON.stringify(ranh));
+  assert.ok(ranh[3] >= 45 && ranh[3] <= 45.6, JSON.stringify(ranh));
+  let noi = 0;
+  for (const k of ds) {
+    assert.equal(k.byteOffset / 4, noi);
+    assert.ok(k.length <= 20 * S);
+    noi += k.length;
+  }
+  assert.equal(noi, pcm.length);
+  // toàn lặng ngắn: một khúc (không lặp vô tận)
+  assert.equal(gn.catDoan(new Float32Array(3 * S), 20 * S, { toiThieu: 8 * S }).length, 1);
+});
+
 test("thuMucDuLieuModel: Windows để model ở %LOCALAPPDATA%\\<tên app> (không Roaming); thiếu biến / hệ khác: thư mục dữ liệu app", () => {
   const app = "C:\\Users\\An\\AppData\\Roaming\\Xóm Trọ AI";
   assert.equal(gn.thuMucDuLieuModel(app, { nenTang: "win32", localAppData: "C:\\Users\\An\\AppData\\Local" }), "C:\\Users\\An\\AppData\\Local\\Xóm Trọ AI");
@@ -395,12 +441,14 @@ test("bộ nhận dạng: nạp một lần, nhận dạng lần lượt, đổi
   assert.equal(p0.nhan[0].model, gn.tenThuMuc(pho));
   assert.equal(p0.nhan[0].thuMuc, path.join("/app", "giong-noi"));
   assert.equal(p0.nhan[0].doan, 20, "PhoWhisper: khúc ≤ 20 giây");
+  assert.equal(p0.nhan[0].ngung, 8, "PhoWhisper: tách câu ở chỗ ngừng sau 8 giây");
   assert.equal(p0.nhan[1].ngonNgu, "vi", "PhoWhisper chỉ tiếng Việt: bỏ qua tự nhận");
   await bo.nhanDang(turbo, new Float32Array(5), "tu-dong");
   assert.equal(p0.daGiet, true, "đổi model: tắt tiến trình cũ");
   assert.equal(ds.length, 2);
   assert.equal(ds[1].nhan[1].ngonNgu, "tu-dong");
   assert.equal(ds[1].nhan[0].doan, 30, "turbo: khúc ≤ 30 giây");
+  assert.equal(ds[1].nhan[0].ngung, 0, "turbo: chỉ cắt khi dài hơn 30 giây");
   assert.equal(bo.modelDangNap(), "turbo");
   bo.dung();
   assert.equal(bo.dangChay(), false);

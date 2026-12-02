@@ -49,7 +49,8 @@ const DANH_MUC = [
     rev: "515c6b55639f2944aa8b64f2b0268b41c944353c",
     dtype: "q8",
     chiTiengViet: true,
-    doanGiay: 20, // PhoWhisper (tinh chỉnh không có mốc thời gian): khúc ≤ 20 giây giữ trọn chữ
+    doanGiay: 20, // PhoWhisper: khúc ≤ 20 giây, tách ở chỗ ngừng đầu tiên sau 8 giây (xem catDoan)
+    ngungGiay: 8,
     files: [
       ["config.json", 2229, "ebc8159bcc425d4a99b1d4c6cea6a3ffccf67b4a99c0835e93815ddf3ae92e87"],
       ["generation_config.json", 3893, "7fe4e2cafa76f7fe67109bfca20d5c48490de7085769e098f782b727cac5e0b6"],
@@ -69,6 +70,7 @@ const DANH_MUC = [
     dtype: "q8",
     chiTiengViet: true,
     doanGiay: 20,
+    ngungGiay: 8,
     files: [
       ["config.json", 2245, "d724e12d424afb3fa9b849da288962eca3d971839ffcdf8064a3681a9e317529"],
       ["generation_config.json", 3832, "7c93d884732719e39601b120101d6f5200093a0160483ba087a2315dfc398be5"],
@@ -304,45 +306,71 @@ function chuanHoaChu(s) {
     .trim();
 }
 
-// Đoạn nói dài: cắt thành các khúc KHÔNG gối nhau, mỗi khúc dài tối đa toiDa mẫu, cắt ở chỗ ngừng nói. Mỗi khúc nhận
-// dạng riêng rồi nối chữ — cách gối khúc 30 giây + ghép chuỗi chung của thư viện làm rơi mất cả câu (đo trên giọng đọc
-// tiếng Việt: còn 55–75% số chữ; cắt ở chỗ ngừng: 95–100%).
-// Chỗ cắt: xét các cửa sổ 0,2 giây từ 1/4 khúc tới cuối khúc. Có chỗ ngừng (cửa sổ lặng, RMS < 0,01) thì cắt ở chỗ ngừng
-// MUỘN NHẤT gần lặng bằng chỗ lặng nhất (khúc dài nhất mà vẫn không cắt ngang câu); không có thì cắt ở chỗ nhỏ tiếng nhất.
-// Trả về mảng subarray (không chép dữ liệu); đoạn ngắn hơn toiDa trả về nguyên.
-function catDoan(pcm, toiDa) {
+// Đoạn nói dài: cắt thành các khúc KHÔNG gối nhau (mỗi khúc ≤ toiDa mẫu), cắt ở chỗ ngừng nói; mỗi khúc nhận dạng riêng
+// rồi nối chữ. Cách gối khúc 30 giây + ghép chuỗi chung của thư viện làm rơi mất cả câu (đo trên giọng đọc tiếng Việt:
+// còn 55–75% số chữ).
+// - toiThieu > 0 (PhoWhisper): cắt ở chỗ ngừng ĐẦU TIÊN sau toiThieu mẫu — mỗi khúc chừng một câu. PhoWhisper hay bỏ
+//   hẳn câu thứ hai sau một chỗ ngừng trong cùng khúc (kể cả đoạn ngắn 17 giây); tách câu giữ được nhiều chữ hơn
+//   (đo: 92,7% so với 87,7% khi gom câu tới 20 giây, chậm hơn ~15%). Áp cả cho đoạn ngắn hơn toiDa.
+// - toiThieu = 0 (turbo, khúc 30 giây): đoạn dài hơn toiDa mới cắt, ở chỗ ngừng MUỘN NHẤT (khúc dài nhất) từ 1/4 khúc.
+// Không có chỗ ngừng trong tầm: cắt ở chỗ nhỏ tiếng nhất. "Chỗ ngừng": cửa sổ 0,2 giây lặng (RMS < 0,01 và gần mức lặng
+// nhất của cả đoạn); cắt giữa quãng lặng. Trả về mảng subarray (không chép dữ liệu).
+function catDoan(pcm, toiDa, { toiThieu = 0 } = {}) {
   const CUA_SO = Math.round(TAN_SO * 0.2);
   const BUOC = Math.round(TAN_SO * 0.05);
   const LANG = CUA_SO * 0.01 * 0.01; // năng lượng của cửa sổ có RMS 0,01
+  if (!(toiThieu > 0) && pcm.length <= toiDa) return [pcm];
+  // năng lượng từng cửa sổ (tổng tích lũy: mỗi cửa sổ O(1))
+  const soCua = pcm.length >= CUA_SO ? Math.floor((pcm.length - CUA_SO) / BUOC) + 1 : 0;
+  const tich = new Float64Array(pcm.length + 1);
+  for (let i = 0; i < pcm.length; i += 1) tich[i + 1] = tich[i] + pcm[i] * pcm[i];
+  const nl = new Float64Array(soCua);
+  let lamNhat = Infinity;
+  for (let k = 0; k < soCua; k += 1) {
+    nl[k] = tich[k * BUOC + CUA_SO] - tich[k * BUOC];
+    if (nl[k] < lamNhat) lamNhat = nl[k];
+  }
+  // lặng: dưới 2 lần chỗ lặng nhất của cả đoạn, hoặc RMS < 0,0025 (lặng hẳn) — không quá RMS 0,01
+  const ngung = Math.min(LANG, Math.max(lamNhat * 2 + 1e-6, LANG / 16));
   const ra = [];
   let dau = 0;
-  while (pcm.length - dau > toiDa) {
-    const tu = dau + Math.max(CUA_SO, Math.floor(toiDa / 4));
-    const den = dau + toiDa - CUA_SO; // cửa sổ cuối cùng vẫn nằm trọn trong khúc
-    const nl = [];
-    let it = Infinity;
-    let iMin = 0;
-    for (let s = tu; s <= den; s += BUOC) {
-      let e = 0;
-      for (let i = s; i < s + CUA_SO; i += 1) e += pcm[i] * pcm[i];
-      nl.push(e);
-      if (e < it) {
-        it = e;
-        iMin = nl.length - 1;
+  for (;;) {
+    let cat = -1;
+    if (toiThieu > 0) {
+      const kDen = Math.min(soCua - 1, Math.floor((Math.min(pcm.length, dau + toiDa) - CUA_SO) / BUOC));
+      for (let k = Math.ceil((dau + toiThieu) / BUOC); k <= kDen; k += 1) {
+        if (nl[k] > ngung) continue;
+        let r = k; // cuối quãng lặng (vẫn trong khúc)
+        while (r + 1 <= kDen && nl[r + 1] <= ngung) r += 1;
+        cat = Math.round(((k + r) / 2) * BUOC) + (CUA_SO >> 1);
+        break;
       }
     }
-    let j = iMin;
-    if (it < LANG) {
-      // gần lặng: dưới 2 lần chỗ lặng nhất, hoặc RMS < 0,0025 (lặng hẳn) — không quá RMS 0,01
-      const nguong = Math.min(LANG, Math.max(it * 2 + 1e-6, LANG / 16));
-      for (let k = nl.length - 1; k > iMin; k -= 1) {
-        if (nl[k] <= nguong) {
-          j = k;
-          break;
+    if (cat < 0) {
+      if (pcm.length - dau <= toiDa) break;
+      const kTu = Math.ceil((dau + Math.max(CUA_SO, Math.floor(toiDa / 4))) / BUOC);
+      const kDen = Math.floor((dau + toiDa - CUA_SO) / BUOC);
+      let it = Infinity;
+      let iMin = kTu;
+      for (let k = kTu; k <= kDen; k += 1) {
+        if (nl[k] < it) {
+          it = nl[k];
+          iMin = k;
         }
       }
+      let j = iMin;
+      if (it < LANG) {
+        const nguong = Math.min(LANG, Math.max(it * 2 + 1e-6, LANG / 16));
+        for (let k = kDen; k > iMin; k -= 1) {
+          if (nl[k] <= nguong) {
+            j = k;
+            break;
+          }
+        }
+      }
+      cat = j * BUOC + (CUA_SO >> 1);
     }
-    const cat = tu + j * BUOC + (CUA_SO >> 1);
+    if (cat <= dau || cat >= pcm.length) break;
     ra.push(pcm.subarray(dau, cat));
     dau = cat;
   }
@@ -412,7 +440,7 @@ function taoBoNhanDang({ fork, duongDanXuLy, thuMucApp, hetGioRanhMs = RANH_TAT_
         moiTT.cho.set(id, { resolve, reject, hen });
         proc.postMessage({ ...noiDung, id });
       });
-    moiTT.sanSang = moiTT.gui({ loai: "nap", thuMuc: thuMucGoc(thuMucApp), model: tenThuMuc(m), dtype: m.dtype, doan: m.doanGiay }, hetGioNapMs);
+    moiTT.sanSang = moiTT.gui({ loai: "nap", thuMuc: thuMucGoc(thuMucApp), model: tenThuMuc(m), dtype: m.dtype, doan: m.doanGiay, ngung: m.ngungGiay || 0 }, hetGioNapMs);
     moiTT.sanSang.catch(() => {
       if (tt === moiTT) dung();
     });
