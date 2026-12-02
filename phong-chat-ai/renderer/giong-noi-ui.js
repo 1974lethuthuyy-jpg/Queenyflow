@@ -561,13 +561,14 @@
     if (d.xong) {
       PCA.bao("Đã tải xong model giọng nói — bấm micro ở ô soạn tin (hoặc Ctrl+M) để nói");
     } else if (d.loi) PCA.bao(`Tải model giọng nói không xong: ${d.loi}`);
-    else if (d.huy) PCA.bao("Đã dừng tải — bấm Tải tiếp để tải phần còn lại, hoặc Xóa phần đã tải");
-    if (!mucMo?.goc.isConnected || PCA.cuaSo?.an) {
-      if (ketThuc) lamMoi();
-      return;
-    }
-    if (ketThuc) lamMoi().then(() => mucMo?.goc.isConnected && mucMo.ve());
-    else if (!mucMo.capNhatTienDo(d.id)) mucMo.ve();
+    const moVa = () => mucMo?.goc.isConnected && !PCA.cuaSo?.an;
+    if (ketThuc) {
+      lamMoi().then(() => {
+        // Hủy: gọi đúng tên nút thẻ sẽ hiện (còn phần đã tải → "Tải tiếp", chưa có byte nào → "Tải về").
+        if (d.huy) PCA.bao(modelTT(d.id)?.daCoByte > 0 ? "Đã dừng tải — bấm Tải tiếp để tải phần còn lại, hoặc Xóa phần đã tải" : "Đã dừng tải");
+        if (moVa()) mucMo.ve();
+      });
+    } else if (moVa() && !mucMo.capNhatTienDo(d.id)) mucMo.ve();
   });
 
   PCA.mucCaiDatThem?.push({ id: "giong-noi", ten: "Giọng nói", icon: "mic", thuTu: 75, tao: taoMucCaiDat });
