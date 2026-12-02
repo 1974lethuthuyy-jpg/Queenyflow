@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, nativeTheme, dialog, Menu, Tray, Notification, nativeImage, powerMonitor } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, nativeTheme, dialog, Menu, Tray, Notification, nativeImage, powerMonitor, session } = require("electron");
 const { exec, execFile } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -36,6 +36,7 @@ const trinhDuyet = require("./trinh-duyet"); // trình duyệt riêng của phò
 
 const hanMuc = require("./han-muc");
 const { chuanHoaCaiDatNhac } = require("./nhac-windows"); // caiDat.nhac: trình phát nhạc Chrome / Cốc Cốc
+const giongNoi = require("./giong-noi"); // caiDat.giongNoi: nói thay gõ (Whisper chạy trên máy)
 
 let dich = null;
 function dichVu() {
@@ -59,6 +60,8 @@ const DU_LIEU_MAC_DINH = {
     nhac: chuanHoaCaiDatNhac(null),
     // Trình duyệt của AI: { loai: edge|chrome|coccoc, an (chỉ hiện trong app), tuDong (tự đóng khi rảnh), rong (bảng xem) }.
     trinhDuyet: trinhDuyet.chuanHoaCaiDat(null),
+    // Giọng nói: { bat (hiện nút micro), model, ngonNgu (vi | tu-dong), micro (deviceId) } (giong-noi.js).
+    giongNoi: giongNoi.chuanHoaCaiDat(null),
     // Chạy ngầm: chayNgam, thongBaoKhiAn, moCungWindows, daBaoChayNgam (tiến trình chính giữ bản gốc, xem "chạy ngầm").
     ...chayNgam.MAC_DINH,
   },
@@ -129,6 +132,7 @@ function docDuLieu() {
       giaoDien: gdChuan.chuanHoaGiaoDien(d.caiDat?.giaoDien),
       nhac: chuanHoaCaiDatNhac(d.caiDat?.nhac),
       trinhDuyet: trinhDuyet.chuanHoaCaiDat(d.caiDat?.trinhDuyet),
+      giongNoi: giongNoi.chuanHoaCaiDat(d.caiDat?.giongNoi),
       // Dữ liệu cũ chưa có (hoặc hỏng): chạy ngầm bật, thông báo bật, mở cùng Windows tắt.
       ...chayNgam.chuanHoaCaiDat(d.caiDat),
       ai: {},
@@ -457,7 +461,7 @@ const ngCanhMoDun = {
   khiDonDep: khiDonDepMoDun,
   khiDoiCuaSo: khiDoiCuaSoMoDun,
 };
-for (const moDun of [require("./nhac-windows"), require("./trinh-duyet")]) moDun.dangKy(ngCanhMoDun);
+for (const moDun of [require("./nhac-windows"), require("./trinh-duyet"), giongNoi]) moDun.dangKy(ngCanhMoDun);
 
 // Hộp thoại gốc của hệ điều hành. Cửa sổ đang ẩn / thu nhỏ thì hiện hộp riêng (không gắn vào cửa sổ không nhìn thấy);
 // thoát thật thì tự đóng.
@@ -1012,6 +1016,13 @@ app.whenReady().then(() => {
   if (!coKhoa) return;
   // Bỏ menu mặc định của Electron: Ctrl+W không đóng app, Ctrl+R không tải lại giữa lúc AI đang chạy.
   Menu.setApplicationMenu(null);
+  // Micro (nói thay gõ): chỉ cửa sổ chính, chỉ âm thanh — không bao giờ camera / chia sẻ màn hình. Các quyền khác giữ như
+  // mặc định của Electron.
+  session.defaultSession.setPermissionRequestHandler((wc, quyen, xong, chiTiet) => {
+    if (quyen !== "media") return xong(true);
+    const loai = chiTiet?.mediaTypes || [];
+    xong(!!cuaSoChinh && !cuaSoChinh.isDestroyed() && wc === cuaSoChinh.webContents && loai.length > 0 && loai.every((t) => t === "audio"));
+  });
   const duLieu = docDuLieu();
   caiDatCN = chayNgam.chuanHoaCaiDat(duLieu.caiDat);
   // Mở cùng Windows ("--an") hoặc macOS mở lúc đăng nhập: chỉ có biểu tượng ở khay, cửa sổ ẩn.

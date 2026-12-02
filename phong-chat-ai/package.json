@@ -1,7 +1,7 @@
 {
   "name": "xom-tro-ai",
   "productName": "Xóm Trọ AI",
-  "version": "2.3.0",
+  "version": "2.4.0",
   "description": "Phòng chat chung giữa bạn, Claude, Gemini và GPT — dùng tài khoản gói tháng qua công cụ chính chủ, không cần API key.",
   "main": "main.js",
   "private": true,
@@ -33,9 +33,32 @@
       "nhac-windows.js",
       "trinh-duyet.js",
       "cdp-ket-noi.js",
+      "giong-noi-xu-ly.js",
+      "giong-noi.js",
       "mo-phong/**/*.js",
       "renderer/**",
-      "package.json"
+      "package.json",
+      "!node_modules/onnxruntime-web/**",
+      "!node_modules/sharp/**",
+      "!node_modules/@img/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/linux/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/darwin/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/win32/arm64/**",
+      "!node_modules/onnxruntime-node/script/**",
+      "!node_modules/@huggingface/transformers/src/**",
+      "!node_modules/@huggingface/transformers/types/**",
+      "!node_modules/@huggingface/transformers/dist/transformers.js",
+      "!node_modules/@huggingface/transformers/dist/transformers.min.js",
+      "!node_modules/@huggingface/transformers/dist/transformers.web.js",
+      "!node_modules/@huggingface/transformers/dist/transformers.web.min.js",
+      "!node_modules/@huggingface/transformers/dist/transformers.node.mjs",
+      "!node_modules/@huggingface/transformers/dist/transformers.node.min.mjs",
+      "!node_modules/@huggingface/transformers/dist/transformers.node.min.cjs",
+      "!node_modules/@huggingface/transformers/dist/ort-wasm-simd-threaded.jsep.mjs",
+      "!node_modules/**/*.map"
+    ],
+    "asarUnpack": [
+      "node_modules/onnxruntime-node/bin/**"
     ],
     "extraResources": [
       {
@@ -95,6 +118,7 @@
     "publish": null
   },
   "dependencies": {
+    "@huggingface/transformers": "4.3.2",
     "fflate": "0.8.2"
   }
 }

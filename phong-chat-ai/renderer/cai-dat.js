@@ -21,6 +21,7 @@
     ["Ctrl+W", "Đóng khung đang chọn"],
     ["Enter", "Gửi (AI đang trả lời: nhắn dồn)"],
     ["Ctrl+Enter", "Gửi ngay (dừng câu đang trả lời)"],
+    ["Ctrl+M", "Nói thay gõ: bắt đầu / dừng (Esc để hủy)"],
     ["Shift+Enter", "Xuống dòng"],
     ["Esc", "Đóng hộp thoại / popover"],
   ];

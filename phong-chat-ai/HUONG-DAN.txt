@@ -1,4 +1,4 @@
-XÓM TRỌ AI 2.3 — HƯỚNG DẪN
+XÓM TRỌ AI 2.4 — HƯỚNG DẪN
 ===========================
 
 Bạn, Claude, Gemini và GPT trong cùng một app. Dùng công cụ chính chủ của từng hãng, đăng nhập bằng
@@ -10,7 +10,7 @@ TÀI KHOẢN GÓI THÁNG của bạn (không cần API key):
 
 1. CÀI ĐẶT & MỞ APP
 -------------------
-- Nhấp đúp "Xom-Tro-AI-Setup-2.3.0.exe": app tự cài (không cần quyền quản trị), tạo biểu tượng "Xóm Trọ AI"
+- Nhấp đúp "Xom-Tro-AI-Setup-2.4.0.exe": app tự cài (không cần quyền quản trị), tạo biểu tượng "Xóm Trọ AI"
   ngoài Desktop và trong menu Start, cài xong tự mở. Lần sau mở bằng biểu tượng đó.
 - Windows báo "Windows protected your PC": bấm "More info" -> "Run anyway" (app chưa có chữ ký số).
 - App cài vào %LOCALAPPDATA%\Programs\xom-tro-ai\. Thư mục "kich-ban-mau" trong đó có sẵn các file kịch bản
@@ -220,7 +220,28 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
   không gửi cho AI.
 
 
-11. GHI CHÚ
+11. NÓI THAY GÕ (nút micro ở ô soạn tin, Cài đặt -> Giọng nói)
+---------------------------------------------------------------
+- Bấm nút micro (hoặc Ctrl+M), nói tiếng Việt, bấm lần nữa: chữ hiện vào ô soạn đúng chỗ con trỏ để bạn xem lại / sửa
+  rồi mới gửi. Esc để hủy. Mỗi lần nói tối đa 2 phút. Lúc đang nghe nút đỏ, có đồng hồ; lúc đang chuyển thành chữ có
+  vòng quay.
+- Nhận dạng bằng Whisper chạy NGAY TRÊN MÁY bạn: giọng nói không gửi lên mạng, không ghi ra đĩa, không đưa cho AI (AI
+  chỉ nhận chữ bạn bấm gửi). Không tốn lượt gói tháng.
+- Lần đầu: Cài đặt -> Giọng nói -> chọn model -> "Tải về" (một lần; tải dở thì lần sau tải tiếp phần còn lại):
+    PhoWhisper small (khuyên dùng, ~250 MB) — của VinAI, chuyên tiếng Việt; chữ thường, ít dấu câu.
+    PhoWhisper base (~80 MB) — nhẹ, nhanh gấp đôi, hợp máy yếu; sai nhiều hơn một chút.
+    Whisper large-v3 turbo (~760 MB) — chính xác nhất, có viết hoa / chấm phẩy, nghe được cả tiếng Anh lẫn trong
+    câu (chọn Ngôn ngữ "Tự nhận" để nói tiếng khác); cần máy mạnh, chậm gần gấp đôi bản small.
+  Model lưu ở %APPDATA%\Xóm Trọ AI\giong-noi\; nút "Xóa" để lấy lại chỗ trống.
+- "Thử nói" trong Cài đặt -> Giọng nói: nói thử và xem chữ ngay ở đó. Chọn micro khác ở ô "Micro" (tai nghe, webcam…).
+- Micro bị chặn: Cài đặt Windows -> Quyền riêng tư & bảo mật -> Micro -> bật "Cho phép ứng dụng máy tính truy cập micro"
+  (Cài đặt -> Giọng nói có nút mở thẳng trang này).
+- Báo thiếu "Microsoft Visual C++ Redistributable": bộ nhận dạng cần thư viện miễn phí này của Microsoft (đa số máy đã
+  có). Bấm nút "Tải Microsoft Visual C++" trong Cài đặt -> Giọng nói, chạy file vừa tải, rồi thử lại.
+- Cửa sổ app bị ẩn xuống khay / thu nhỏ trong lúc đang nghe: app tự hủy lượt thu đó.
+
+
+12. GHI CHÚ
 -----------
 - Lượt dùng tính vào hạn mức gói tháng của từng hãng. Phòng dài + mức nỗ lực cao = tốn lượt nhanh.
   App dùng "nối phiên": mỗi lượt chỉ gửi tin MỚI cho AI, đỡ tốn hơn gửi lại cả lịch sử.

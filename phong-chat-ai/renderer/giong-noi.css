@@ -1,0 +1,289 @@
+/* Nói thay gõ (renderer/giong-noi-ui.js). Chỉ dùng token của giao diện, chạy được ở chủ đề tối / sáng / Kính.
+   Hiệu ứng duy nhất là vòng quay lúc "đang chuyển thành chữ" — html.cua-so-an tạm dừng mọi animation như các phần khác;
+   vòng mức âm lúc thu là box-shadow đặt bằng biến (không animation), và thu âm luôn dừng khi cửa sổ bị ẩn. */
+
+.nut-noi {
+  flex: none;
+  position: relative;
+  display: inline-grid;
+  grid-auto-flow: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--bo-dong);
+  background: transparent;
+  color: var(--chu-phu);
+  font: inherit;
+  cursor: pointer;
+}
+
+.nut-noi[hidden] {
+  display: none;
+}
+
+.nut-noi:hover {
+  background: var(--nen-hover);
+  color: var(--chu);
+}
+
+.nut-noi svg {
+  width: 18px;
+  height: 18px;
+}
+
+.nut-noi-gio:empty {
+  display: none;
+}
+
+.nut-noi-gio {
+  font-size: var(--co-ui-sm, 12.5px);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* đang nghe: nền đỏ + vòng sáng to nhỏ theo mức âm (--muc-am 0–1, JS đặt) */
+.nut-noi.dang-thu {
+  padding: 0 10px 0 8px;
+  background: var(--loi);
+  color: #fff;
+  box-shadow: 0 0 0 calc(var(--muc-am, 0) * 5px) color-mix(in oklab, var(--loi) 35%, transparent);
+}
+
+.nut-noi.dang-thu:hover {
+  background: color-mix(in oklab, var(--loi) 88%, #000);
+  color: #fff;
+}
+
+/* đang chuyển thành chữ: micro mờ + vòng quay */
+.nut-noi.dang-nhan {
+  cursor: progress;
+}
+
+.nut-noi.dang-nhan svg {
+  opacity: 0.35;
+}
+
+.nut-noi.dang-nhan::after {
+  content: "";
+  position: absolute;
+  inset: 5px;
+  border: 2px solid color-mix(in oklab, var(--nhan) 30%, transparent);
+  border-top-color: var(--nhan);
+  border-radius: 50%;
+  animation: gn-quay 0.9s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes gn-quay {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nut-noi.dang-nhan::after {
+    animation: none;
+    border-color: var(--nhan);
+    border-right-color: transparent;
+  }
+}
+
+.nut-noi:focus-visible {
+  box-shadow: var(--vong-focus);
+}
+
+/* ------------------------------------------------------------------ Cài đặt → Giọng nói */
+.gn-cai-dat {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.gn-hang-bat {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.gn-hang-bat input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 3px 0 0;
+}
+
+.gn-hang-chu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.gn-hang-chu small,
+.gn-ghi,
+.gn-rieng-tu {
+  font-size: var(--co-ui-sm, 12.5px);
+  color: var(--chu-mo);
+}
+
+.gn-ghi,
+.gn-rieng-tu {
+  margin: 0;
+}
+
+.gn-ds-model {
+  margin: 0;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--vien);
+  border-radius: var(--bo-dong, 10px);
+  min-width: 0;
+}
+
+.gn-ds-model legend {
+  padding: 0 6px;
+  font-size: var(--co-ui-sm, 12.5px);
+  color: var(--chu-phu);
+}
+
+.gn-ds {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gn-the {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--vien);
+  border-radius: var(--bo-dong, 10px);
+  background: var(--nen-the);
+  min-width: 0;
+}
+
+.gn-the.chon {
+  border-color: color-mix(in oklab, var(--nhan) 55%, var(--vien));
+}
+
+.gn-the-chon {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.gn-the-chon input {
+  flex: none;
+  margin: 3px 0 0;
+}
+
+.gn-the-chu {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.gn-the-chu small {
+  font-size: var(--co-ui-sm, 12.5px);
+  color: var(--chu-mo);
+}
+
+.gn-tt {
+  font-size: var(--co-ui-sm, 12.5px);
+  color: var(--chu-phu);
+}
+
+.gn-tt.xong {
+  color: var(--tot);
+}
+
+.gn-the-chu progress {
+  width: 100%;
+  max-width: 320px;
+  height: 6px;
+  accent-color: var(--nguoi-a);
+}
+
+.gn-the-nut {
+  flex: none;
+}
+
+.gn-hang {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+}
+
+.gn-o {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 220px;
+  flex: 1 1 220px;
+  font-size: var(--co-ui-sm, 12.5px);
+  color: var(--chu-phu);
+}
+
+.gn-o small {
+  color: var(--chu-mo);
+}
+
+.gn-thu {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.gn-nut-thu {
+  padding: 0 12px 0 10px;
+  border: 1px solid var(--vien);
+  border-radius: var(--bo-vien, 999px);
+  color: var(--chu);
+}
+
+.gn-nut-thu .nut-noi-ten {
+  font-size: var(--co-ui-sm, 12.5px);
+}
+
+.gn-ket-qua {
+  min-width: 0;
+  font-size: var(--co-ui);
+  color: var(--chu-phu);
+  overflow-wrap: anywhere;
+}
+
+.gn-bo-chay {
+  padding: 10px 12px;
+  border: 1px solid color-mix(in oklab, var(--vang) 50%, var(--vien));
+  border-radius: var(--bo-dong, 10px);
+  background: color-mix(in oklab, var(--vang) 8%, transparent);
+}
+
+.gn-bo-chay[hidden] {
+  display: none;
+}
+
+.gn-bo-chay p {
+  margin: 0 0 8px;
+}
+
+.nut-lien-ket {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--nhan-chu-nhe, var(--nhan));
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}

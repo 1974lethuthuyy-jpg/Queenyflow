@@ -595,6 +595,7 @@
   // ứng CSS lặp (lớp "cua-so-an" trên <html>) và bỏ qua phần vẽ trực tiếp; dữ liệu vẫn nhận đủ. Hiện lại thì các phần
   // đã bỏ qua tự vẽ bù (đăng ký ở đây).
   PCA.khiHienLai = new Set();
+  PCA.khiAnCuaSo = new Set(); // () — cửa sổ vừa bị ẩn (khay / thu nhỏ): vd. hủy thu âm đang chạy
   PCA.ngheChayNgam = new Set(); // hộp thoại đang mở muốn biết khi cài đặt chạy ngầm đổi (vd. tick ở khay)
   // Báo tiến trình chính số phòng chat đang chạy: giữa hai lượt (giao diện lưu rồi mới gọi AI kế) tiến trình chính không
   // thấy lượt nào đang chạy, nhưng phòng vẫn đang làm — bấm ✕ / Thoát hẳn lúc đó vẫn phải hỏi.
@@ -614,6 +615,7 @@
       PCA.cuaSo = { an: !!s?.an, focus: s?.focus !== false };
       document.documentElement.classList.toggle("cua-so-an", PCA.cuaSo.an);
       if (anTruoc && !PCA.cuaSo.an) for (const f of PCA.khiHienLai) f();
+      if (!anTruoc && PCA.cuaSo.an) PCA.goiMoc(PCA.khiAnCuaSo);
     };
     cn.onCuaSo(datCuaSo);
     // Trạng thái lúc này (vd. mở cùng Windows: cửa sổ ẩn từ đầu); thay đổi sau đó tới qua onCuaSo theo đúng thứ tự.

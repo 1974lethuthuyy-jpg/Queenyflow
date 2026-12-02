@@ -83,6 +83,20 @@ contextBridge.exposeInMainWorld("api", {
   },
   // </mo-dun-trinh-duyet>
 
+  // <mo-dun-giong-noi> nói thay gõ — Whisper chạy trên máy (giong-noi.js)
+  giongNoi: {
+    trangThai: goi("giong-noi:trang-thai"), // danh mục model (đã tải?), lỗi bộ chạy gần nhất
+    tai: goi("giong-noi:tai"), // { id } — tải model (tiến độ: onTienDo)
+    huyTai: goi("giong-noi:huy-tai"),
+    xoa: goi("giong-noi:xoa"), // { id }
+    nap: goi("giong-noi:nap"), // { id } — khởi động sẵn lúc bắt đầu thu âm
+    nhanDang: goi("giong-noi:nhan-dang"), // { id, pcm: Float32Array 16 kHz mono, ngonNgu } → { ok, text, ms, ma, loi }
+    caiVcredist: goi("giong-noi:cai-vcredist"),
+    moQuyenMicro: goi("giong-noi:mo-quyen-micro"),
+    onTienDo: (cb) => nghe("giong-noi:tien-do", cb),
+  },
+  // </mo-dun-giong-noi>
+
   // dịch & tóm tắt trên máy
   dich: {
     kiemTra: goi("dich:kiem-tra"),

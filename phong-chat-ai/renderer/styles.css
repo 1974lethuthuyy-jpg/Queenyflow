@@ -221,7 +221,7 @@
 :root[data-chat-lieu="kinh"] .soan {
   border-radius: 26px; /* viên thuốc */
 }
-:root[data-chat-lieu="kinh"] :is(.nut-gui, .nut-dung) {
+:root[data-chat-lieu="kinh"] :is(.nut-gui, .nut-dung, .nut-noi) {
   border-radius: 17px; /* đồng tâm với góc 26px của ô soạn (cách mép ~9px) */
 }
 /* viền bắt sáng 1px (mask XOR) — các phần tử này chưa dùng ::before */
