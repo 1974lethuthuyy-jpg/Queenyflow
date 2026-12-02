@@ -2,13 +2,15 @@
 // @huggingface/transformers (bản Node) + onnxruntime-node trên CPU. Chỉ đọc model trong thư mục dữ liệu app (không bao giờ
 // tải gì từ mạng); âm thanh chỉ ở bộ nhớ.
 //
-// Thông điệp (main → đây):  { id, loai: "nap", thuMuc, model, dtype }        → { id, loai: "san-sang", ms, napBoNho }
-//                           { id, loai: "nhan-dang", pcm, ngonNgu }          → { id, loai: "ket-qua", text, ms }
+// Thông điệp (main → đây):  { id, loai: "nap", thuMuc, model, dtype, doan } → { id, loai: "san-sang", ms, napBoNho }
+//                           (doan: số giây tối đa của một khúc khi cắt đoạn nói dài — 20 cho PhoWhisper, 30 cho turbo)
+//                           { id, loai: "nhan-dang", pcm, ngonNgu }          → { id, loai: "ket-qua", text, ms, ngonNgu }
 // Lỗi: { id, loai: "loi", ma, chiTiet } — ma: "thieu-vcredist" (Windows thiếu Microsoft Visual C++ Redistributable),
 // "bo-chay" (không nạp được onnxruntime), "model-hong", "chua-nap", "nhan-dang".
 "use strict";
 const Module = require("node:module");
 const fs = require("node:fs");
+const { catDoan, TAN_SO } = require("./giong-noi.js");
 
 // Bản Node của @huggingface/transformers nạp "sharp" (thư viện ảnh, có mã máy riêng cho từng hệ điều hành) ngay lúc
 // require. App không xử lý ảnh và không đóng gói sharp: thay bằng một hàm giả — gọi tới là lỗi rõ ràng.
@@ -52,6 +54,7 @@ const kenh = process.parentPort
 let tf = null;
 let asr = null;
 let dangNap = null; // { model, dtype }
+let doanGiay = 30;
 
 function phanLoaiLoiNap(e) {
   const s = `${e?.code || ""} ${e?.message || e}`;
@@ -61,7 +64,8 @@ function phanLoaiLoiNap(e) {
   return { ma: "bo-chay", chiTiet: String(e?.message || e).slice(0, 400) };
 }
 
-async function nap({ thuMuc, model, dtype }) {
+async function nap({ thuMuc, model, dtype, doan }) {
+  doanGiay = Number.isFinite(doan) && doan >= 10 && doan <= 30 ? doan : 30;
   if (asr && dangNap?.model === model && dangNap?.dtype === dtype) return;
   if (!tf) {
     try {
@@ -86,15 +90,50 @@ async function nap({ thuMuc, model, dtype }) {
   }
 }
 
+// "Tự nhận ngôn ngữ" (chỉ model nhiều thứ tiếng): Transformers.js không tự đoán — thiếu language thì nó ÉP tiếng Anh, tức
+// là dịch lời nói sang tiếng Anh. Tự đoán như Whisper gốc: chạy bộ giải mã một bước trên 30 giây đầu, lấy mã ngôn ngữ có
+// điểm cao nhất. Không đoán được thì dùng tiếng Việt.
+async function doanNgonNgu(pcm) {
+  try {
+    const gc = asr.model?.generation_config;
+    const dsMa = gc?.lang_to_id;
+    if (!dsMa || gc.decoder_start_token_id == null) return "vi";
+    const { input_features } = await asr.processor(pcm.subarray(0, 30 * TAN_SO));
+    const dauVao = new tf.Tensor("int64", BigInt64Array.from([BigInt(gc.decoder_start_token_id)]), [1, 1]);
+    const ra = await asr.model({ input_features, decoder_input_ids: dauVao });
+    const diem = ra.logits.data;
+    const V = ra.logits.dims.at(-1);
+    const goc = diem.length - V;
+    let tot = "";
+    let cao = -Infinity;
+    for (const [tok, id] of Object.entries(dsMa)) {
+      const d = Number(diem[goc + id]);
+      if (d > cao) {
+        cao = d;
+        tot = tok;
+      }
+    }
+    return /^<\|([a-z]{2})\|>$/.exec(tot)?.[1] || "vi"; // mã 2 chữ như thư viện nhận (bỏ qua "yue", "haw")
+  } catch {
+    return "vi";
+  }
+}
+
 async function nhanDang({ pcm, ngonNgu }) {
   if (!asr) throw Object.assign(new Error("chưa nạp model"), { ma: "chua-nap", chiTiet: "Chưa nạp model" });
-  const tuyChon = { task: "transcribe" };
-  if (ngonNgu !== "tu-dong") tuyChon.language = "vietnamese";
-  // Dài hơn 30 giây (cửa sổ của Whisper): cắt khúc 30 giây, gối 5 giây.
-  if (pcm.length > 30 * 16000) Object.assign(tuyChon, { chunk_length_s: 30, stride_length_s: 5 });
   try {
-    const kq = await asr(pcm, tuyChon);
-    return String(kq?.text ?? "");
+    const language = ngonNgu === "tu-dong" ? await doanNgonNgu(pcm) : "vi";
+    // Dài hơn một khúc: cắt ở chỗ im (không gối khúc), nhận dạng từng khúc rồi nối — xem catDoan.
+    const ra = [];
+    for (const khuc of catDoan(pcm, doanGiay * TAN_SO)) {
+      let dinh = 0;
+      for (let i = 0; i < khuc.length; i += 1) dinh = Math.max(dinh, Math.abs(khuc[i]));
+      if (dinh < 0.01 || khuc.length < TAN_SO * 0.3) continue; // khúc lặng / quá ngắn: Whisper hay "bịa" chữ
+      const kq = await asr(khuc, { task: "transcribe", language });
+      const t = String(kq?.text ?? "").trim();
+      if (t) ra.push(t);
+    }
+    return { text: ra.join(" "), ngonNgu: language };
   } catch (e) {
     throw Object.assign(new Error("lỗi nhận dạng"), { ma: "nhan-dang", chiTiet: String(e?.message || e).slice(0, 400) });
   }
@@ -112,8 +151,8 @@ kenh.nghe((m) => {
         kenh.gui({ id: m.id, loai: "san-sang", ms: Date.now() - t0, napBoNho: soLanNapBoNho });
       } else if (m.loai === "nhan-dang") {
         if (!(m.pcm instanceof Float32Array)) throw Object.assign(new Error("âm thanh sai dạng"), { ma: "nhan-dang", chiTiet: "Âm thanh không hợp lệ" });
-        const text = await nhanDang(m);
-        kenh.gui({ id: m.id, loai: "ket-qua", text, ms: Date.now() - t0 });
+        const { text, ngonNgu } = await nhanDang(m);
+        kenh.gui({ id: m.id, loai: "ket-qua", text, ms: Date.now() - t0, ngonNgu });
       }
     } catch (e) {
       kenh.gui({ id: m.id, loai: "loi", ma: e.ma || "loi", chiTiet: e.chiTiet || String(e?.message || e) });

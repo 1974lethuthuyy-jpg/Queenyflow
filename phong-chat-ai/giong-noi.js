@@ -1,6 +1,6 @@
 // Mô-đun tiến trình chính — xem phần "mô-đun tính năng" trong main.js.
 // dangKy(ngCanh): ngCanh = { app, ipcMain, layCuaSo(), nguoiGuiHopLe(e), guiLen(kenh, duLieu), docDuLieu(), thuMucApp(),
-//   khiDonDep: Set<() => void>, khiDoiCuaSo: Set<({ an, focus }) => void> }.
+//   demTrong(loai, viec) (đếm việc đang chạy — tùy chọn), khiDonDep: Set<() => void>, khiDoiCuaSo: Set<({ an, focus }) => void> }.
 //
 // Nói thay gõ: nhận dạng giọng nói NGAY TRÊN MÁY bằng Whisper (mặc định PhoWhisper của VinAI, chuyên tiếng Việt). Thư viện
 // @huggingface/transformers (bản Node) + onnxruntime-node chạy trong một tiến trình tiện ích riêng (utilityProcess,
@@ -8,7 +8,7 @@
 // ghim theo commit và kiểm SHA-256 — chỉ đúng những byte đã kiểm thử mới được nạp. Tiến trình nhận dạng không dùng mạng.
 //
 // IPC (renderer → main, đều kiểm người gửi bằng nguoiGuiHopLe):
-//   giong-noi:trang-thai () → { danhMuc: [{ id, ten, moTa, mb, daTai, dangTai }], boChay: { ma, chiTiet } }
+//   giong-noi:trang-thai () → { danhMuc: [{ id, ten, moTa, mb, daTai, dangTai, daCoByte }], boChay: { ma, chiTiet } }
 //   giong-noi:tai ({ id }) → { ok, loi? }          tải model; tiến độ qua sự kiện giong-noi:tien-do
 //   giong-noi:huy-tai () → { ok }                   phần đã tải được giữ lại để tải tiếp
 //   giong-noi:xoa ({ id }) → { ok, loi? }
@@ -47,6 +47,7 @@ const DANH_MUC = [
     rev: "515c6b55639f2944aa8b64f2b0268b41c944353c",
     dtype: "q8",
     chiTiengViet: true,
+    doanGiay: 20, // PhoWhisper (tinh chỉnh không có mốc thời gian): khúc ≤ 20 giây giữ trọn chữ
     files: [
       ["config.json", 2229, "ebc8159bcc425d4a99b1d4c6cea6a3ffccf67b4a99c0835e93815ddf3ae92e87"],
       ["generation_config.json", 3893, "7fe4e2cafa76f7fe67109bfca20d5c48490de7085769e098f782b727cac5e0b6"],
@@ -65,6 +66,7 @@ const DANH_MUC = [
     rev: "7623a803636be73f54c30dfa4ce1c42cdc9bbbcf",
     dtype: "q8",
     chiTiengViet: true,
+    doanGiay: 20,
     files: [
       ["config.json", 2245, "d724e12d424afb3fa9b849da288962eca3d971839ffcdf8064a3681a9e317529"],
       ["generation_config.json", 3832, "7c93d884732719e39601b120101d6f5200093a0160483ba087a2315dfc398be5"],
@@ -83,6 +85,7 @@ const DANH_MUC = [
     rev: "360ebcde2559d60bb474678be3c1de9ef347d01a",
     dtype: "q4",
     chiTiengViet: false,
+    doanGiay: 30,
     files: [
       ["config.json", 1332, "35cd83669f75bc2867f3b3a4461850392d5e308cd6ea951c3700539883c28df1"],
       ["generation_config.json", 3897, "16f95291d2f47c944d3c2b19390bba7965666555c1ea2a0bdc850d1fab45612f"],
@@ -105,6 +108,32 @@ const tenThuMuc = (m) => `${m.id}-${m.rev.slice(0, 7)}`;
 const thuMucGoc = (thuMucApp) => path.join(thuMucApp, "giong-noi");
 const thuMucModel = (thuMucApp, m) => path.join(thuMucGoc(thuMucApp), tenThuMuc(m));
 const FILE_DAU = ".da-kiem"; // ghi sau khi mọi file đúng SHA-256
+
+// Thư mục chứa giong-noi/. Windows: %LOCALAPPDATA%\<tên thư mục dữ liệu app> (vd. "Xóm Trọ AI") — model vài trăm MB là dữ
+// liệu riêng của từng máy, không để trong AppData\Roaming (máy trường / công ty dùng hồ sơ chuyển vùng sẽ chép nó qua
+// mạng mỗi lần đăng nhập, đăng xuất). Hệ khác (và Windows thiếu biến LOCALAPPDATA): thư mục dữ liệu app.
+function thuMucDuLieuModel(thuMucApp, { nenTang = process.platform, localAppData = process.env.LOCALAPPDATA } = {}) {
+  const p = nenTang === "win32" ? path.win32 : path;
+  if (nenTang === "win32" && typeof localAppData === "string" && p.isAbsolute(localAppData)) return p.join(localAppData, p.basename(thuMucApp));
+  return thuMucApp;
+}
+
+// Số byte đang nằm trên đĩa của một model chưa tải xong (file đủ + phần .part dở) — để giao diện cho "Tải tiếp" / "Xóa
+// phần đã tải".
+function byteDaCo(thuMucApp, m) {
+  const tm = thuMucModel(thuMucApp, m);
+  let tong = 0;
+  for (const [p] of m.files) {
+    for (const f of [p, `${p}.part`]) {
+      try {
+        tong += fs.statSync(path.join(tm, ...f.split("/"))).size;
+      } catch {
+        /* chưa có */
+      }
+    }
+  }
+  return tong;
+}
 
 // caiDat.giongNoi: bật nút micro, model, ngôn ngữ (chỉ áp cho model nhiều thứ tiếng), micro (deviceId của Chromium).
 function chuanHoaCaiDat(c) {
@@ -176,9 +205,23 @@ async function taiMotFile({ url, dich, b, sha256, fetchFn, signal, onByte }) {
   const ma = h.digest("hex");
   if (kichThuoc !== b || ma !== sha256) {
     fs.rmSync(part, { force: true });
-    throw Object.assign(new Error(`Tệp tải về bị hỏng (${path.basename(dich)}: ${kichThuoc !== b ? "sai kích thước" : "sai mã kiểm tra"}) — bấm Tải lại`), { ma: "hong", noiTiep });
+    throw Object.assign(new Error(`Tệp tải về bị hỏng (${path.basename(dich)}: ${kichThuoc !== b ? "sai kích thước" : "sai mã kiểm tra"})`), { ma: "hong", noiTiep });
   }
-  fs.renameSync(part, dich);
+  await doiTenCoThuLai(part, dich, signal);
+}
+
+// Windows: phần mềm diệt virus / bộ lập chỉ mục hay mở tệp vừa ghi xong để quét → đổi tên lỗi EPERM / EACCES / EBUSY
+// trong chốc lát. Thử lại tới ~11 giây trước khi báo lỗi.
+async function doiTenCoThuLai(tu, den, signal, { soLan = 10, choMs = 200 } = {}) {
+  for (let i = 0; ; i += 1) {
+    try {
+      fs.renameSync(tu, den);
+      return;
+    } catch (e) {
+      if (!["EPERM", "EACCES", "EBUSY"].includes(e?.code) || i >= soLan || signal?.aborted) throw e;
+      await new Promise((r) => setTimeout(r, choMs * (i + 1)));
+    }
+  }
 }
 
 async function ghiThan(res, part, noiThem, h, signal, onByte) {
@@ -252,14 +295,40 @@ function kiemAmThanh(pcm) {
   return "";
 }
 
-// Chữ nhận được: bỏ khoảng trắng thừa, viết hoa chữ cái đầu (PhoWhisper trả chữ thường).
+// Chữ nhận được: bỏ khoảng trắng thừa. (Viết hoa đầu câu làm ở giao diện — chỉ khi chữ chèn vào đầu câu.)
 function chuanHoaChu(s) {
-  const t = String(s ?? "")
+  return String(s ?? "")
     .replace(/\s+/g, " ")
     .trim();
-  if (!t) return "";
-  const dau = [...t][0];
-  return dau.toLocaleUpperCase("vi") + t.slice(dau.length);
+}
+
+// Đoạn nói dài: cắt thành các khúc KHÔNG gối nhau, mỗi khúc dài tối đa toiDa mẫu, cắt ở chỗ im nhất (cửa sổ 0,2 giây
+// năng lượng thấp nhất) trong nửa sau của khúc. Mỗi khúc nhận dạng riêng rồi nối chữ — cách gối khúc 30 giây + ghép chuỗi
+// chung của thư viện làm rơi mất cả câu (đo trên giọng đọc tiếng Việt: còn 55–75% số chữ; cắt ở chỗ im: 99–100%).
+// Trả về mảng subarray (không chép dữ liệu); đoạn ngắn hơn toiDa trả về nguyên.
+function catDoan(pcm, toiDa) {
+  const CUA_SO = Math.round(TAN_SO * 0.2);
+  const BUOC = Math.round(TAN_SO * 0.05);
+  const ra = [];
+  let dau = 0;
+  while (pcm.length - dau > toiDa) {
+    const tu = dau + Math.floor(toiDa / 2);
+    const den = dau + toiDa - CUA_SO; // cửa sổ cuối cùng vẫn nằm trọn trong khúc
+    let cat = dau + toiDa;
+    let it = Infinity;
+    for (let s = tu; s <= den; s += BUOC) {
+      let e = 0;
+      for (let i = s; i < s + CUA_SO; i += 1) e += pcm[i] * pcm[i];
+      if (e < it) {
+        it = e;
+        cat = s + (CUA_SO >> 1);
+      }
+    }
+    ra.push(pcm.subarray(dau, cat));
+    dau = cat;
+  }
+  ra.push(pcm.subarray(dau));
+  return ra;
 }
 
 // ---------------------------------------------------------------- bộ nhận dạng (tiến trình tiện ích)
@@ -271,9 +340,10 @@ function taoBoNhanDang({ fork, duongDanXuLy, thuMucApp, hetGioRanhMs = RANH_TAT_
   let henRanh = null;
   let hang = Promise.resolve();
 
+  // Hẹn tắt khi rảnh. Đến hạn mà còn việc đang chờ (nạp lâu + đoạn nói dài) thì hẹn lại — mỗi việc đã có hạn giờ riêng.
   const henTat = () => {
     clearTimeout(henRanh);
-    henRanh = setTimeout(() => dung(), hetGioRanhMs);
+    henRanh = setTimeout(() => (tt?.cho.size ? henTat() : dung()), hetGioRanhMs);
     henRanh.unref?.();
   };
 
@@ -323,7 +393,7 @@ function taoBoNhanDang({ fork, duongDanXuLy, thuMucApp, hetGioRanhMs = RANH_TAT_
         moiTT.cho.set(id, { resolve, reject, hen });
         proc.postMessage({ ...noiDung, id });
       });
-    moiTT.sanSang = moiTT.gui({ loai: "nap", thuMuc: thuMucGoc(thuMucApp), model: tenThuMuc(m), dtype: m.dtype }, hetGioNapMs);
+    moiTT.sanSang = moiTT.gui({ loai: "nap", thuMuc: thuMucGoc(thuMucApp), model: tenThuMuc(m), dtype: m.dtype, doan: m.doanGiay }, hetGioNapMs);
     moiTT.sanSang.catch(() => {
       if (tt === moiTT) dung();
     });
@@ -350,10 +420,12 @@ function taoBoNhanDang({ fork, duongDanXuLy, thuMucApp, hetGioRanhMs = RANH_TAT_
     nhanDang(m, pcm, ngonNgu) {
       const viec = hang.then(async () => {
         const t = damBao(m);
-        await t.sanSang;
-        const kq = await t.gui({ loai: "nhan-dang", pcm, ngonNgu: m.chiTiengViet || ngonNgu !== "tu-dong" ? "vi" : "tu-dong" }, hetGioNhanDangMs);
-        henTat();
-        return kq;
+        try {
+          await t.sanSang;
+          return await t.gui({ loai: "nhan-dang", pcm, ngonNgu: m.chiTiengViet || ngonNgu !== "tu-dong" ? "vi" : "tu-dong" }, hetGioNhanDangMs);
+        } finally {
+          if (tt === t) henTat();
+        }
       });
       hang = viec.catch(() => {});
       return viec;
@@ -378,7 +450,8 @@ function dangKy(ngCanh, tuyChon = {}) {
         serviceName: "Xom Tro AI - Giong noi",
         stdio: "ignore",
       }));
-  const bo = taoBoNhanDang({ fork, duongDanXuLy: path.join(__dirname, "giong-noi-xu-ly.js"), thuMucApp: ngCanh.thuMucApp() });
+  const goc = () => thuMucDuLieuModel(ngCanh.thuMucApp());
+  const bo = taoBoNhanDang({ fork, duongDanXuLy: path.join(__dirname, "giong-noi-xu-ly.js"), thuMucApp: goc() });
   let viecTai = null; // { id, bo: AbortController, daTai, tong }
   let loiBoChay = null; // { ma, chiTiet } lần nạp gần nhất lỗi
 
@@ -390,15 +463,20 @@ function dangKy(ngCanh, tuyChon = {}) {
   const bao = (d) => ngCanh.guiLen("giong-noi:tien-do", d);
 
   const trangThai = () => ({
-    danhMuc: DANH_MUC.map((m) => ({
-      id: m.id,
-      ten: m.ten,
-      moTa: m.moTa,
-      mb: Math.round(tongByte(m) / 1e6),
-      chiTiengViet: m.chiTiengViet,
-      daTai: daTaiModel(ngCanh.thuMucApp(), m),
-      dangTai: viecTai?.id === m.id ? { daTai: viecTai.daTai, tong: viecTai.tong } : null,
-    })),
+    danhMuc: DANH_MUC.map((m) => {
+      const daTai = daTaiModel(goc(), m);
+      const dangTai = viecTai?.id === m.id ? { daTai: viecTai.daTai, tong: viecTai.tong } : null;
+      return {
+        id: m.id,
+        ten: m.ten,
+        moTa: m.moTa,
+        mb: Math.round(tongByte(m) / 1e6),
+        chiTiengViet: m.chiTiengViet,
+        daTai,
+        dangTai,
+        daCoByte: daTai || dangTai ? 0 : byteDaCo(goc(), m),
+      };
+    }),
     boChay: loiBoChay,
   });
 
@@ -411,23 +489,28 @@ function dangKy(ngCanh, tuyChon = {}) {
     const ac = new AbortController();
     viecTai = { id, bo: ac, daTai: 0, tong: tongByte(m) };
     const viec = viecTai;
-    taiModel(m, ngCanh.thuMucApp(), {
-      fetchFn,
-      nguon,
-      signal: ac.signal,
-      onTienDo: ({ daTai, tong }) => {
-        viec.daTai = daTai;
-        bao({ id, daTai, tong });
-      },
-    })
-      .then(() => bao({ id, daTai: viec.tong, tong: viec.tong, xong: true }))
-      .catch((e) => {
-        const huy = e?.name === "AbortError" || ac.signal.aborted;
-        bao({ id, daTai: viec.daTai, tong: viec.tong, huy, loi: huy ? "" : loiTaiDeDoc(e) });
+    const chay = () =>
+      taiModel(m, goc(), {
+        fetchFn,
+        nguon,
+        signal: ac.signal,
+        onTienDo: ({ daTai, tong }) => {
+          viec.daTai = daTai;
+          bao({ id, daTai, tong });
+        },
       })
-      .finally(() => {
-        if (viecTai === viec) viecTai = null;
-      });
+        .then(() => bao({ id, daTai: viec.tong, tong: viec.tong, xong: true }))
+        .catch((e) => {
+          const huy = e?.name === "AbortError" || ac.signal.aborted;
+          // Tên nút đúng như giao diện sẽ hiện: còn dữ liệu trên đĩa → "Tải tiếp", không → "Tải về".
+          bao({ id, daTai: viec.daTai, tong: viec.tong, huy, loi: huy ? "" : loiTaiDeDoc(e, byteDaCo(goc(), m) > 0 ? "Tải tiếp" : "Tải về") });
+        })
+        .finally(() => {
+          if (viecTai === viec) viecTai = null;
+        });
+    // Đếm là "việc đang chạy" như tải model AI cục bộ: bấm ✕ / Thoát hẳn giữa chừng thì app hỏi lại, khay ghi số việc.
+    if (typeof ngCanh.demTrong === "function") ngCanh.demTrong("taiModel", chay);
+    else chay();
     return { ok: true };
   });
 
@@ -442,7 +525,7 @@ function dangKy(ngCanh, tuyChon = {}) {
     if (viecTai?.id === id) return { ok: false, loi: "Model đang tải — bấm Hủy trước" };
     if (bo.modelDangNap() === id) bo.dung();
     try {
-      await fs.promises.rm(thuMucModel(ngCanh.thuMucApp(), m), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+      await fs.promises.rm(thuMucModel(goc(), m), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
       return { ok: true };
     } catch (e) {
       return { ok: false, loi: `Không xóa được: ${e.code || e.message}` };
@@ -451,7 +534,7 @@ function dangKy(ngCanh, tuyChon = {}) {
 
   xuLy("giong-noi:nap", async ({ id }) => {
     const m = modelCua(id);
-    if (!m || !daTaiModel(ngCanh.thuMucApp(), m)) return { ok: false, ma: "chua-tai" };
+    if (!m || !daTaiModel(goc(), m)) return { ok: false, ma: "chua-tai" };
     const kq = await bo.nap(m);
     loiBoChay = kq.ok ? null : { ma: kq.ma, chiTiet: kq.loi };
     return kq;
@@ -460,7 +543,7 @@ function dangKy(ngCanh, tuyChon = {}) {
   xuLy("giong-noi:nhan-dang", async ({ id, pcm, ngonNgu }) => {
     const m = modelCua(id);
     if (!m) return { ok: false, ma: "model", loi: "Model không có trong danh sách" };
-    if (!daTaiModel(ngCanh.thuMucApp(), m)) return { ok: false, ma: "chua-tai", loi: "Chưa tải model giọng nói" };
+    if (!daTaiModel(goc(), m)) return { ok: false, ma: "chua-tai", loi: "Chưa tải model giọng nói" };
     const loiAm = kiemAmThanh(pcm);
     if (loiAm) return { ok: false, ma: "am-thanh", loi: loiAm };
     try {
@@ -490,11 +573,15 @@ function dangKy(ngCanh, tuyChon = {}) {
   return { bo, trangThai };
 }
 
-function loiTaiDeDoc(e) {
+// Lỗi tải model → câu dễ hiểu. nut: tên nút tải mà Cài đặt → Giọng nói đang hiện ("Tải tiếp" khi còn phần đã tải).
+function loiTaiDeDoc(e, nut = "Tải tiếp") {
   const ma = e?.code || e?.cause?.code || "";
-  if (ma === "ENOSPC") return "Ổ đĩa đầy — dọn bớt rồi bấm Tải lại";
+  const giu = nut === "Tải tiếp" ? " (phần đã tải được giữ lại)" : "";
+  if (e?.ma === "hong") return `${String(e.message).slice(0, 200)} — bấm ${nut} để tải lại tệp này`;
+  if (ma === "ENOSPC") return `Ổ đĩa đầy — dọn bớt rồi bấm ${nut}${giu}`;
+  if (ma === "EPERM" || ma === "EACCES" || ma === "EBUSY") return `Tệp model đang bị chương trình khác (thường là phần mềm diệt virus) giữ — đợi một lát rồi bấm ${nut}`;
   if (/ENOTFOUND|EAI_AGAIN|ECONNRESET|ETIMEDOUT|ERR_INTERNET|ERR_NAME|ERR_CONNECTION|ERR_TIMED_OUT|ERR_NETWORK/i.test(`${ma} ${e?.message || ""}`))
-    return "Mất kết nối mạng — kiểm tra mạng rồi bấm Tải tiếp (phần đã tải được giữ lại)";
+    return `Mất kết nối mạng — kiểm tra mạng rồi bấm ${nut}${giu}`;
   return String(e?.message || e || "Lỗi không rõ").slice(0, 300);
 }
 
@@ -510,6 +597,10 @@ module.exports = {
   tenThuMuc,
   thuMucGoc,
   thuMucModel,
+  thuMucDuLieuModel,
+  byteDaCo,
+  catDoan,
+  doiTenCoThuLai,
   chuanHoaCaiDat,
   daTaiModel,
   taiModel,

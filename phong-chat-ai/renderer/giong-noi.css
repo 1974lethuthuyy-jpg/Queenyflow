@@ -45,16 +45,25 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* đang nghe: nền đỏ + vòng sáng to nhỏ theo mức âm (--muc-am 0–1, JS đặt) */
+/* đang mở micro (chờ Windows cấp micro, có thể vài giây với tai nghe Bluetooth) */
+.nut-noi.dang-mo {
+  cursor: progress;
+}
+
+.nut-noi.dang-mo svg {
+  opacity: 0.5;
+}
+
+/* đang nghe: nền đỏ đậm (chữ trắng 5.4:1 ở mọi chủ đề) + vòng sáng to nhỏ theo mức âm (--muc-am 0–1, JS đặt) */
 .nut-noi.dang-thu {
   padding: 0 10px 0 8px;
-  background: var(--loi);
+  background: var(--loi-nut);
   color: #fff;
   box-shadow: 0 0 0 calc(var(--muc-am, 0) * 5px) color-mix(in oklab, var(--loi) 35%, transparent);
 }
 
 .nut-noi.dang-thu:hover {
-  background: color-mix(in oklab, var(--loi) 88%, #000);
+  background: color-mix(in oklab, var(--loi-nut) 88%, #000);
   color: #fff;
 }
 
@@ -67,10 +76,15 @@
   opacity: 0.35;
 }
 
+/* vòng tròn cố định 22 px đè lên biểu tượng micro (nút có chữ như "Thử nói" rộng hơn: không thành hình bầu dục) */
 .nut-noi.dang-nhan::after {
   content: "";
   position: absolute;
-  inset: 5px;
+  top: calc(50% - 11px);
+  left: calc(50% - 11px);
+  width: 22px;
+  height: 22px;
+  box-sizing: border-box;
   border: 2px solid color-mix(in oklab, var(--nhan) 30%, transparent);
   border-top-color: var(--nhan);
   border-radius: 50%;
@@ -216,6 +230,10 @@
 
 .gn-the-nut {
   flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 .gn-hang {
@@ -254,6 +272,11 @@
 
 .gn-nut-thu .nut-noi-ten {
   font-size: var(--co-ui-sm, 12.5px);
+}
+
+/* biểu tượng micro của nút Thử nói nằm sau lề trái 10 px: vòng quay đặt đúng lên biểu tượng */
+.gn-nut-thu.dang-nhan::after {
+  left: 8px;
 }
 
 .gn-ket-qua {

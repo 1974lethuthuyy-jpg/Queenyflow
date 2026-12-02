@@ -222,23 +222,31 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
 
 11. NÓI THAY GÕ (nút micro ở ô soạn tin, Cài đặt -> Giọng nói)
 ---------------------------------------------------------------
-- Bấm nút micro (hoặc Ctrl+M), nói tiếng Việt, bấm lần nữa: chữ hiện vào ô soạn đúng chỗ con trỏ để bạn xem lại / sửa
-  rồi mới gửi. Esc để hủy. Mỗi lần nói tối đa 2 phút. Lúc đang nghe nút đỏ, có đồng hồ; lúc đang chuyển thành chữ có
-  vòng quay.
+- Bấm nút micro (hoặc Ctrl+M — nói vào khung đang có con trỏ gõ), nói tiếng Việt, bấm lần nữa: chữ hiện vào ô soạn
+  đúng chỗ con trỏ để bạn xem lại / sửa rồi mới gửi (nên đọc lại: thỉnh thoảng model nghe sai hoặc bỏ sót một câu sau
+  chỗ ngừng lâu). Esc để hủy. Mỗi lần nói tối đa 2 phút. Lúc đang nghe nút đỏ, có đồng hồ; lúc đang chuyển thành chữ
+  có vòng quay. Đang chuyển thành chữ mà bạn đổi sang phòng khác: chữ vẫn vào đúng phòng đã nói (phòng đó không còn
+  mở ở khung nào thì chữ được chép sẵn, bấm Ctrl+V để dán).
 - Nhận dạng bằng Whisper chạy NGAY TRÊN MÁY bạn: giọng nói không gửi lên mạng, không ghi ra đĩa, không đưa cho AI (AI
   chỉ nhận chữ bạn bấm gửi). Không tốn lượt gói tháng.
-- Lần đầu: Cài đặt -> Giọng nói -> chọn model -> "Tải về" (một lần; tải dở thì lần sau tải tiếp phần còn lại):
+- Lần đầu: Cài đặt -> Giọng nói -> chọn model -> "Tải về" (một lần). Tải dở (bấm Hủy, mất mạng, thoát app): thẻ
+  model hiện "Tải tiếp" để tải nốt phần còn lại, hoặc "Xóa phần đã tải" nếu không cần nữa. Đang tải mà bấm ✕ / Thoát
+  hẳn thì app hỏi lại như mọi việc đang chạy khác.
     PhoWhisper small (khuyên dùng, ~250 MB) — của VinAI, chuyên tiếng Việt; chữ thường, ít dấu câu.
     PhoWhisper base (~80 MB) — nhẹ, nhanh gấp đôi, hợp máy yếu; sai nhiều hơn một chút.
     Whisper large-v3 turbo (~760 MB) — chính xác nhất, có viết hoa / chấm phẩy, nghe được cả tiếng Anh lẫn trong
-    câu (chọn Ngôn ngữ "Tự nhận" để nói tiếng khác); cần máy mạnh, chậm gần gấp đôi bản small.
-  Model lưu ở %APPDATA%\Xóm Trọ AI\giong-noi\; nút "Xóa" để lấy lại chỗ trống.
+    câu (chọn Ngôn ngữ "Tự nhận ngôn ngữ" để nói tiếng khác: app nghe 30 giây đầu để đoán thứ tiếng rồi ghi đúng thứ
+    tiếng đó); cần máy mạnh, chậm gần gấp đôi bản small.
+  Model lưu ở %LOCALAPPDATA%\Xóm Trọ AI\giong-noi\ (riêng từng máy); nút "Xóa" để lấy lại chỗ trống. Gỡ app không tự
+  xóa thư mục này — muốn dọn hết thì bấm "Xóa" từng model trước khi gỡ, hoặc xóa thư mục đó.
 - "Thử nói" trong Cài đặt -> Giọng nói: nói thử và xem chữ ngay ở đó. Chọn micro khác ở ô "Micro" (tai nghe, webcam…).
 - Micro bị chặn: Cài đặt Windows -> Quyền riêng tư & bảo mật -> Micro -> bật "Cho phép ứng dụng máy tính truy cập micro"
   (Cài đặt -> Giọng nói có nút mở thẳng trang này).
 - Báo thiếu "Microsoft Visual C++ Redistributable": bộ nhận dạng cần thư viện miễn phí này của Microsoft (đa số máy đã
   có). Bấm nút "Tải Microsoft Visual C++" trong Cài đặt -> Giọng nói, chạy file vừa tải, rồi thử lại.
-- Cửa sổ app bị ẩn xuống khay / thu nhỏ trong lúc đang nghe: app tự hủy lượt thu đó.
+- Cửa sổ app bị ẩn xuống khay / thu nhỏ trong lúc đang nghe: app tự hủy lượt thu đó (báo lại khi bạn mở cửa sổ). Đổi
+  phòng / đóng khung chat / đóng Cài đặt trong lúc đang nghe cũng hủy lượt thu — app không bao giờ thu âm khi bạn không
+  nhìn thấy nút micro đang đỏ.
 
 
 12. GHI CHÚ

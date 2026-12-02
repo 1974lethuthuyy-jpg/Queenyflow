@@ -66,13 +66,92 @@ test("kiemAmThanh: chỉ Float32Array 0,3 giây – 2 phút, không NaN / vô c�
   assert.match(gn.kiemAmThanh(x), /không hợp lệ/);
 });
 
-test("chuanHoaChu: gộp khoảng trắng, viết hoa chữ đầu (cả chữ Việt có dấu)", () => {
-  assert.equal(gn.chuanHoaChu("  xin   chào\ncác bạn "), "Xin chào các bạn");
-  assert.equal(gn.chuanHoaChu("đọc file giúp mình"), "Đọc file giúp mình");
-  assert.equal(gn.chuanHoaChu("ơi"), "Ơi");
+test("chuanHoaChu: gộp khoảng trắng, giữ nguyên chữ hoa / thường (viết hoa đầu câu làm ở giao diện theo chỗ chèn)", () => {
+  assert.equal(gn.chuanHoaChu("  xin   chào\ncác bạn "), "xin chào các bạn");
+  assert.equal(gn.chuanHoaChu("về cái lỗi tải model này"), "về cái lỗi tải model này");
   assert.equal(gn.chuanHoaChu("  "), "");
   assert.equal(gn.chuanHoaChu(null), "");
   assert.equal(gn.chuanHoaChu("Claude ơi"), "Claude ơi");
+});
+
+test("catDoan: đoạn ngắn giữ nguyên; đoạn dài cắt liền mạch, không gối, mỗi khúc ≤ tối đa, cắt đúng chỗ im lặng", () => {
+  const S = gn.TAN_SO;
+  const ngan = new Float32Array(S * 20);
+  assert.deepEqual(
+    gn.catDoan(ngan, 20 * S).map((k) => k.length),
+    [ngan.length],
+  );
+  // "Lời nói" là nhiễu biên độ 0,3; khoảng lặng 0,6 giây mỗi 8 giây (cửa sổ tìm chỗ cắt luôn chứa ít nhất một).
+  const lang = [8, 16, 24, 32, 40, 48, 56, 64, 72];
+  const pcm = new Float32Array(S * 75);
+  let x = 1;
+  for (let i = 0; i < pcm.length; i += 1) {
+    x = (x * 1103515245 + 12345) % 2147483648;
+    pcm[i] = (x / 2147483648 - 0.5) * 0.6;
+  }
+  for (const t of lang) pcm.fill(0, t * S, (t + 0.6) * S);
+  for (const toiDa of [20, 30]) {
+    const khuc = gn.catDoan(pcm, toiDa * S);
+    assert.ok(khuc.length >= 3, `${toiDa}: ${khuc.length} khúc`);
+    let noi = 0;
+    for (const k of khuc) {
+      assert.equal(k.buffer, pcm.buffer, "subarray, không chép");
+      assert.equal(k.byteOffset / 4, noi, "liền mạch, không gối");
+      assert.ok(k.length <= toiDa * S, `${toiDa}: khúc ${k.length / S} s`);
+      noi += k.length;
+    }
+    assert.equal(noi, pcm.length, "phủ trọn đoạn nói");
+    for (const k of khuc.slice(0, -1)) {
+      const cat = (k.byteOffset / 4 + k.length) / S;
+      assert.ok(
+        lang.some((t) => cat >= t && cat <= t + 0.6),
+        `${toiDa}: cắt ở ${cat.toFixed(2)} s phải nằm trong khoảng lặng`,
+      );
+    }
+  }
+});
+
+test("thuMucDuLieuModel: Windows để model ở %LOCALAPPDATA%\\<tên app> (không Roaming); thiếu biến / hệ khác: thư mục dữ liệu app", () => {
+  const app = "C:\\Users\\An\\AppData\\Roaming\\Xóm Trọ AI";
+  assert.equal(gn.thuMucDuLieuModel(app, { nenTang: "win32", localAppData: "C:\\Users\\An\\AppData\\Local" }), "C:\\Users\\An\\AppData\\Local\\Xóm Trọ AI");
+  assert.equal(gn.thuMucDuLieuModel(app, { nenTang: "win32", localAppData: "" }), app);
+  assert.equal(gn.thuMucDuLieuModel(app, { nenTang: "win32", localAppData: "tuong-doi" }), app);
+  assert.equal(gn.thuMucDuLieuModel("/home/an/.config/Xóm Trọ AI", { nenTang: "linux", localAppData: "/x" }), "/home/an/.config/Xóm Trọ AI");
+});
+
+test("doiTenCoThuLai: tệp bị phần mềm diệt virus giữ (EPERM / EBUSY) → thử lại rồi đổi được; lỗi khác báo ngay", async () => {
+  const d = taoTam();
+  const tu = path.join(d, "a.part");
+  const den = path.join(d, "a");
+  fs.writeFileSync(tu, "x");
+  const goc = fs.renameSync;
+  let lan = 0;
+  try {
+    fs.renameSync = (...a) => {
+      lan += 1;
+      if (lan <= 2) throw Object.assign(new Error("bị giữ"), { code: lan === 1 ? "EPERM" : "EBUSY" });
+      return goc(...a);
+    };
+    await gn.doiTenCoThuLai(tu, den, null, { choMs: 1 });
+    assert.equal(lan, 3);
+    assert.equal(fs.readFileSync(den, "utf8"), "x");
+    lan = 0;
+    fs.renameSync = () => {
+      lan += 1;
+      throw Object.assign(new Error("không có"), { code: "ENOENT" });
+    };
+    await assert.rejects(gn.doiTenCoThuLai(tu, den, null, { choMs: 1 }), (e) => e.code === "ENOENT");
+    assert.equal(lan, 1, "không thử lại lỗi khác");
+    lan = 0;
+    fs.renameSync = () => {
+      lan += 1;
+      throw Object.assign(new Error("bị giữ mãi"), { code: "EACCES" });
+    };
+    await assert.rejects(gn.doiTenCoThuLai(tu, den, null, { soLan: 3, choMs: 1 }), (e) => e.code === "EACCES");
+    assert.equal(lan, 4);
+  } finally {
+    fs.renameSync = goc;
+  }
 });
 
 // ---------------------------------------------------------------- tải model qua máy chủ cục bộ
@@ -226,15 +305,19 @@ test("taiModel: máy chủ trả 404 → lỗi rõ ràng, không đánh dấu", 
   assert.equal(gn.daTaiModel(app, m), false);
 });
 
-test("loiTaiDeDoc: đĩa đầy, mất mạng, lỗi khác", () => {
-  assert.match(gn.loiTaiDeDoc(Object.assign(new Error("x"), { code: "ENOSPC" })), /Ổ đĩa đầy/);
-  assert.match(gn.loiTaiDeDoc(Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } })), /Mất kết nối mạng/);
-  assert.match(gn.loiTaiDeDoc(new Error("net::ERR_INTERNET_DISCONNECTED")), /Mất kết nối mạng/);
+test("loiTaiDeDoc: đĩa đầy, mất mạng, tệp bị giữ, tệp hỏng, lỗi khác — gọi đúng tên nút đang hiện", () => {
+  assert.match(gn.loiTaiDeDoc(Object.assign(new Error("x"), { code: "ENOSPC" })), /^Ổ đĩa đầy — dọn bớt rồi bấm Tải tiếp \(phần đã tải được giữ lại\)$/);
+  assert.match(gn.loiTaiDeDoc(Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } })), /Mất kết nối mạng.*bấm Tải tiếp/);
+  assert.match(gn.loiTaiDeDoc(new Error("net::ERR_INTERNET_DISCONNECTED"), "Tải về"), /^Mất kết nối mạng — kiểm tra mạng rồi bấm Tải về$/);
+  assert.match(gn.loiTaiDeDoc(Object.assign(new Error("EPERM: operation not permitted, rename 'C:\\x.part'"), { code: "EPERM" })), /phần mềm diệt virus.*bấm Tải tiếp$/);
+  assert.match(gn.loiTaiDeDoc(Object.assign(new Error("Tệp tải về bị hỏng (a.onnx: sai mã kiểm tra)"), { ma: "hong" }), "Tải về"), /^Tệp tải về bị hỏng \(a\.onnx: sai mã kiểm tra\) — bấm Tải về để tải lại tệp này$/);
   assert.equal(gn.loiTaiDeDoc(new Error("Máy chủ trả lỗi 500")), "Máy chủ trả lỗi 500");
+  for (const e of [Object.assign(new Error("x"), { code: "ENOSPC" }), new Error("ETIMEDOUT"), Object.assign(new Error("x"), { code: "EBUSY" })])
+    assert.doesNotMatch(gn.loiTaiDeDoc(e), /Tải lại\b/, "không gọi tên nút không có");
 });
 
 // ---------------------------------------------------------------- bộ nhận dạng với tiến trình giả
-function forkGia({ treoNap = false, loiNap = null, chuTraVe = (m) => `chữ ${m.pcm.length}` } = {}) {
+function forkGia({ treoNap = false, loiNap = null, chuTraVe = (m) => `chữ ${m.pcm.length}`, treNhanMs = 0 } = {}) {
   const ds = [];
   const f = () => {
     const p = new EventEmitter();
@@ -247,7 +330,7 @@ function forkGia({ treoNap = false, loiNap = null, chuTraVe = (m) => `chữ ${m.
         if (m.loai === "nap") {
           if (treoNap) return;
           p.emit("message", loiNap ? { id: m.id, loai: "loi", ...loiNap } : { id: m.id, loai: "san-sang", ms: 1 });
-        } else if (m.loai === "nhan-dang") p.emit("message", { id: m.id, loai: "ket-qua", text: chuTraVe(m), ms: 2 });
+        } else if (m.loai === "nhan-dang") setTimeout(() => !p.daGiet && p.emit("message", { id: m.id, loai: "ket-qua", text: chuTraVe(m), ms: 2 }), treNhanMs);
       }, 2);
     };
     p.kill = () => {
@@ -276,11 +359,13 @@ test("bộ nhận dạng: nạp một lần, nhận dạng lần lượt, đổi
   );
   assert.equal(p0.nhan[0].model, gn.tenThuMuc(pho));
   assert.equal(p0.nhan[0].thuMuc, path.join("/app", "giong-noi"));
+  assert.equal(p0.nhan[0].doan, 20, "PhoWhisper: khúc ≤ 20 giây");
   assert.equal(p0.nhan[1].ngonNgu, "vi", "PhoWhisper chỉ tiếng Việt: bỏ qua tự nhận");
   await bo.nhanDang(turbo, new Float32Array(5), "tu-dong");
   assert.equal(p0.daGiet, true, "đổi model: tắt tiến trình cũ");
   assert.equal(ds.length, 2);
   assert.equal(ds[1].nhan[1].ngonNgu, "tu-dong");
+  assert.equal(ds[1].nhan[0].doan, 30, "turbo: khúc ≤ 30 giây");
   assert.equal(bo.modelDangNap(), "turbo");
   bo.dung();
   assert.equal(bo.dangChay(), false);
@@ -305,6 +390,21 @@ test("bộ nhận dạng: lỗi nạp (thiếu Visual C++) trả mã lỗi; hế
   await assert.rejects(hua, (e) => e.ma === "thoat");
 });
 
+test("bộ nhận dạng: việc đang chạy lâu hơn hạn rảnh không bị tắt ngang; xong việc mới tính rảnh", async () => {
+  const { f, ds } = forkGia({ treNhanMs: 150 });
+  const bo = gn.taoBoNhanDang({ fork: f, duongDanXuLy: "x", thuMucApp: "/app", hetGioRanhMs: 40 });
+  const kq = await bo.nhanDang(gn.modelCua("pho-small"), new Float32Array(7), "vi");
+  assert.equal(kq.text, "chữ 7", "không bị 'Bộ nhận dạng đã dừng'");
+  assert.equal(ds[0].daGiet, false);
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(bo.dangChay(), false, "rảnh sau khi xong việc thì tắt");
+  // lỗi nhận dạng cũng hẹn tắt lại
+  const { f: f2, ds: ds2 } = forkGia({ treNhanMs: 10 });
+  const bo2 = gn.taoBoNhanDang({ fork: f2, duongDanXuLy: "x", thuMucApp: "/app", hetGioRanhMs: 40, hetGioNhanDangMs: 5 });
+  await assert.rejects(bo2.nhanDang(gn.modelCua("pho-small"), new Float32Array(7), "vi"), (e) => e.ma === "het-gio");
+  assert.equal(ds2[0].daGiet, true, "hết giờ nhận dạng: tắt tiến trình treo");
+});
+
 test("bộ nhận dạng: rảnh quá lâu thì tự tắt tiến trình", async () => {
   const { f, ds } = forkGia();
   const bo = gn.taoBoNhanDang({ fork: f, duongDanXuLy: "x", thuMucApp: "/app", hetGioRanhMs: 40 });
@@ -316,10 +416,11 @@ test("bộ nhận dạng: rảnh quá lâu thì tự tắt tiến trình", async
 });
 
 // ---------------------------------------------------------------- IPC
-function ngCanhGia(thuMucApp) {
+function ngCanhGia(thuMucApp, { fetchFn = fetch, demTrong } = {}) {
   const xuLy = new Map();
   const guiLen = [];
   const ngCanh = {
+    demTrong,
     app: { isPackaged: true },
     ipcMain: { handle: (k, f) => xuLy.set(k, f) },
     nguoiGuiHopLe: (e) => e?.sender === "chinh",
@@ -329,7 +430,7 @@ function ngCanhGia(thuMucApp) {
   };
   const { f, ds } = forkGia();
   const moRa = [];
-  gn.dangKy(ngCanh, { fork: f, fetch, electron: { shell: { openExternal: (u) => moRa.push(u) } } });
+  gn.dangKy(ngCanh, { fork: f, fetch: fetchFn, electron: { shell: { openExternal: (u) => moRa.push(u) } } });
   return { goi: (k, yc, sender = "chinh") => xuLy.get(k)({ sender }, yc), guiLen, ngCanh, ds, moRa };
 }
 
@@ -361,13 +462,70 @@ test("IPC: người gửi lạ bị từ chối; trạng thái liệt kê model;
   assert.equal((await h.goi("giong-noi:trang-thai", {})).danhMuc.find((x) => x.id === "pho-base").daTai, true);
   assert.equal((await h.goi("giong-noi:nhan-dang", { id: "pho-base", pcm: [1, 2, 3] })).ma, "am-thanh");
   const kq = await h.goi("giong-noi:nhan-dang", { id: "pho-base", pcm: new Float32Array(16000) });
-  assert.deepEqual([kq.ok, kq.text], [true, "Chữ 16000"]);
+  assert.deepEqual([kq.ok, kq.text], [true, "chữ 16000"]);
   assert.equal(await h.goi("giong-noi:cai-vcredist", {}), true);
   assert.deepEqual(h.moRa, ["https://aka.ms/vs/17/release/vc_redist.x64.exe"]);
   // Xóa model đang nạp: tắt tiến trình trước.
   assert.deepEqual(await h.goi("giong-noi:xoa", { id: "pho-base" }), { ok: true });
   assert.equal(h.ds[0].daGiet, true);
   assert.equal(fs.existsSync(tm), false);
+  for (const f of h.ngCanh.khiDonDep) f();
+});
+
+test("IPC: tải model là 'việc đang chạy' (✕ / Thoát hẳn hỏi lại); tải dở → trạng thái báo số byte còn trên đĩa, thông báo gọi đúng nút, Xóa dọn được", async () => {
+  const app = taoTam();
+  const m = gn.modelCua("pho-base");
+  const viec = [];
+  // Máy chủ giả: "khong" — mất mạng ngay; "mot-khuc" — gửi 1000 byte rồi đứt.
+  let cheDo = "khong";
+  const fetchGia = async () => {
+    if (cheDo === "khong") throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } });
+    let lan = 0;
+    const body = new ReadableStream({
+      pull(c) {
+        if (lan++ === 0) c.enqueue(new Uint8Array(1000));
+        else c.error(Object.assign(new TypeError("terminated"), { cause: { code: "ECONNRESET" } }));
+      },
+    });
+    return new Response(body, { status: 200 });
+  };
+  let xongViec = () => {};
+  const h = ngCanhGia(app, {
+    fetchFn: fetchGia,
+    demTrong: async (loai, f) => {
+      viec.push(`+${loai}`);
+      try {
+        return await f();
+      } finally {
+        viec.push(`-${loai}`);
+        xongViec();
+      }
+    },
+  });
+  const taiVaCho = async () => {
+    const xong = new Promise((r) => (xongViec = r));
+    assert.deepEqual(await h.goi("giong-noi:tai", { id: "pho-base" }), { ok: true });
+    assert.equal(viec.at(-1), "+taiModel", "đếm là việc đang chạy ngay khi bắt đầu tải");
+    await xong;
+    assert.equal(viec.at(-1), "-taiModel");
+    const tt = (await h.goi("giong-noi:trang-thai", {})).danhMuc.find((x) => x.id === "pho-base");
+    return { loi: h.guiLen.at(-1)[1].loi, tt };
+  };
+  // 1) mất mạng trước khi có byte nào: nút vẫn là "Tải về"
+  let r = await taiVaCho();
+  assert.equal(r.loi, "Mất kết nối mạng — kiểm tra mạng rồi bấm Tải về");
+  assert.deepEqual([r.tt.daTai, r.tt.dangTai, r.tt.daCoByte], [false, null, 0]);
+  // 2) đứt giữa chừng: còn .part → giao diện hiện "Tải tiếp" + "Xóa phần đã tải"; thông báo gọi đúng "Tải tiếp"
+  cheDo = "mot-khuc";
+  r = await taiVaCho();
+  assert.equal(r.loi, "Mất kết nối mạng — kiểm tra mạng rồi bấm Tải tiếp (phần đã tải được giữ lại)");
+  assert.deepEqual([r.tt.daTai, r.tt.dangTai, r.tt.daCoByte], [false, null, 1000]);
+  assert.equal(gn.byteDaCo(app, m), 1000);
+  assert.deepEqual(viec, ["+taiModel", "-taiModel", "+taiModel", "-taiModel"]);
+  // 3) Xóa phần đã tải
+  assert.deepEqual(await h.goi("giong-noi:xoa", { id: "pho-base" }), { ok: true });
+  assert.equal((await h.goi("giong-noi:trang-thai", {})).danhMuc.find((x) => x.id === "pho-base").daCoByte, 0);
+  assert.equal(fs.existsSync(gn.thuMucModel(app, m)), false);
   for (const f of h.ngCanh.khiDonDep) f();
 });
 
@@ -406,10 +564,9 @@ test("tiến trình nhận dạng: chưa nạp → lỗi chua-nap; model thiếu
 });
 
 const MODEL_THAT = process.env.XTA_THU_MODEL_GIONG_NOI;
-test("tiến trình nhận dạng: model PhoWhisper thật nhận ra câu tiếng Việt (bỏ qua nếu không có model)", { skip: !MODEL_THAT && "đặt XTA_THU_MODEL_GIONG_NOI để chạy" }, async () => {
-  const m = gn.modelCua(process.env.XTA_THU_MODEL_ID || "pho-small");
-  assert.equal(gn.daTaiModel(MODEL_THAT, m), true, "model trong thư mục thử phải đủ và đã kiểm");
-  const wav = fs.readFileSync(process.env.XTA_THU_WAV);
+// WAV PCM 16 bit mono 16 kHz → Float32Array
+function docWav(f) {
+  const wav = fs.readFileSync(f);
   let q = 12;
   let off = -1;
   let du = 0;
@@ -425,6 +582,12 @@ test("tiến trình nhận dạng: model PhoWhisper thật nhận ra câu tiến
   }
   const pcm = new Float32Array(du / 2);
   for (let i = 0; i < pcm.length; i++) pcm[i] = wav.readInt16LE(off + i * 2) / 32768;
+  return pcm;
+}
+test("tiến trình nhận dạng: model PhoWhisper thật nhận ra câu tiếng Việt (bỏ qua nếu không có model)", { skip: !MODEL_THAT && "đặt XTA_THU_MODEL_GIONG_NOI để chạy" }, async () => {
+  const m = gn.modelCua(process.env.XTA_THU_MODEL_ID || "pho-small");
+  assert.equal(gn.daTaiModel(MODEL_THAT, m), true, "model trong thư mục thử phải đủ và đã kiểm");
+  const pcm = docWav(process.env.XTA_THU_WAV);
   // Hai lần: thư mục như đã cho, rồi qua một thư mục có chữ tiếng Việt (giống "%APPDATA%\\Xóm Trọ AI" trên Windows) —
   // đường dẫn ngoài ASCII phải đi lối đọc file vào bộ nhớ (encoder + decoder) và vẫn nhận dạng đúng.
   const coDau = fs.mkdtempSync(path.join(os.tmpdir(), "pca-gn-Xóm Trọ AI-"));
@@ -436,7 +599,7 @@ test("tiến trình nhận dạng: model PhoWhisper thật nhận ra câu tiến
   ]) {
     const x = moXuLy();
     try {
-      const nap = await x.gui({ loai: "nap", thuMuc: gn.thuMucGoc(goc), model: gn.tenThuMuc(m), dtype: m.dtype });
+      const nap = await x.gui({ loai: "nap", thuMuc: gn.thuMucGoc(goc), model: gn.tenThuMuc(m), dtype: m.dtype, doan: m.doanGiay });
       assert.equal(nap.loai, "san-sang", JSON.stringify(nap));
       assert.equal(nap.napBoNho, napBoNho, goc);
       const kq = await x.gui({ loai: "nhan-dang", pcm, ngonNgu: "vi" });
@@ -446,5 +609,41 @@ test("tiến trình nhận dạng: model PhoWhisper thật nhận ra câu tiến
     } finally {
       x.p.kill();
     }
+  }
+});
+
+// Đoạn nói dài hơn một khúc (> 30 giây): câu thử lặp lại nhiều lần, cách nhau 0,6 giây lặng. Bản cũ (gối khúc 30 giây +
+// ghép chuỗi chung) làm rơi mất cả câu; cắt ở chỗ im phải giữ đủ mọi lần lặp. Model nhiều thứ tiếng (turbo): "Tự nhận
+// ngôn ngữ" phải nhận ra tiếng Việt (không ép tiếng Anh rồi dịch).
+test("tiến trình nhận dạng: đoạn nói dài (> 30 giây) không rơi câu; turbo tự nhận ra tiếng Việt (bỏ qua nếu không có model)", { skip: !MODEL_THAT && "đặt XTA_THU_MODEL_GIONG_NOI để chạy", timeout: 900_000 }, async () => {
+  const m = gn.modelCua(process.env.XTA_THU_MODEL_ID || "pho-small");
+  const cau = docWav(process.env.XTA_THU_WAV);
+  const lang = new Float32Array(Math.round(gn.TAN_SO * 0.6));
+  const soLan = Math.max(3, Math.ceil((48 * gn.TAN_SO) / (cau.length + lang.length)));
+  const pcm = new Float32Array(soLan * (cau.length + lang.length));
+  for (let i = 0; i < soLan; i += 1) pcm.set(cau, i * (cau.length + lang.length));
+  assert.ok(pcm.length > 45 * gn.TAN_SO, `${(pcm.length / gn.TAN_SO).toFixed(1)} giây`);
+  const x = moXuLy();
+  try {
+    const nap = await x.gui({ loai: "nap", thuMuc: gn.thuMucGoc(MODEL_THAT), model: gn.tenThuMuc(m), dtype: m.dtype, doan: m.doanGiay });
+    assert.equal(nap.loai, "san-sang", JSON.stringify(nap));
+    const tu = (process.env.XTA_THU_TU || "động vật,cao cổ,quan sát").split(",");
+    const dem = (chu, t) => chu.toLowerCase().split(t).length - 1;
+    const soChu = (chu) => chu.trim().split(/\s+/).filter(Boolean).length;
+    const mot = await x.gui({ loai: "nhan-dang", pcm: cau, ngonNgu: "vi" });
+    const kq = await x.gui({ loai: "nhan-dang", pcm, ngonNgu: "vi" });
+    assert.equal(kq.loai, "ket-qua", JSON.stringify(kq));
+    // Đủ số chữ (mỗi lần lặp có thể nghe lệch một vài chữ) và đủ số câu: từ đầu câu và từ cuối câu có đủ soLan lần.
+    const tiLe = soChu(kq.text) / (soLan * soChu(mot.text));
+    assert.ok(tiLe >= 0.9 && tiLe <= 1.1, `số chữ ${soChu(kq.text)} / ${soLan} × ${soChu(mot.text)} = ${tiLe.toFixed(2)}: ${kq.text}`);
+    for (const t of (process.env.XTA_THU_TU_CAU || "động vật,quan sát").split(",")) assert.equal(dem(kq.text, t), soLan, `"${t}" phải có ${soLan} lần: ${kq.text}`);
+    if (!m.chiTiengViet) {
+      const tuDong = await x.gui({ loai: "nhan-dang", pcm: cau, ngonNgu: "tu-dong" });
+      assert.equal(tuDong.loai, "ket-qua", JSON.stringify(tuDong));
+      assert.equal(tuDong.ngonNgu, "vi", "tự nhận ra tiếng Việt");
+      for (const t of tu) assert.ok(tuDong.text.toLowerCase().includes(t), `"${t}" trong "${tuDong.text}"`);
+    }
+  } finally {
+    x.p.kill();
   }
 });

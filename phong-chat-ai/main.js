@@ -458,6 +458,7 @@ const ngCanhMoDun = {
   guiLen: (...a) => guiLen(...a),
   docDuLieu: () => docDuLieu(),
   thuMucApp: () => thuMucApp(),
+  demTrong: (loai, viec) => demTrong(loai, viec), // việc dài của mô-đun (vd. tải model giọng nói): ✕ / Thoát hẳn hỏi lại
   khiDonDep: khiDonDepMoDun,
   khiDoiCuaSo: khiDoiCuaSoMoDun,
 };

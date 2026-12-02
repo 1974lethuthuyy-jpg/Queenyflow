@@ -2,7 +2,8 @@
 // đặt. Tiến trình chính: giong-noi.js (window.api.giongNoi). Thu âm bằng MediaRecorder, dừng thì giải mã và đổi về 16 kHz
 // mono (OfflineAudioContext), gửi Float32Array sang tiến trình chính để Whisper nhận dạng NGAY TRÊN MÁY; chữ nhận được
 // chèn vào chỗ con trỏ trong ô soạn. Âm thanh chỉ ở bộ nhớ — không lưu, không gửi đi đâu.
-// Cửa sổ bị ẩn (khay / thu nhỏ) trong lúc thu: hủy thu âm (không bao giờ thu khi không ai nhìn thấy).
+// Không bao giờ thu khi không ai nhìn thấy: cửa sổ bị ẩn (khay / thu nhỏ), nút micro đang thu biến mất (đổi phòng, đóng
+// khung, đóng Cài đặt, tắt nút micro) → hủy thu âm. Mỗi lúc chỉ một lượt mở micro / thu / nhận dạng.
 (function () {
   const PCA = window.PCA;
   const api = window.api?.giongNoi;
@@ -29,8 +30,7 @@
   const modelTT = (id) => trangThai?.danhMuc?.find((m) => m.id === id) || null;
 
   // ---------------------------------------------------------------- nút micro trong khung chat
-  const nutCuaView = new WeakMap(); // view (KhungChat) → nút
-  const dsView = new Set();
+  const nutCuaView = new WeakMap(); // view (KhungChat) → nút (không giữ view đã bỏ: đổi phòng tạo view mới)
 
   function ganNut(view) {
     const hang = view.goc?.querySelector(".hang-nut");
@@ -41,34 +41,36 @@
     nut.setAttribute("aria-pressed", "false");
     nut.innerHTML = `${PCA.icon("mic", 18)}<span class="nut-noi-gio" aria-hidden="true"></span><span class="an-chu nut-noi-ten">Nói thay gõ</span>`;
     datNhan(nut, "nghi");
-    nut.addEventListener("click", () => bamMicro({ nut, chen: (t) => chenVaoO(view, t), view }));
+    nut.addEventListener("click", () => bamMicro({ nut, chen: (t) => chenVaoPhong(view, t), view }));
     hang.insertBefore(nut, hang.querySelector(".nut-dung") || hang.querySelector(".nut-gui"));
     nutCuaView.set(view, nut);
-    dsView.add(view);
     nut.hidden = !caiDat().bat;
   }
 
+  // Tắt nút micro mà đang thu ở ô soạn tin: nút ẩn → nhịp đồng hồ thu âm tự hủy (xem batDauThu).
   function capNhatHienNut() {
     const bat = caiDat().bat;
-    for (const v of [...dsView]) {
-      const nut = nutCuaView.get(v);
-      if (!nut || !nut.isConnected) {
-        dsView.delete(v);
-        continue;
-      }
-      nut.hidden = !bat;
-    }
+    for (const nut of document.querySelectorAll(".hang-nut > .nut-noi")) nut.hidden = !bat;
   }
 
-  // nghi | thu | nhan — nhãn, tiêu đề, trạng thái cho trình đọc màn hình
+  // nghi | mo (đang mở micro) | thu | nhan — nhãn, tiêu đề, trạng thái cho trình đọc màn hình
   function datNhan(nut, tt) {
+    nut.classList.toggle("dang-mo", tt === "mo");
     nut.classList.toggle("dang-thu", tt === "thu");
     nut.classList.toggle("dang-nhan", tt === "nhan");
     nut.setAttribute("aria-pressed", tt === "thu" ? "true" : "false");
+    nut.toggleAttribute("aria-busy", tt === "mo" || tt === "nhan");
     nut.title =
-      tt === "thu" ? "Đang nghe… bấm để dừng và chuyển thành chữ (Ctrl+M) · Esc để hủy" : tt === "nhan" ? "Đang chuyển giọng nói thành chữ…" : "Nói thay gõ (Ctrl+M)";
+      tt === "thu"
+        ? "Đang nghe… bấm để dừng và chuyển thành chữ (Ctrl+M) · Esc để hủy"
+        : tt === "nhan"
+          ? "Đang chuyển giọng nói thành chữ…"
+          : tt === "mo"
+            ? "Đang mở micro… (Esc để hủy)"
+            : "Nói thay gõ (Ctrl+M)";
     const ten = nut.querySelector(".nut-noi-ten");
-    if (ten) ten.textContent = tt === "thu" ? "Dừng nói" : tt === "nhan" ? "Đang chuyển thành chữ" : nut.dataset.tenNghi || "Nói thay gõ";
+    if (ten)
+      ten.textContent = tt === "thu" ? "Dừng nói" : tt === "nhan" ? "Đang chuyển thành chữ" : tt === "mo" ? "Đang mở micro…" : nut.dataset.tenNghi || "Nói thay gõ";
     if (tt !== "thu") {
       const gio = nut.querySelector(".nut-noi-gio");
       if (gio) gio.textContent = "";
@@ -76,17 +78,37 @@
     }
   }
 
+  // Viết hoa chữ cái đầu khi chữ đứng đầu câu (ô trống, sau . ! ? … hoặc xuống dòng). Giữa câu giữ nguyên như model trả
+  // (PhoWhisper: chữ thường; turbo: tự viết hoa tên riêng).
+  function vietHoaDauCau(text, truoc = "") {
+    if (truoc.trim() && !/[.!?…]["”’)\]]*\s*$|\n\s*$/.test(truoc)) return text;
+    const dau = [...text][0] || "";
+    return dau.toLocaleUpperCase("vi") + text.slice(dau.length);
+  }
+
+  // Chữ nhận được thuộc về PHÒNG đang nói: trong lúc nhận dạng người dùng có thể đổi phòng rồi quay lại (khung được dựng
+  // lại) — tìm ô soạn đang hiện của phòng đó. Không còn khung nào hiện phòng ấy: chép vào bộ nhớ tạm để không mất chữ.
+  function chenVaoPhong(view, text) {
+    const v = view.e?.["o-nhap"]?.isConnected ? view : [...(PCA.khung?.values?.() || [])].find((x) => x.phongId === view.phongId && x.e?.["o-nhap"]?.isConnected);
+    if (v) return chenVaoO(v, text);
+    const chu = vietHoaDauCau(text);
+    Promise.resolve()
+      .then(() => navigator.clipboard.writeText(chu))
+      .then(
+        () => PCA.bao("Khung soạn của phòng đã đóng — chữ vừa nói đã được chép, bấm Ctrl+V để dán"),
+        () => PCA.bao(`Khung soạn đã đóng — chữ nhận được: ${chu}`),
+      );
+  }
+
   // Chèn chữ vào chỗ con trỏ của ô soạn (tự thêm dấu cách hai bên khi cần), báo "input" để ô tự giãn và gợi ý @ cập nhật.
   function chenVaoO(view, text) {
     const o = view.e?.["o-nhap"];
-    if (!o || !o.isConnected) {
-      PCA.bao(`Khung soạn đã đóng — chữ nhận được: ${text}`);
-      return;
-    }
+    if (!o || !o.isConnected) return;
     const a = o.selectionStart ?? o.value.length;
     const b = o.selectionEnd ?? a;
     const truoc = o.value.slice(0, a);
     const sau = o.value.slice(b);
+    text = vietHoaDauCau(text, truoc);
     const chen = `${truoc && !/\s$/.test(truoc) ? " " : ""}${text}${sau && !/^\s/.test(sau) ? " " : ""}`;
     o.value = truoc + chen + sau;
     const vt = (truoc + chen).length;
@@ -97,24 +119,38 @@
 
   // ---------------------------------------------------------------- thu âm
   let thu = null; // { dich, stream, rec, manh, ctx, analyser, raf, henGio, batDau, xongRec: Promise }
+  let dangMo = null; // { dich, huy } — đang mở micro (chờ getUserMedia); bấm thêm lúc này không mở lượt thứ hai
   let dangNhan = null; // dich đang chờ chữ
+  // dich = { nut, chen(text), view?, xong?() } — xong: gọi mỗi khi lượt thu kết thúc (dù có chữ hay không).
 
   async function bamMicro(dich) {
     if (dangNhan) {
       PCA.bao("Đang chuyển đoạn nói trước thành chữ — đợi một chút");
       return;
     }
-    if (thu) {
-      const cung = thu.dich.nut === dich.nut;
-      await dungThu(!cung);
-      if (cung) return;
+    if (dangMo) return; // micro đang mở (nhấp đúp, Ctrl+M hai lần…)
+    if (thu && thu.dich.nut === dich.nut) {
+      await dungThu(false);
+      return;
     }
-    await batDauThu(dich);
+    const mo = (dangMo = { dich, huy: false });
+    datNhan(dich.nut, "mo");
+    try {
+      if (thu) await dungThu(true); // đang thu ở chỗ khác: bỏ lượt đó, thu ở đây
+      if (dangMo === mo && !mo.huy) await batDauThu(dich, mo);
+    } finally {
+      if (dangMo === mo) dangMo = null;
+      if (thu?.dich.nut !== dich.nut && dangNhan?.nut !== dich.nut) datNhan(dich.nut, "nghi");
+    }
   }
 
-  async function batDauThu(dich) {
+  // Lượt đang mở micro còn hiệu lực? (chưa bị Esc / ẩn cửa sổ / mất nút)
+  const conMo = (dich, mo) => dangMo === mo && !mo.huy && !PCA.cuaSo?.an && dich.nut.isConnected && !dich.nut.hidden;
+
+  async function batDauThu(dich, mo) {
     const cd = caiDat();
     await lamMoi();
+    if (!conMo(dich, mo)) return;
     const m = modelTT(cd.model);
     if (!m?.daTai) {
       PCA.bao(m?.dangTai ? "Model giọng nói đang tải về — đợi tải xong rồi bấm micro" : "Cần tải model giọng nói về máy trước (một lần) — chọn Tải về trong Cài đặt → Giọng nói");
@@ -140,7 +176,7 @@
         }
       } else return baoLoiMicro(e);
     }
-    if (PCA.cuaSo?.an) {
+    if (!conMo(dich, mo)) {
       for (const t of stream.getTracks()) t.stop();
       return;
     }
@@ -163,9 +199,14 @@
     thu = { dich, stream, rec, manh, ctx, analyser, raf: 0, henGio: 0, batDau: performance.now(), xongRec };
     datNhan(dich.nut, "thu");
     api.nap({ id: cd.model }).catch(() => {}); // nạp model trong lúc người dùng nói
-    // đồng hồ + giới hạn 2 phút
+    // đồng hồ + giới hạn 2 phút; nút đang thu biến mất (đổi phòng, đóng khung / Cài đặt, tắt nút micro) → hủy
     thu.henGio = setInterval(() => {
       if (!thu) return;
+      if (!thu.dich.nut.isConnected || thu.dich.nut.hidden) {
+        const oKhung = !!thu.dich.view;
+        dungThu(true).then(() => PCA.bao(oKhung ? "Đã hủy thu âm vì khung chat đã đổi phòng hoặc đóng" : "Đã hủy thu âm"));
+        return;
+      }
       const giay = Math.floor((performance.now() - thu.batDau) / 1000);
       const gio = thu.dich.nut.querySelector(".nut-noi-gio");
       if (gio) gio.textContent = `${Math.floor(giay / 60)}:${String(giay % 60).padStart(2, "0")}`;
@@ -204,9 +245,10 @@
     cancelAnimationFrame(t.raf);
     clearInterval(t.henGio);
     const giay = (performance.now() - t.batDau) / 1000;
-    // Đổi trạng thái nút ngay khi bấm dừng (MediaRecorder cần vài trăm ms để trả phần cuối); bấm thêm lúc này không mở
-    // lượt thu mới.
-    if (!huy) {
+    // Đổi trạng thái nút ngay khi bấm dừng (MediaRecorder cần vài trăm ms để trả phần cuối): hủy → nút về nghỉ ngay (bấm
+    // lại được mở lượt mới); dừng để nhận dạng → "đang chuyển", bấm thêm lúc này không mở lượt thu mới.
+    if (huy) datNhan(t.dich.nut, "nghi");
+    else {
       dangNhan = t.dich;
       datNhan(t.dich.nut, "nhan");
     }
@@ -218,10 +260,15 @@
     await t.xongRec;
     for (const tr of t.stream.getTracks()) tr.stop();
     t.ctx.close().catch(() => {});
-    if (huy || !t.dich.nut.isConnected || giay < 0.4) {
-      dangNhan = null;
-      datNhan(t.dich.nut, "nghi");
-      if (!huy && giay < 0.4) PCA.bao("Đoạn nói quá ngắn — bấm micro, nói, rồi bấm lần nữa");
+    // Đã bấm dừng (không hủy) thì luôn nhận dạng, kể cả khi người dùng đổi phòng / đóng khung ngay sau đó: chữ vẫn về
+    // đúng phòng (chenVaoPhong) hoặc vào bộ nhớ tạm.
+    if (huy || giay < 0.4) {
+      if (!huy) {
+        dangNhan = null;
+        datNhan(t.dich.nut, "nghi");
+        if (giay < 0.4) PCA.bao("Đoạn nói quá ngắn — bấm micro, nói, rồi bấm lần nữa");
+      }
+      t.dich.xong?.();
       return;
     }
     try {
@@ -243,6 +290,7 @@
     } finally {
       dangNhan = null;
       datNhan(t.dich.nut, "nghi");
+      t.dich.xong?.();
     }
   }
 
@@ -280,26 +328,32 @@
   document.addEventListener(
     "keydown",
     (e) => {
-      if (e.key === "Escape" && thu) {
+      if (e.key === "Escape" && (thu || dangMo)) {
         e.preventDefault();
         e.stopPropagation();
-        dungThu(true).then(() => PCA.bao("Đã hủy thu âm"));
+        if (dangMo) dangMo.huy = true;
+        if (thu) dungThu(true).then(() => PCA.bao("Đã hủy thu âm"));
         return;
       }
       if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.repeat || (e.key || "").toLowerCase() !== "m") return;
-      if (!caiDat().bat) return;
-      // Đang thu: Ctrl+M dừng đúng chỗ đang thu (kể cả nút Thử nói trong Cài đặt).
-      if (thu) {
+      // Đang mở micro / đang thu: Ctrl+M dừng đúng chỗ đang thu (kể cả nút Thử nói trong Cài đặt) — kể cả khi vừa tắt nút
+      // micro.
+      if (thu || dangMo) {
         e.preventDefault();
-        bamMicro(thu.dich);
+        if (thu) bamMicro(thu.dich);
         return;
       }
+      if (!caiDat().bat) return;
       if (document.querySelector(".lop-phu")) return; // hộp thoại đang mở
-      const k = PCA.khungDangChon?.();
-      const view = k ? PCA.khung.get(k.id) : null;
+      // Khung đang có con trỏ gõ phím (vd. vừa kéo thả file vào, hoặc Tab sang) — không có thì khung đang chọn.
+      const hienTai = document.activeElement;
+      const vf = hienTai && hienTai !== document.body ? [...(PCA.khung?.values?.() || [])].find((v) => v.goc?.contains(hienTai)) : null;
+      const k = vf ? null : PCA.khungDangChon?.();
+      const view = vf || (k ? PCA.khung.get(k.id) : null);
       const nut = view ? nutCuaView.get(view) : null;
       if (!nut || !nut.isConnected || nut.hidden) return;
       e.preventDefault();
+      if (vf && vf.khungId && PCA.bocCuc?.chon !== vf.khungId) PCA.chonKhung?.(vf.khungId);
       nut.click();
     },
     true,
@@ -366,11 +420,18 @@
     });
     goc.querySelector(".gn-cai-vc").addEventListener("click", () => api.caiVcredist());
     goc.querySelector(".gn-mo-quyen").addEventListener("click", () => api.moQuyenMicro());
+    const CHU_THU = "Bấm để thử: nói một câu rồi bấm lần nữa.";
     nutThu.addEventListener("click", () => {
+      let coChu = false;
       const dich = {
         nut: nutThu,
         chen: (t) => {
-          ketQua.textContent = `“${t}”`;
+          coChu = true;
+          ketQua.textContent = `“${vietHoaDauCau(t)}”`;
+        },
+        // lượt thu xong mà không có chữ (hủy, im lặng, lỗi…): bỏ dòng "Đang nghe…"
+        xong: () => {
+          if (!coChu) ketQua.textContent = CHU_THU;
         },
       };
       bamMicro(dich).then(() => {
@@ -378,12 +439,13 @@
       });
     });
 
+    // Đổi model: chỉ đổi viền thẻ đang chọn (không dựng lại danh sách — giữ chỗ con trỏ phím mũi tên).
     ds.addEventListener("change", (e) => {
       const r = e.target.closest("input[name='gn-model']");
       if (!r) return;
       caiDat().model = r.value;
       PCA.luu();
-      ve();
+      for (const t of ds.querySelectorAll(".gn-the")) t.classList.toggle("chon", t.dataset.id === r.value);
     });
     ds.addEventListener("click", async (e) => {
       const b = e.target.closest("button[data-viec]");
@@ -397,7 +459,8 @@
       } else if (b.dataset.viec === "huy") {
         await api.huyTai();
       } else if (b.dataset.viec === "xoa") {
-        if (!confirm("Xóa model này khỏi máy? (tải lại được bất cứ lúc nào)")) return;
+        const caiDo = !modelTT(id)?.daTai;
+        if (!confirm(caiDo ? "Xóa phần model đã tải dở khỏi máy?" : "Xóa model này khỏi máy? (tải lại được bất cứ lúc nào)")) return;
         const kq = await api.xoa({ id });
         if (!kq?.ok) PCA.bao(kq?.loi || "Không xóa được");
         await lamMoi();
@@ -405,20 +468,53 @@
       }
     });
 
+    // Một thẻ ở trạng thái nào: "xong" | "tai" (đang tải) | "do" (tải dở, còn dữ liệu trên đĩa) | "chua".
+    const loaiThe = (m) => (m.daTai ? "xong" : m.dangTai ? "tai" : m.daCoByte > 0 ? "do" : "chua");
+    const chuTienDo = (td) => {
+      const pt = Math.floor((td.daTai / Math.max(1, td.tong)) * 100);
+      return { pt, chu: `Đang tải ${pt}% (${mb(td.daTai)} / ${mb(td.tong)})` };
+    };
+
+    // Tiến độ tải (~5 lần mỗi giây): chỉ sửa số và thanh tiến độ tại chỗ — dựng lại cả danh sách sẽ thay nút Hủy giữa lúc
+    // đang bấm (mất cú bấm) và làm mất chỗ con trỏ phím. Trả về false nếu thẻ cần vẽ lại.
+    function capNhatTienDo(id) {
+      const m = modelTT(id);
+      const the = [...ds.querySelectorAll(".gn-the")].find((t) => t.dataset.id === id);
+      if (!m?.dangTai || !the || the.dataset.loai !== "tai") return false;
+      const { pt, chu } = chuTienDo(m.dangTai);
+      const pr = the.querySelector("progress");
+      const tt = the.querySelector(".gn-tt");
+      if (!pr || !tt) return false;
+      pr.value = pt;
+      tt.textContent = chu;
+      return true;
+    }
+
     function ve() {
       const cdc = caiDat();
       const dm = trangThai?.danhMuc || [];
       ds.innerHTML = dm
         .map((m) => {
           const td = m.dangTai;
-          const pt = td ? Math.floor((td.daTai / Math.max(1, td.tong)) * 100) : 0;
-          const tt = m.daTai ? "Đã tải về máy ✓" : td ? `Đang tải ${pt}% (${mb(td.daTai)} / ${mb(td.tong)})` : "Chưa tải";
-          const nut = m.daTai
-            ? `<button type="button" class="nut-phu" data-viec="xoa" data-id="${m.id}">Xóa</button>`
-            : td
-              ? `<button type="button" class="nut-phu" data-viec="huy" data-id="${m.id}">Hủy</button>`
-              : `<button type="button" class="nut-chinh" data-viec="tai" data-id="${m.id}">Tải về (${m.mb} MB)</button>`;
-          return `<div class="gn-the${m.id === cdc.model ? " chon" : ""}" data-id="${m.id}">
+          const loai = loaiThe(m);
+          const pt = td ? chuTienDo(td).pt : 0;
+          const tt =
+            loai === "xong"
+              ? "Đã tải về máy ✓"
+              : loai === "tai"
+                ? chuTienDo(td).chu
+                : loai === "do"
+                  ? `Đã tải ${mb(m.daCoByte)} / ${m.mb} MB — tải tiếp được`
+                  : "Chưa tải";
+          const nut =
+            loai === "xong"
+              ? `<button type="button" class="nut-phu" data-viec="xoa" data-id="${m.id}">Xóa</button>`
+              : loai === "tai"
+                ? `<button type="button" class="nut-phu" data-viec="huy" data-id="${m.id}">Hủy</button>`
+                : loai === "do"
+                  ? `<button type="button" class="nut-chinh" data-viec="tai" data-id="${m.id}">Tải tiếp</button><button type="button" class="nut-phu" data-viec="xoa" data-id="${m.id}">Xóa phần đã tải</button>`
+                  : `<button type="button" class="nut-chinh" data-viec="tai" data-id="${m.id}">Tải về (${m.mb} MB)</button>`;
+          return `<div class="gn-the${m.id === cdc.model ? " chon" : ""}" data-id="${m.id}" data-loai="${loai}">
             <label class="gn-the-chon"><input type="radio" name="gn-model" value="${m.id}"${m.id === cdc.model ? " checked" : ""}>
               <span class="gn-the-chu"><b>${maHoa(m.ten)}</b><small>${maHoa(m.moTa)}</small>
                 <span class="gn-tt${m.daTai ? " xong" : ""}">${maHoa(tt)}</span>
@@ -447,7 +543,7 @@
       }
     }
 
-    mucMo = { goc, ve };
+    mucMo = { goc, ve, capNhatTienDo };
     ve();
     lamMoi().then(() => goc.isConnected && ve());
     veMicro();
@@ -457,24 +553,41 @@
   api.onTienDo((d) => {
     if (!d || typeof d !== "object") return;
     const m = trangThai?.danhMuc?.find((x) => x.id === d.id);
+    const ketThuc = !!(d.xong || d.loi || d.huy);
     if (m) {
-      m.dangTai = d.xong || d.loi || d.huy ? null : { daTai: d.daTai, tong: d.tong };
+      m.dangTai = ketThuc ? null : { daTai: d.daTai, tong: d.tong };
       if (d.xong) m.daTai = true;
     }
     if (d.xong) {
       PCA.bao("Đã tải xong model giọng nói — bấm micro ở ô soạn tin (hoặc Ctrl+M) để nói");
-      lamMoi().then(() => mucMo?.goc.isConnected && mucMo.ve());
     } else if (d.loi) PCA.bao(`Tải model giọng nói không xong: ${d.loi}`);
-    else if (d.huy) PCA.bao("Đã dừng tải — bấm Tải về để tải tiếp phần còn lại");
-    if (mucMo?.goc.isConnected && !PCA.cuaSo?.an) mucMo.ve();
+    else if (d.huy) PCA.bao("Đã dừng tải — bấm Tải tiếp để tải phần còn lại, hoặc Xóa phần đã tải");
+    if (!mucMo?.goc.isConnected || PCA.cuaSo?.an) {
+      if (ketThuc) lamMoi();
+      return;
+    }
+    if (ketThuc) lamMoi().then(() => mucMo?.goc.isConnected && mucMo.ve());
+    else if (!mucMo.capNhatTienDo(d.id)) mucMo.ve();
   });
 
   PCA.mucCaiDatThem?.push({ id: "giong-noi", ten: "Giọng nói", icon: "mic", thuTu: 75, tao: taoMucCaiDat });
   PCA.khiTaoKhung?.add((view) => ganNut(view));
+  // Ẩn cửa sổ lúc đang mở micro / đang thu: hủy; báo khi người dùng quay lại (lúc ẩn không ai thấy thông báo).
+  let baoHuyKhiHien = false;
   PCA.khiAnCuaSo?.add(() => {
-    if (thu) dungThu(true).then(() => PCA.bao("Đã hủy thu âm vì cửa sổ bị ẩn"));
+    if (dangMo) dangMo.huy = true;
+    if (thu) {
+      baoHuyKhiHien = true;
+      dungThu(true);
+    }
   });
-  PCA.khiHienLai?.add(() => mucMo?.goc.isConnected && mucMo.ve());
+  PCA.khiHienLai?.add(() => {
+    if (baoHuyKhiHien) {
+      baoHuyKhiHien = false;
+      PCA.bao("Đã hủy thu âm vì cửa sổ bị ẩn trong lúc đang nghe");
+    }
+    if (mucMo?.goc.isConnected) mucMo.ve();
+  });
   // Cho bộ kiểm thử / mô-đun khác.
   PCA.giongNoi = { dangThu: () => !!thu, dangNhan: () => !!dangNhan, lamMoi };
 })();
