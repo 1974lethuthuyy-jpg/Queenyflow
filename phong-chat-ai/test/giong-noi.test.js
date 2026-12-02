@@ -425,15 +425,26 @@ test("tiến trình nhận dạng: model PhoWhisper thật nhận ra câu tiến
   }
   const pcm = new Float32Array(du / 2);
   for (let i = 0; i < pcm.length; i++) pcm[i] = wav.readInt16LE(off + i * 2) / 32768;
-  const x = moXuLy();
-  try {
-    const nap = await x.gui({ loai: "nap", thuMuc: gn.thuMucGoc(MODEL_THAT), model: gn.tenThuMuc(m), dtype: m.dtype });
-    assert.equal(nap.loai, "san-sang", JSON.stringify(nap));
-    const kq = await x.gui({ loai: "nhan-dang", pcm, ngonNgu: "vi" });
-    assert.equal(kq.loai, "ket-qua", JSON.stringify(kq));
-    const chu = kq.text.toLowerCase();
-    for (const tu of (process.env.XTA_THU_TU || "động vật,cao cổ,quan sát").split(",")) assert.ok(chu.includes(tu), `"${tu}" trong "${kq.text}"`);
-  } finally {
-    x.p.kill();
+  // Hai lần: thư mục như đã cho, rồi qua một thư mục có chữ tiếng Việt (giống "%APPDATA%\\Xóm Trọ AI" trên Windows) —
+  // đường dẫn ngoài ASCII phải đi lối đọc file vào bộ nhớ (encoder + decoder) và vẫn nhận dạng đúng.
+  const coDau = fs.mkdtempSync(path.join(os.tmpdir(), "pca-gn-Xóm Trọ AI-"));
+  thuMucTam.push(coDau);
+  fs.symlinkSync(gn.thuMucGoc(MODEL_THAT), path.join(coDau, "giong-noi"), "dir");
+  for (const [goc, napBoNho] of [
+    [MODEL_THAT, /[^\x20-\x7e]/.test(MODEL_THAT) ? 2 : 0],
+    [coDau, 2],
+  ]) {
+    const x = moXuLy();
+    try {
+      const nap = await x.gui({ loai: "nap", thuMuc: gn.thuMucGoc(goc), model: gn.tenThuMuc(m), dtype: m.dtype });
+      assert.equal(nap.loai, "san-sang", JSON.stringify(nap));
+      assert.equal(nap.napBoNho, napBoNho, goc);
+      const kq = await x.gui({ loai: "nhan-dang", pcm, ngonNgu: "vi" });
+      assert.equal(kq.loai, "ket-qua", JSON.stringify(kq));
+      const chu = kq.text.toLowerCase();
+      for (const tu of (process.env.XTA_THU_TU || "động vật,cao cổ,quan sát").split(",")) assert.ok(chu.includes(tu), `"${tu}" trong "${kq.text}"`);
+    } finally {
+      x.p.kill();
+    }
   }
 });

@@ -2,22 +2,46 @@
 // @huggingface/transformers (bản Node) + onnxruntime-node trên CPU. Chỉ đọc model trong thư mục dữ liệu app (không bao giờ
 // tải gì từ mạng); âm thanh chỉ ở bộ nhớ.
 //
-// Thông điệp (main → đây):  { id, loai: "nap", thuMuc, model, dtype }        → { id, loai: "san-sang", ms }
+// Thông điệp (main → đây):  { id, loai: "nap", thuMuc, model, dtype }        → { id, loai: "san-sang", ms, napBoNho }
 //                           { id, loai: "nhan-dang", pcm, ngonNgu }          → { id, loai: "ket-qua", text, ms }
 // Lỗi: { id, loai: "loi", ma, chiTiet } — ma: "thieu-vcredist" (Windows thiếu Microsoft Visual C++ Redistributable),
 // "bo-chay" (không nạp được onnxruntime), "model-hong", "chua-nap", "nhan-dang".
 "use strict";
 const Module = require("node:module");
+const fs = require("node:fs");
 
 // Bản Node của @huggingface/transformers nạp "sharp" (thư viện ảnh, có mã máy riêng cho từng hệ điều hành) ngay lúc
 // require. App không xử lý ảnh và không đóng gói sharp: thay bằng một hàm giả — gọi tới là lỗi rõ ràng.
 const napGoc = Module._load;
 Module._load = function (yeuCau, ...conLai) {
   if (yeuCau === "sharp") return sharpGia;
-  return napGoc.call(this, yeuCau, ...conLai);
+  const mod = napGoc.call(this, yeuCau, ...conLai);
+  if (yeuCau === "onnxruntime-node") bocNapModel(mod);
+  return mod;
 };
 function sharpGia() {
   throw new Error("Xóm Trọ AI không đóng gói thư viện ảnh sharp");
+}
+
+// Bản Node của Transformers.js đưa ĐƯỜNG DẪN file .onnx cho onnxruntime. Trên Windows đường dẫn có thể có chữ ngoài ASCII
+// (thư mục dữ liệu "%APPDATA%\Xóm Trọ AI", tên tài khoản có dấu…) — với những đường dẫn như vậy app tự đọc file rồi đưa
+// byte cho onnxruntime, để việc mở file không phụ thuộc cách mã máy đổi tên file. Đường dẫn toàn ASCII giữ nguyên.
+let soLanNapBoNho = 0;
+const CO_CHU_NGOAI_ASCII = /[^\x20-\x7e]/;
+function bocNapModel(ort) {
+  const IS = ort?.InferenceSession;
+  if (!IS || typeof IS.create !== "function" || IS.create.__xtaBoc) return;
+  const taoGoc = IS.create;
+  const tao = async function (dauVao, ...conLai) {
+    if (typeof dauVao === "string" && CO_CHU_NGOAI_ASCII.test(dauVao)) {
+      const b = await fs.promises.readFile(dauVao);
+      soLanNapBoNho++;
+      return taoGoc.call(this, new Uint8Array(b.buffer, b.byteOffset, b.byteLength), ...conLai);
+    }
+    return taoGoc.call(this, dauVao, ...conLai);
+  };
+  tao.__xtaBoc = true;
+  IS.create = tao;
 }
 
 // Kênh: utilityProcess (process.parentPort) hoặc child_process.fork với serialization "advanced" (kiểm thử).
@@ -85,7 +109,7 @@ kenh.nghe((m) => {
     try {
       if (m.loai === "nap") {
         await nap(m);
-        kenh.gui({ id: m.id, loai: "san-sang", ms: Date.now() - t0 });
+        kenh.gui({ id: m.id, loai: "san-sang", ms: Date.now() - t0, napBoNho: soLanNapBoNho });
       } else if (m.loai === "nhan-dang") {
         if (!(m.pcm instanceof Float32Array)) throw Object.assign(new Error("âm thanh sai dạng"), { ma: "nhan-dang", chiTiet: "Âm thanh không hợp lệ" });
         const text = await nhanDang(m);
