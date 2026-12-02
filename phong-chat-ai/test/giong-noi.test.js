@@ -692,7 +692,7 @@ test("tiến trình nhận dạng: model PhoWhisper thật nhận ra câu tiến
   ]) {
     const x = moXuLy();
     try {
-      const nap = await x.gui({ loai: "nap", thuMuc: gn.thuMucGoc(goc), model: gn.tenThuMuc(m), dtype: m.dtype, doan: m.doanGiay });
+      const nap = await x.gui({ loai: "nap", thuMuc: gn.thuMucGoc(goc), model: gn.tenThuMuc(m), dtype: m.dtype, doan: m.doanGiay, ngung: m.ngungGiay || 0 });
       assert.equal(nap.loai, "san-sang", JSON.stringify(nap));
       assert.equal(nap.napBoNho, napBoNho, goc);
       const kq = await x.gui({ loai: "nhan-dang", pcm, ngonNgu: "vi" });
@@ -718,7 +718,7 @@ test("tiến trình nhận dạng: đoạn nói dài (> 30 giây) không rơi c�
   assert.ok(pcm.length > 45 * gn.TAN_SO, `${(pcm.length / gn.TAN_SO).toFixed(1)} giây`);
   const x = moXuLy();
   try {
-    const nap = await x.gui({ loai: "nap", thuMuc: gn.thuMucGoc(MODEL_THAT), model: gn.tenThuMuc(m), dtype: m.dtype, doan: m.doanGiay });
+    const nap = await x.gui({ loai: "nap", thuMuc: gn.thuMucGoc(MODEL_THAT), model: gn.tenThuMuc(m), dtype: m.dtype, doan: m.doanGiay, ngung: m.ngungGiay || 0 });
     assert.equal(nap.loai, "san-sang", JSON.stringify(nap));
     const tu = (process.env.XTA_THU_TU || "động vật,cao cổ,quan sát").split(",");
     const dem = (chu, t) => chu.toLowerCase().split(t).length - 1;
