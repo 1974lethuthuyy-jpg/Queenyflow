@@ -2,8 +2,8 @@
 // đặt. Tiến trình chính: giong-noi.js (window.api.giongNoi). Thu âm bằng MediaRecorder, dừng thì giải mã và đổi về 16 kHz
 // mono (OfflineAudioContext), gửi Float32Array sang tiến trình chính để Whisper nhận dạng NGAY TRÊN MÁY; chữ nhận được
 // chèn vào chỗ con trỏ trong ô soạn. Âm thanh chỉ ở bộ nhớ — không lưu, không gửi đi đâu.
-// Không bao giờ thu khi không ai nhìn thấy: cửa sổ bị ẩn (khay / thu nhỏ), nút micro đang thu biến mất (đổi phòng, đóng
-// khung, đóng Cài đặt, tắt nút micro) → hủy thu âm. Mỗi lúc chỉ một lượt mở micro / thu / nhận dạng.
+// Chỉ thu khi nút micro đang thu còn trên màn hình: cửa sổ bị ẩn (khay / thu nhỏ), nút biến mất (đổi phòng, đóng khung,
+// đóng Cài đặt, tắt nút micro) → hủy thu âm. Mỗi lúc chỉ một lượt mở micro / thu / nhận dạng.
 (function () {
   const PCA = window.PCA;
   const api = window.api?.giongNoi;
@@ -59,7 +59,8 @@
     nut.classList.toggle("dang-thu", tt === "thu");
     nut.classList.toggle("dang-nhan", tt === "nhan");
     nut.setAttribute("aria-pressed", tt === "thu" ? "true" : "false");
-    nut.toggleAttribute("aria-busy", tt === "mo" || tt === "nhan");
+    if (tt === "mo" || tt === "nhan") nut.setAttribute("aria-busy", "true");
+    else nut.removeAttribute("aria-busy");
     nut.title =
       tt === "thu"
         ? "Đang nghe… bấm để dừng và chuyển thành chữ (Ctrl+M) · Esc để hủy"
@@ -92,12 +93,26 @@
     const v = view.e?.["o-nhap"]?.isConnected ? view : [...(PCA.khung?.values?.() || [])].find((x) => x.phongId === view.phongId && x.e?.["o-nhap"]?.isConnected);
     if (v) return chenVaoO(v, text);
     const chu = vietHoaDauCau(text);
+    // Chép ở tiến trình chính: trình duyệt từ chối chép khi cửa sổ không được chọn (người dùng đã chuyển sang app khác).
     Promise.resolve()
-      .then(() => navigator.clipboard.writeText(chu))
+      .then(() => api.chep({ text: chu }))
+      .then((kq) => {
+        if (!kq?.ok) throw new Error("không chép được");
+      })
       .then(
-        () => PCA.bao("Khung soạn của phòng đã đóng — chữ vừa nói đã được chép, bấm Ctrl+V để dán"),
+        () => baoKhiThay("Khung soạn của phòng đã đóng — chữ vừa nói đã được chép, bấm Ctrl+V để dán"),
         () => PCA.bao(`Khung soạn đã đóng — chữ nhận được: ${chu}`),
       );
+  }
+
+  // Thông báo mà người dùng phải thấy: cửa sổ đang ẩn thì đợi lúc hiện lại.
+  function baoKhiThay(chu) {
+    if (!PCA.cuaSo?.an || !PCA.khiHienLai) return PCA.bao(chu);
+    const f = () => {
+      PCA.khiHienLai.delete(f);
+      PCA.bao(chu);
+    };
+    PCA.khiHienLai.add(f);
   }
 
   // Chèn chữ vào chỗ con trỏ của ô soạn (tự thêm dấu cách hai bên khi cần), báo "input" để ô tự giãn và gợi ý @ cập nhật.
@@ -140,8 +155,17 @@
       if (dangMo === mo && !mo.huy) await batDauThu(dich, mo);
     } finally {
       if (dangMo === mo) dangMo = null;
-      if (thu?.dich.nut !== dich.nut && dangNhan?.nut !== dich.nut) datNhan(dich.nut, "nghi");
+      if (thu?.dich.nut !== dich.nut && dangNhan?.nut !== dich.nut && dangMo?.dich.nut !== dich.nut) datNhan(dich.nut, "nghi");
     }
+  }
+
+  // Hủy lượt đang mở micro ngay: nút về nghỉ, bấm lại được liền; micro mở muộn sẽ bị tắt khi getUserMedia trả về (conMo).
+  function huyMo() {
+    const m = dangMo;
+    if (!m) return;
+    m.huy = true;
+    dangMo = null;
+    datNhan(m.dich.nut, "nghi");
   }
 
   // Lượt đang mở micro còn hiệu lực? (chưa bị Esc / ẩn cửa sổ / mất nút)
@@ -153,7 +177,13 @@
     if (!conMo(dich, mo)) return;
     const m = modelTT(cd.model);
     if (!m?.daTai) {
-      PCA.bao(m?.dangTai ? "Model giọng nói đang tải về — đợi tải xong rồi bấm micro" : "Cần tải model giọng nói về máy trước (một lần) — chọn Tải về trong Cài đặt → Giọng nói");
+      PCA.bao(
+        m?.dangTai
+          ? "Model giọng nói đang tải về — đợi tải xong rồi bấm micro"
+          : m?.daCoByte > 0
+            ? "Model giọng nói mới tải được một phần — chọn Tải tiếp trong Cài đặt → Giọng nói để tải nốt"
+            : "Cần tải model giọng nói về máy trước (một lần) — chọn Tải về trong Cài đặt → Giọng nói",
+      );
       PCA.moCaiDat?.("giong-noi");
       return;
     }
@@ -203,8 +233,8 @@
     thu.henGio = setInterval(() => {
       if (!thu) return;
       if (!thu.dich.nut.isConnected || thu.dich.nut.hidden) {
-        const oKhung = !!thu.dich.view;
-        dungThu(true).then(() => PCA.bao(oKhung ? "Đã hủy thu âm vì khung chat đã đổi phòng hoặc đóng" : "Đã hủy thu âm"));
+        const ly = thu.dich.nut.isConnected ? " vì đã tắt nút micro" : thu.dich.view ? " vì khung chat đã đổi phòng hoặc đóng" : "";
+        dungThu(true).then(() => PCA.bao(`Đã hủy thu âm${ly}`));
         return;
       }
       const giay = Math.floor((performance.now() - thu.batDau) / 1000);
@@ -331,7 +361,7 @@
       if (e.key === "Escape" && (thu || dangMo)) {
         e.preventDefault();
         e.stopPropagation();
-        if (dangMo) dangMo.huy = true;
+        if (dangMo) huyMo();
         if (thu) dungThu(true).then(() => PCA.bao("Đã hủy thu âm"));
         return;
       }
@@ -576,7 +606,7 @@
   // Ẩn cửa sổ lúc đang mở micro / đang thu: hủy; báo khi người dùng quay lại (lúc ẩn không ai thấy thông báo).
   let baoHuyKhiHien = false;
   PCA.khiAnCuaSo?.add(() => {
-    if (dangMo) dangMo.huy = true;
+    if (dangMo) huyMo();
     if (thu) {
       baoHuyKhiHien = true;
       dungThu(true);

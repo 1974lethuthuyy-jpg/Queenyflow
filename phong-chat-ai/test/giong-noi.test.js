@@ -1,6 +1,8 @@
 // Kiểm thử mô-đun nói thay gõ (giong-noi.js, giong-noi-xu-ly.js): danh mục model ghim, cài đặt, kiểm âm thanh, tải model
 // (máy chủ HTTP cục bộ: chuyển hướng như CDN, tải tiếp bằng Range, sai mã kiểm, hủy), bộ nhận dạng (tiến trình giả), và
-// tiến trình nhận dạng thật (nạp model thật nếu có — đặt XTA_THU_MODEL_GIONG_NOI = thư mục dữ liệu app có giong-noi/).
+// tiến trình nhận dạng thật (nạp model thật nếu có — đặt XTA_THU_MODEL_GIONG_NOI = thư mục dữ liệu app có giong-noi/;
+// chạy bằng `node --test test/giong-noi.test.js`, không qua npm test: --test-timeout 60 giây của npm test tính cho cả
+// file và cắt ngang bài thử đoạn nói dài với model thật).
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("node:fs");
@@ -101,6 +103,7 @@ test("catDoan: đoạn ngắn giữ nguyên; đoạn dài cắt liền mạch, k
       noi += k.length;
     }
     assert.equal(noi, pcm.length, "phủ trọn đoạn nói");
+    assert.equal(khuc[0].length / S, { 20: 16.5, 30: 24.5 }[toiDa], `${toiDa}: cắt ở chỗ ngừng muộn nhất trong khúc (khúc dài nhất, không cắt ngang câu)`);
     for (const k of khuc.slice(0, -1)) {
       const cat = (k.byteOffset / 4 + k.length) / S;
       assert.ok(
@@ -109,6 +112,38 @@ test("catDoan: đoạn ngắn giữ nguyên; đoạn dài cắt liền mạch, k
       );
     }
   }
+});
+
+test("catDoan: chỗ ngừng duy nhất nằm ở nửa đầu khúc vẫn được dùng (không cắt ngang câu dài phía sau); không có chỗ ngừng thì cắt ở chỗ nhỏ tiếng nhất", () => {
+  const S = gn.TAN_SO;
+  const nhieu = (n, bienDo = 0.3) => {
+    const p = new Float32Array(n);
+    let x = 7;
+    for (let i = 0; i < n; i += 1) {
+      x = (x * 1103515245 + 12345) % 2147483648;
+      p[i] = (x / 2147483648 - 0.5) * 2 * bienDo;
+    }
+    return p;
+  };
+  // câu ngắn 8 s + ngừng 0,6 s + câu dài 16,4 s: phải cắt trong chỗ ngừng 8–8,6 s
+  let pcm = nhieu(25 * S);
+  pcm.fill(0, 8 * S, 8.6 * S);
+  let cat = gn.catDoan(pcm, 20 * S)[0].length / S;
+  assert.ok(cat >= 8 && cat <= 8.6, `cắt ở ${cat} s`);
+  // hai chỗ ngừng có tiếng ồn nền khác nhau (lặng hẳn): chọn chỗ muộn hơn → khúc dài hơn
+  pcm = nhieu(25 * S);
+  for (let i = 6 * S; i < 6.6 * S; i += 1) pcm[i] *= 0.001;
+  for (let i = 15 * S; i < 15.6 * S; i += 1) pcm[i] *= 0.004;
+  cat = gn.catDoan(pcm, 20 * S)[0].length / S;
+  assert.ok(cat >= 15 && cat <= 15.6, `cắt ở ${cat} s`);
+  // không có chỗ ngừng: cắt ở chỗ nhỏ tiếng nhất (một đoạn 0,5 s nhỏ tiếng ở 12 s), không ngắn hơn 1/4 khúc
+  pcm = nhieu(25 * S);
+  for (let i = 12 * S; i < 12.5 * S; i += 1) pcm[i] *= 0.2;
+  cat = gn.catDoan(pcm, 20 * S)[0].length / S;
+  assert.ok(cat >= 12 && cat <= 12.5, `cắt ở ${cat} s`);
+  // toàn lặng: khúc dài tối đa, không lặp vô tận
+  const lang = gn.catDoan(new Float32Array(45 * S), 20 * S);
+  assert.ok(lang.length >= 3 && lang.every((k) => k.length <= 20 * S && k.length > 0));
 });
 
 test("thuMucDuLieuModel: Windows để model ở %LOCALAPPDATA%\\<tên app> (không Roaming); thiếu biến / hệ khác: thư mục dữ liệu app", () => {
@@ -430,8 +465,9 @@ function ngCanhGia(thuMucApp, { fetchFn = fetch, demTrong } = {}) {
   };
   const { f, ds } = forkGia();
   const moRa = [];
-  gn.dangKy(ngCanh, { fork: f, fetch: fetchFn, electron: { shell: { openExternal: (u) => moRa.push(u) } } });
-  return { goi: (k, yc, sender = "chinh") => xuLy.get(k)({ sender }, yc), guiLen, ngCanh, ds, moRa };
+  const boNhoTam = [];
+  gn.dangKy(ngCanh, { fork: f, fetch: fetchFn, electron: { shell: { openExternal: (u) => moRa.push(u) }, clipboard: { writeText: (t) => boNhoTam.push(t) } } });
+  return { goi: (k, yc, sender = "chinh") => xuLy.get(k)({ sender }, yc), guiLen, ngCanh, ds, moRa, boNhoTam };
 }
 
 test("IPC: người gửi lạ bị từ chối; trạng thái liệt kê model; nhận dạng kiểm model / đã tải / âm thanh; dọn dẹp tắt tiến trình", async () => {
@@ -464,6 +500,15 @@ test("IPC: người gửi lạ bị từ chối; trạng thái liệt kê model;
   const kq = await h.goi("giong-noi:nhan-dang", { id: "pho-base", pcm: new Float32Array(16000) });
   assert.deepEqual([kq.ok, kq.text], [true, "chữ 16000"]);
   assert.equal(await h.goi("giong-noi:cai-vcredist", {}), true);
+  // chép chữ nhận được (phòng đã đóng): làm ở tiến trình chính, giới hạn độ dài, người gửi lạ bị từ chối
+  assert.deepEqual(await h.goi("giong-noi:chep", { text: "xin chào" }), { ok: true });
+  assert.deepEqual(await h.goi("giong-noi:chep", { text: 5 }), { ok: false });
+  assert.deepEqual(await h.goi("giong-noi:chep", { text: "x" }, "la"), { ok: false, loi: "Không được phép." });
+  await h.goi("giong-noi:chep", { text: "a".repeat(30000) });
+  assert.deepEqual(
+    h.boNhoTam.map((t) => t.length),
+    [8, 20000],
+  );
   assert.deepEqual(h.moRa, ["https://aka.ms/vs/17/release/vc_redist.x64.exe"]);
   // Xóa model đang nạp: tắt tiến trình trước.
   assert.deepEqual(await h.goi("giong-noi:xoa", { id: "pho-base" }), { ok: true });

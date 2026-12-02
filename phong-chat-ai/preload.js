@@ -93,6 +93,7 @@ contextBridge.exposeInMainWorld("api", {
     nhanDang: goi("giong-noi:nhan-dang"), // { id, pcm: Float32Array 16 kHz mono, ngonNgu } → { ok, text, ms, ma, loi }
     caiVcredist: goi("giong-noi:cai-vcredist"),
     moQuyenMicro: goi("giong-noi:mo-quyen-micro"),
+    chep: goi("giong-noi:chep"), // { text } — chép chữ nhận được vào bộ nhớ tạm (không cần cửa sổ đang được chọn)
     onTienDo: (cb) => nghe("giong-noi:tien-do", cb),
   },
   // </mo-dun-giong-noi>

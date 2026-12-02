@@ -16,6 +16,8 @@
 //   giong-noi:nhan-dang ({ id, pcm, ngonNgu }) → { ok, text?, ms?, ma?, loi? }   pcm: Float32Array 16 kHz mono
 //   giong-noi:cai-vcredist () → true                mở trang tải Microsoft Visual C++ Redistributable (chính chủ)
 //   giong-noi:mo-quyen-micro () → true              mở Cài đặt Windows → Quyền riêng tư → Micro
+//   giong-noi:chep ({ text }) → { ok }               chép chữ nhận được (phòng đã đóng) vào bộ nhớ tạm — làm ở tiến trình
+//                                                    chính vì trình duyệt từ chối chép khi cửa sổ không được chọn
 // Sự kiện (main → renderer): giong-noi:tien-do { id, daTai, tong, xong?, loi?, huy? }
 //
 // Riêng tư: âm thanh chỉ nằm trong bộ nhớ (renderer → main → tiến trình nhận dạng): không ghi đĩa, không ghi nhật ký,
@@ -302,28 +304,45 @@ function chuanHoaChu(s) {
     .trim();
 }
 
-// Đoạn nói dài: cắt thành các khúc KHÔNG gối nhau, mỗi khúc dài tối đa toiDa mẫu, cắt ở chỗ im nhất (cửa sổ 0,2 giây
-// năng lượng thấp nhất) trong nửa sau của khúc. Mỗi khúc nhận dạng riêng rồi nối chữ — cách gối khúc 30 giây + ghép chuỗi
-// chung của thư viện làm rơi mất cả câu (đo trên giọng đọc tiếng Việt: còn 55–75% số chữ; cắt ở chỗ im: 99–100%).
+// Đoạn nói dài: cắt thành các khúc KHÔNG gối nhau, mỗi khúc dài tối đa toiDa mẫu, cắt ở chỗ ngừng nói. Mỗi khúc nhận
+// dạng riêng rồi nối chữ — cách gối khúc 30 giây + ghép chuỗi chung của thư viện làm rơi mất cả câu (đo trên giọng đọc
+// tiếng Việt: còn 55–75% số chữ; cắt ở chỗ ngừng: 95–100%).
+// Chỗ cắt: xét các cửa sổ 0,2 giây từ 1/4 khúc tới cuối khúc. Có chỗ ngừng (cửa sổ lặng, RMS < 0,01) thì cắt ở chỗ ngừng
+// MUỘN NHẤT gần lặng bằng chỗ lặng nhất (khúc dài nhất mà vẫn không cắt ngang câu); không có thì cắt ở chỗ nhỏ tiếng nhất.
 // Trả về mảng subarray (không chép dữ liệu); đoạn ngắn hơn toiDa trả về nguyên.
 function catDoan(pcm, toiDa) {
   const CUA_SO = Math.round(TAN_SO * 0.2);
   const BUOC = Math.round(TAN_SO * 0.05);
+  const LANG = CUA_SO * 0.01 * 0.01; // năng lượng của cửa sổ có RMS 0,01
   const ra = [];
   let dau = 0;
   while (pcm.length - dau > toiDa) {
-    const tu = dau + Math.floor(toiDa / 2);
+    const tu = dau + Math.max(CUA_SO, Math.floor(toiDa / 4));
     const den = dau + toiDa - CUA_SO; // cửa sổ cuối cùng vẫn nằm trọn trong khúc
-    let cat = dau + toiDa;
+    const nl = [];
     let it = Infinity;
+    let iMin = 0;
     for (let s = tu; s <= den; s += BUOC) {
       let e = 0;
       for (let i = s; i < s + CUA_SO; i += 1) e += pcm[i] * pcm[i];
+      nl.push(e);
       if (e < it) {
         it = e;
-        cat = s + (CUA_SO >> 1);
+        iMin = nl.length - 1;
       }
     }
+    let j = iMin;
+    if (it < LANG) {
+      // gần lặng: dưới 2 lần chỗ lặng nhất, hoặc RMS < 0,0025 (lặng hẳn) — không quá RMS 0,01
+      const nguong = Math.min(LANG, Math.max(it * 2 + 1e-6, LANG / 16));
+      for (let k = nl.length - 1; k > iMin; k -= 1) {
+        if (nl[k] <= nguong) {
+          j = k;
+          break;
+        }
+      }
+    }
+    const cat = tu + j * BUOC + (CUA_SO >> 1);
     ra.push(pcm.subarray(dau, cat));
     dau = cat;
   }
@@ -559,6 +578,12 @@ function dangKy(ngCanh, tuyChon = {}) {
   xuLy("giong-noi:cai-vcredist", () => {
     electron.shell.openExternal("https://aka.ms/vs/17/release/vc_redist.x64.exe");
     return true;
+  });
+
+  xuLy("giong-noi:chep", ({ text }) => {
+    if (typeof text !== "string" || !text) return { ok: false };
+    electron.clipboard.writeText(text.slice(0, 20000));
+    return { ok: true };
   });
 
   xuLy("giong-noi:mo-quyen-micro", () => {

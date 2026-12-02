@@ -237,16 +237,17 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
     Whisper large-v3 turbo (~760 MB) — chính xác nhất, có viết hoa / chấm phẩy, nghe được cả tiếng Anh lẫn trong
     câu (chọn Ngôn ngữ "Tự nhận ngôn ngữ" để nói tiếng khác: app nghe 30 giây đầu để đoán thứ tiếng rồi ghi đúng thứ
     tiếng đó); cần máy mạnh, chậm gần gấp đôi bản small.
-  Model lưu ở %LOCALAPPDATA%\Xóm Trọ AI\giong-noi\ (riêng từng máy); nút "Xóa" để lấy lại chỗ trống. Gỡ app không tự
-  xóa thư mục này — muốn dọn hết thì bấm "Xóa" từng model trước khi gỡ, hoặc xóa thư mục đó.
+  Model lưu ở %LOCALAPPDATA%\Xóm Trọ AI\giong-noi\ (riêng từng máy; máy dùng tiếp thư mục của bản cũ "Phòng chat AI"
+  thì là %LOCALAPPDATA%\Phòng chat AI\giong-noi\); nút "Xóa" để lấy lại chỗ trống. Gỡ app không tự xóa thư mục này —
+  muốn dọn hết thì bấm "Xóa" từng model trước khi gỡ, hoặc xóa thư mục đó.
 - "Thử nói" trong Cài đặt -> Giọng nói: nói thử và xem chữ ngay ở đó. Chọn micro khác ở ô "Micro" (tai nghe, webcam…).
 - Micro bị chặn: Cài đặt Windows -> Quyền riêng tư & bảo mật -> Micro -> bật "Cho phép ứng dụng máy tính truy cập micro"
   (Cài đặt -> Giọng nói có nút mở thẳng trang này).
 - Báo thiếu "Microsoft Visual C++ Redistributable": bộ nhận dạng cần thư viện miễn phí này của Microsoft (đa số máy đã
   có). Bấm nút "Tải Microsoft Visual C++" trong Cài đặt -> Giọng nói, chạy file vừa tải, rồi thử lại.
 - Cửa sổ app bị ẩn xuống khay / thu nhỏ trong lúc đang nghe: app tự hủy lượt thu đó (báo lại khi bạn mở cửa sổ). Đổi
-  phòng / đóng khung chat / đóng Cài đặt trong lúc đang nghe cũng hủy lượt thu — app không bao giờ thu âm khi bạn không
-  nhìn thấy nút micro đang đỏ.
+  phòng / đóng khung chat / đóng Cài đặt / tắt nút micro trong lúc đang nghe cũng hủy lượt thu. Chỉ chuyển sang cửa sổ
+  khác (không thu nhỏ app) thì app VẪN ĐANG NGHE tới khi bạn bấm micro / Ctrl+M / Esc hoặc đủ 2 phút.
 
 
 12. GHI CHÚ
