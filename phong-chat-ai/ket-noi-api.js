@@ -81,8 +81,28 @@ function noiPrompt(p) {
 // chạy nền / SDK): HTTP 403 kèm lời nói về "client" / "official" / "headless"… App KHÔNG giả danh app khác (đổi
 // User-Agent, originator, header…) để lách: chỉ nhận ra và giải thích. Mã "chan-may-khach".
 // "官方" (chính thức) đứng một mình không đủ: lời báo hết hạn mức của trang trung gian hay có "请前往官方…充值".
-const MAU_CHAN_MAY_KHACH =
-  /codex exec|无头|客户端|(?:仅|只)支持[^\n]{0,60}官方|headless|non-interactive|\bclient(?: application)? is not (?:supported|allowed|permitted)|unsupported client|client not (?:supported|allowed)|only (?:supports?|allows?|accepts?)\b[^\n]{0,120}?\bclients?\b/i;
+// Dấu hiệu mạnh (nói thẳng chặn chạy tự động) và câu hạn chế app / công cụ được dùng. Không tính 403 vì IP, vùng, danh
+// sách cho phép hay nạp tiền ("客户端 IP … 白名单", "只支持在官方网站充值", "only allows requests from approved IP ranges")
+// — trừ khi có dấu hiệu mạnh.
+const MAU_CHAN_MANH = /codex exec|无头|headless|non-interactive/i;
+const MAU_CHAN_MAY_KHACH = new RegExp(
+  [
+    MAU_CHAN_MANH.source,
+    "(?:仅|只)(?:支持|允许|限)[^\\n]{0,60}(?:官方|客户端|Claude Code|Codex|Gemini CLI)",
+    "非官方客户端",
+    "不支持[^\\n]{0,20}(?:Claude Code|Codex)[^\\n]{0,20}(?:调用|使用|客户端)",
+    "\\bclient(?: application)? is not (?:supported|allowed|permitted)",
+    "unsupported client",
+    "client not (?:supported|allowed)",
+    "only (?:supports?|allows?|accepts?)\\b[^\\n]{0,80}?\\b(?:official|CLI|Claude Code|Codex)\\b[^\\n]{0,40}?\\b(?:clients?|apps?|tools?)\\b",
+    "can only be used (?:with|by|from|in)\\b[^\\n]{0,40}?(?:Claude Code|Codex|Gemini CLI|official)",
+    "only\\b[^\\n]{0,20}?(?:Claude Code|Codex|Gemini CLI)\\b[^\\n]{0,20}?requests? (?:are|is) (?:allowed|accepted)",
+    "restricted to\\b[^\\n]{0,40}?(?:Claude Code|Codex|Gemini CLI|official (?:apps?|clients?|tools?))",
+  ].join("|"),
+  "i",
+);
+const NGU_CANH_KHAC = /\bIP\b|白名单|地区|地域|\bregions?\b|\bcountr(?:y|ies)\b|充值|余额|\bbalance\b|top.?up|whitelist|allow.?list/i;
+const laChanMayKhach = (t) => MAU_CHAN_MAY_KHACH.test(t) && (MAU_CHAN_MANH.test(t) || !NGU_CANH_KHAC.test(t));
 const la403Cli = (t) => maHttp(403).test(t) || /\b403\s+Forbidden\b/i.test(t);
 // Tên máy (host) để nói cho rõ: địa chỉ API đã lưu, hoặc "url: https://…" trong chính lời báo (Codex CLI kèm url).
 function tenMayChu(baseURL, chu) {
@@ -142,7 +162,7 @@ function phanLoaiLoi(ncc, e, tuyChon = {}) {
   )
     return hetTien();
   // 403 vì máy chủ chỉ nhận app tương tác chính chủ của nó (xét sau hết tiền, trước key sai / không có quyền).
-  if (st === 403 && MAU_CHAN_MAY_KHACH.test(msg)) return loiChanMayKhach(ncc, msg, tuyChon.baseURL);
+  if (st === 403 && laChanMayKhach(msg)) return loiChanMayKhach(ncc, msg, tuyChon.baseURL);
   if (st === 401 || type === "authentication_error" || code === "invalid_api_key") return khoaSai();
   const gioiHan = () => ({ loai: "chuyen", ma: "gioi-han", text: `${ten} đang giới hạn tốc độ (gửi quá nhiều trong thời gian ngắn) — thử lại sau ít phút.${goc}` });
   if (ncc === "google") {
@@ -206,8 +226,8 @@ function phanLoaiLoiCli(ncc, chu, tuyChon = {}) {
   if (/credit balance is too low|insufficient balance|quota exceeded|exceeded your current quota|has reached its spend limit|spend(ing)? (cap|limit)|prepay(ment)? credits|billing_error|exhausted your daily quota|insufficient_quota/i.test(t) || maHttp(402).test(t))
     return { ma: "het-tien", text: `${ten} hết tiền / chạm hạn mức chi tiêu — nạp thêm tại ${NCC[ncc]?.trangNap || "trang của hãng"}.` };
   // 403 vì máy chủ chỉ nhận app tương tác chính chủ (vd. "unexpected status 403 Forbidden: …仅支持…官方…客户端…").
-  if (la403Cli(t) && MAU_CHAN_MAY_KHACH.test(t)) {
-    const dong = t.split(/\r?\n/).find((d) => la403Cli(d) || MAU_CHAN_MAY_KHACH.test(d)) || t;
+  if (la403Cli(t) && laChanMayKhach(t)) {
+    const dong = t.split(/\r?\n/).find((d) => la403Cli(d) || laChanMayKhach(d)) || t;
     // Bỏ phần đầu dòng nhật ký (giờ, mức, tên mô-đun…) trước lời báo lỗi.
     const i = dong.search(/unexpected status \d{3}|\bHTTP\b|API Error|\b403\b/i);
     const { ma, text } = loiChanMayKhach(ncc, i > 0 ? dong.slice(i) : dong, tuyChon.baseURL);

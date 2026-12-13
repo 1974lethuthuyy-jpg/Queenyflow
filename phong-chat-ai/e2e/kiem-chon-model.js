@@ -608,6 +608,82 @@ function duLieuMau() {
     await w.emulateMedia({ forcedColors: "none", reducedMotion: "no-preference" });
   });
 
+  // ---------------------------------------------------------------- lỗi tìm ra ở vòng rà soát 2.5.2 (không quay lại)
+  await buoc("mở hộp Cài đặt (Ctrl+,) khi bảng đang mở: bảng đóng, không giành phím của hộp", async () => {
+    await w.evaluate(() => window.PCA.moPhong("p1"));
+    await ngu(300);
+    await moChip("claude");
+    await phim("Control+,");
+    await w.waitForSelector(".lop-phu .hop", { timeout: 5000 });
+    assert.equal(await dangMo(), false, "bảng chọn model phải đóng khi mở hộp");
+    await phim("Escape");
+    await ngu(250);
+  });
+
+  await buoc("Codex: ←/→ chỉ đổi mức khi tiêu điểm ở thanh trượt (không đổi khi ở 'Kết nối & cài đặt nâng cao…')", async () => {
+    const truoc = (await cd("gpt")).effort;
+    await moChip("gpt");
+    await w.focus(trong("nang-cao"));
+    await phim("ArrowLeft", "ArrowRight", "ArrowLeft");
+    assert.equal((await cd("gpt")).effort, truoc);
+    await dongBang();
+  });
+
+  await buoc("đổi mức quyền phòng: nhãn ở nút model ô soạn ghi / bỏ '· Ultracode' ngay", async () => {
+    await w.evaluate(() => window.PCA.moPhong("p2"));
+    await ngu(300);
+    const nhan = () => w.locator(".khung-phong .cm-nut-soan .cm-nut-chu").textContent();
+    assert.doesNotMatch(await nhan(), /Ultracode/, "💬 Chỉ trò chuyện không ghi Ultracode");
+    await w.selectOption(".khung-phong .chon-quyen", "doc");
+    await ngu(250);
+    assert.match(await nhan(), /Ultracode/, "👁 Chỉ đọc: có Ultracode");
+    await w.selectOption(".khung-phong .chon-quyen", "chat");
+    await ngu(250);
+    assert.doesNotMatch(await nhan(), /Ultracode/);
+    await w.evaluate(() => window.PCA.moPhong("p1"));
+    await ngu(300);
+  });
+
+  await buoc("nhãn 'API→gói' trên nhiều chip: đầu khung 1300–1600px vẫn không chip nào bị cắt", async () => {
+    await w.evaluate(() => {
+      for (const id of ["claude", "gemini", "gpt"]) window.PCA.duLieu.caiDat.ai[id].ketNoi = "tu-dong";
+      window.PCA.capNhatPhong("p1", "dau");
+    });
+    for (const rong of [1300, 1450, 1600]) {
+      await coCuaSo(rong, 900);
+      await ngu(400);
+      const kq = await w.evaluate(() => {
+        const tv = document.querySelector(".khung-phong .thanh-vien");
+        return [tv.scrollWidth, tv.clientWidth];
+      });
+      assert.ok(kq[0] <= kq[1] + 1, `${rong}px: ${kq}`);
+    }
+    await w.evaluate(() => {
+      for (const id of ["claude", "gemini", "gpt"]) window.PCA.duLieu.caiDat.ai[id].ketNoi = "goi";
+      window.PCA.capNhatPhong("p1", "dau");
+    });
+    await coCuaSo(1280, 860);
+    await ngu(300);
+  });
+
+  await buoc("chip dời chỗ khi ẩn / hiện thanh bên (Ctrl+B) lúc bảng đang mở: bảng đi theo chip", async () => {
+    await moChip("deepseek");
+    const lech = () =>
+      w.evaluate(() => {
+        const c = document.querySelector('.khung-phong .chip-tv[data-ai="deepseek"]').getBoundingClientRect();
+        const b = document.querySelector(".cm-bang:not(.cm-phu)").getBoundingClientRect();
+        return Math.round(Math.abs(b.left - c.left));
+      });
+    const dau = await lech();
+    await phim("Control+b");
+    await ngu(500);
+    const sau = await lech();
+    await phim("Control+b");
+    await ngu(400);
+    assert.ok(sau <= dau + 2, `lệch trước ${dau}px, sau ${sau}px`);
+    await dongBang();
+  });
+
   await buoc("không bao giờ ghi effort 'ultracode'; không lỗi trang", async () => {
     const d = await doc();
     assert.notEqual(d.caiDat.ai.claude.effort, "ultracode");

@@ -33,7 +33,8 @@ process.stdin.on("data", (d) => {
   const m = JSON.parse(buf.slice(0, i));
   buf = "";
   const cau = typeof m.message.content === "string" ? m.message.content : "";
-  out({ type: "system", subtype: "init", session_id: sid, model: "claude-opus-5-5", tools: [], ...trangThai(cau, "init") });
+  const model = { sonnet: "claude-sonnet-5-5", haiku: "claude-haiku-5-5" }[lay("--model")] || "claude-opus-5-5";
+  out({ type: "system", subtype: "init", session_id: sid, model, tools: [], ...trangThai(cau, "init") });
   out({ type: "result", subtype: "success", is_error: false, session_id: sid, result: "OK " + JSON.stringify({ args: a, caiDat }), ...trangThai(cau, "ket") });
 });
 process.stdin.on("end", () => process.exit(0));
@@ -47,7 +48,7 @@ const hoi = (them = {}) => {
   return cli
     .hoi({
       id: them.id || "claude",
-      cauHinh: { engine: them.engine || "claude", lenh: claudeGia, model: "", effort: them.effort ?? "high", nhanh: them.nhanh ?? true, ultracode: them.ultracode, thamSoThem: [] },
+      cauHinh: { engine: them.engine || "claude", lenh: claudeGia, model: them.model || "", effort: them.effort ?? "high", nhanh: them.nhanh ?? true, ultracode: them.ultracode, thamSoThem: [] },
       phong: { id: "p-nhanh", quyen: them.quyen || "doc", mayTinh: {}, thuMucThem: [] },
       prompt: them.prompt || "init:on",
       thuMucApp: tam,
@@ -124,4 +125,15 @@ test("Chế độ nhanh đang chạy ('on'), chưa rõ, hoặc không bật tron
       cau,
     );
   }
+});
+
+test("Claude Code thật báo 'off' KHÔNG kèm lý do khi model không có chế độ nhanh (Sonnet / Haiku): ghi chú nói đúng lý do đó", async () => {
+  for (const model of ["sonnet", "haiku"]) {
+    const { ghiChu } = await hoi({ model, prompt: "init:off ket:off" });
+    assert.equal(ghiChu.length, 1, model);
+    assert.match(ghiChu[0], /model này không có chế độ nhanh/, `${model}: ${ghiChu[0]}`);
+  }
+  // Opus báo "off" không lý do: không đoán bừa.
+  const { ghiChu } = await hoi({ prompt: "init:off" });
+  assert.match(ghiChu[0], /chưa rõ lý do/);
 });

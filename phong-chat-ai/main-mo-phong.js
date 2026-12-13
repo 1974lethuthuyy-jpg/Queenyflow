@@ -147,7 +147,7 @@ async function goiAiChoPhong(viec, phongId, { vaiTro, nhanVat, ai, prompt, phien
   if (!goc) return { ok: false, text: `Không biết AI "${id}".` };
   // Model giả lập chỉ áp dụng cho đúng AI đã chọn nó (tránh "haiku" bị gửi cho Codex/Gemini).
   const modelGiaLap = tc.modelGiaLap && (!tc.modelGiaLapAi || tc.modelGiaLapAi === id) ? tc.modelGiaLap : "";
-  const cauHinh = laNhanVat ? { ...goc, thamSoThem: [] } : { ...goc, model: modelGiaLap, effort: tc.effortGiaLap ?? "low", ultracode: false, thamSoThem: [] };
+  const cauHinh = laNhanVat ? { ...goc, thamSoThem: [] } : { ...goc, model: modelGiaLap, effort: tc.effortGiaLap ?? "low", ultracode: false, nhanh: false, thamSoThem: [] };
   const ma = `mp${crypto.randomUUID().replace(/-/g, "")}`;
   viec.dangGoi.add(ma);
   try {

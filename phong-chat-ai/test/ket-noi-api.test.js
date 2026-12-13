@@ -493,6 +493,16 @@ test("403 'chỉ app tương tác chính chủ' (SDK, chữ thường hoặc JSO
   assert.equal(api.phanLoaiLoi("google", { status: 403, message: '{"error":{"status":"PERMISSION_DENIED"}}' }).ma, "khoa-sai");
   // Chữ giống mà không phải 403: không xếp vào đây.
   assert.notEqual(api.phanLoaiLoi("openai", { status: 400, message: "unsupported client" }).ma, "chan-may-khach");
+  // 403 vì IP / vùng / danh sách cho phép / nạp tiền — KHÔNG phải "chỉ nhận app chính chủ" (cả SDK lẫn chữ CLI).
+  for (const m of ["客户端 IP 203.0.113.7 不在该令牌的白名单中", "当前客户端IP所在地区不受支持", "余额不足，本站只支持在官方网站充值", "This key only allows requests from approved IP ranges. Client IP: 1.2.3.4", "Country, region, or territory not supported"]) {
+    assert.notEqual(api.phanLoaiLoi("openai", { status: 403, message: m }).ma, "chan-may-khach", m);
+    assert.notEqual(api.phanLoaiLoiCli("openai", `unexpected status 403 Forbidden: ${m}`)?.ma, "chan-may-khach", m);
+  }
+  // Câu hạn chế nêu tên công cụ (không có chữ 客户端 / client): vẫn nhận ra.
+  for (const m of ["此分组仅支持 Claude Code 使用", "此令牌仅限 Codex CLI 使用", "This key can only be used with the official Codex CLI", "Only Claude Code requests are allowed on this key"]) {
+    assert.equal(api.phanLoaiLoi("openai", { status: 403, message: m }).ma, "chan-may-khach", m);
+    assert.equal(api.phanLoaiLoiCli("anthropic", `API Error: 403 ${m}`)?.ma, "chan-may-khach", m);
+  }
 });
 
 test("403 'chỉ app tương tác chính chủ' (chữ lỗi của Codex CLI): phanLoaiLoiCli → chan-may-khach, tên máy chủ lấy từ url trong lời báo", () => {

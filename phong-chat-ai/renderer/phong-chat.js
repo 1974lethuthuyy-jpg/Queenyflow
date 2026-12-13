@@ -948,6 +948,18 @@
     huy() {
       clearInterval(this.henDongHo);
       this.roSoan?.disconnect();
+      this.roChip?.disconnect();
+    }
+
+    // Đầu khung không đủ chỗ cho các chip đủ nhãn (nhiều nhãn "API→gói", cửa sổ vừa vừa): bớt dần — mức nỗ lực /
+    // Ultracode trước, rồi nhãn kết nối (nhãn đủ vẫn ở title của chip và trong bảng chọn model).
+    gonChip() {
+      const tv = this.e["thanh-vien"];
+      if (!tv?.isConnected) return;
+      tv.classList.remove("gon-1", "gon-2");
+      if (tv.scrollWidth <= tv.clientWidth + 1) return;
+      tv.classList.add("gon-1");
+      if (tv.scrollWidth > tv.clientWidth + 1) tv.classList.add("gon-2");
     }
 
     capNhat(loai) {
@@ -1006,6 +1018,11 @@
       });
       for (const c of cu.values()) c.remove();
       PCA.chonModel.capNhatKhung(this);
+      this.gonChip();
+      if (!this.roChip && window.ResizeObserver) {
+        this.roChip = new ResizeObserver(() => requestAnimationFrame(() => this.gonChip()));
+        this.roChip.observe(tv);
+      }
       const nhieu = PCA.bocCuc.khung.length > 1;
       this.e["nut-dong-khung"].hidden = !nhieu;
       this.e["nut-tach"].hidden = PCA.bocCuc.khung.length >= PCA.TOI_DA_KHUNG;
@@ -1891,6 +1908,8 @@
         p.quyen = moi;
         PCA.luu();
         this.veCongCu();
+        // Nhãn model (chip, nút ở ô soạn) tùy mức quyền: Ultracode chỉ ghi khi phòng có công cụ.
+        for (const v of PCA.khung?.values?.() || []) if (v.phongId === p.id) v.veDau?.();
         PCA.goiMoc(PCA.khiDoiPhong, p, "quyen");
       });
       for (const [ten, k] of [

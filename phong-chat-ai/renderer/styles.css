@@ -5902,3 +5902,12 @@ svg.svg-vong {
     outline-offset: -2px;
   }
 }
+
+/* Đầu khung chật (đo thật trong KhungChat.gonChip): bớt dần nhãn chip để không chip nào bị cắt */
+.thanh-vien.gon-1 .chip-tv :is(.cm-tt-muc, .cm-tt-them) {
+  display: none;
+}
+
+.thanh-vien.gon-2 .chip-tv .tv-ket-noi {
+  display: none;
+}

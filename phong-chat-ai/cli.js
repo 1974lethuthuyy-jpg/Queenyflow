@@ -1114,7 +1114,11 @@ function xetCheDoNhanh(tt, o, phat) {
   // "pending": Claude Code còn đang xét — chờ trạng thái ở result.
   if (lyDo === "pending") return;
   tt.daBaoNhanh = true;
-  const chu = st === "cooldown" ? "chế độ nhanh đang tạm nghỉ sau khi chạm giới hạn tốc độ" : LY_DO_NHANH[lyDo] || (lyDo ? `lý do: ${lyDo}` : "chưa rõ lý do");
+  // Claude Code báo "off" không kèm lý do khi model không có chế độ nhanh (Sonnet, Haiku…): nói đúng lý do đó.
+  if (o.model) tt.modelNhanh = o.model;
+  const khongHoTro = !lyDo && st === "off" && /sonnet|haiku/i.test(String(o.model || tt.modelNhanh || tt.model || ""));
+  const chu =
+    st === "cooldown" ? "chế độ nhanh đang tạm nghỉ sau khi chạm giới hạn tốc độ" : LY_DO_NHANH[khongHoTro ? "model_not_allowed" : lyDo] || (lyDo ? `lý do: ${lyDo}` : "chưa rõ lý do");
   phat({ loai: "ghi-chu", text: `⚡ Chế độ nhanh chưa bật được: ${chu}. Lượt này Claude trả lời ở tốc độ thường.` });
 }
 

@@ -9,6 +9,7 @@
   const ngan = [];
   // lopHop: lớp thêm cho .hop; ben: ngăn điều hướng đặt cạnh phần thân (trang Cài đặt); oDauTien: phần tử nhận focus.
   PCA.moHop = ({ tieuDe, moTa = "", noiDung, rong = 660, nut = [], onDong, khongDongNgoai = false, lop: lopHop = "", ben = null, oDauTien = null }) => {
+    PCA.chonModel?.dong?.({ traTieuDiem: false }); // bảng chọn model không nằm đè lên hộp
     const lop = el("div", "lop-phu");
     const hop = el("div", `hop${lopHop ? ` ${lopHop}` : ""}`);
     hop.style.width = `min(${rong}px, calc(100vw - 32px))`;

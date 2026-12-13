@@ -693,6 +693,8 @@
   function phim(e) {
     if (!moRa) return;
     const a = document.activeElement;
+    // Tiêu điểm đã rời bảng (mở hộp Cài đặt bằng Ctrl+, …): đóng bảng, không giành phím của chỗ khác.
+    if (a && a !== document.body && !moRa.bang.contains(a) && !moRa.phu?.contains(a) && !moRa.neo.contains(a)) return dong({ traTieuDiem: false });
     const trongPhu = !!moRa.phu?.contains(a);
     const vung = trongPhu ? moRa.phu : moRa.bang;
     const k = e.key;
@@ -731,14 +733,15 @@
       chan(e);
       if (a?.dataset?.con) return moPhu(a, true);
       if (doan) return di(vung, 1);
-      if (moRa.kieu === "codex" && !trongPhu) return buocCodex(1);
+      // Thanh trượt Codex: ←/→ chỉ đổi mức khi tiêu điểm ở chính thanh trượt.
+      if (a?.classList?.contains("cm-truot")) return buocCodex(1);
       return;
     }
     if (k === "ArrowLeft") {
       chan(e);
       if (trongPhu) return dongPhu(true);
       if (doan) return di(vung, -1);
-      if (moRa.kieu === "codex") return buocCodex(-1);
+      if (a?.classList?.contains("cm-truot")) return buocCodex(-1);
       return;
     }
     if (k === "Enter" || k === " ") {
@@ -797,11 +800,25 @@
     document.addEventListener("keydown", phim, true);
     window.addEventListener("blur", khiMatFocus);
     window.addEventListener("resize", datViTri);
+    // Nút neo dời chỗ mà không đổi cỡ (ẩn / hiện thanh bên, chia khung…): bảng đi theo.
+    const ban = moRa;
+    const theo = () => {
+      if (moRa !== ban) return;
+      const r = neo.getBoundingClientRect();
+      if (ban.viTriNeo && (r.left !== ban.viTriNeo.left || r.top !== ban.viTriNeo.top)) {
+        datViTri();
+        if (ban.phu) datViTriPhu();
+      }
+      ban.viTriNeo = { left: r.left, top: r.top };
+      ban.raf = requestAnimationFrame(theo);
+    };
+    ban.raf = requestAnimationFrame(theo);
     diDau(moRa.bang);
   }
   function dong({ traTieuDiem = true } = {}) {
     if (!moRa) return;
-    const { neo, bang, phu, ro } = moRa;
+    const { neo, bang, phu, ro, raf } = moRa;
+    cancelAnimationFrame(raf);
     clearTimeout(henPhu);
     moRa = null;
     ro?.disconnect();

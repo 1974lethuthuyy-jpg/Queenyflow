@@ -1173,7 +1173,7 @@ function chayDich({ ma, loai, text, ngonNguCode }) {
       const kq = await dinhTuyen.hoi({
         id: aiId,
         // Dịch: nỗ lực thấp, không Ultracode (như khi Ultracode còn là một mức nỗ lực).
-        cauHinh: { ...goc, model: modelDich || goc.model, effort: "low", ultracode: false, thamSoThem: [] },
+        cauHinh: { ...goc, model: modelDich || goc.model, effort: "low", ultracode: false, nhanh: false, thamSoThem: [] },
         phong: { id: "dich", quyen: "chat" },
         motLan: true,
         prompt,
