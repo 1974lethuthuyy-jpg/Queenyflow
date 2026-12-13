@@ -170,7 +170,7 @@ function tuSnapshotCodex(s, { camel }) {
 
 function hanMucCodexAppServer(cauHinh) {
   return chayNgan(cauHinh, ["app-server"], {
-    dauVao: [{ id: 1, method: "initialize", params: { clientInfo: { name: "ultraconnector", title: "Ultraconnector", version: "2.5.1" } } }],
+    dauVao: [{ id: 1, method: "initialize", params: { clientInfo: { name: "ultraconnector", title: "Ultraconnector", version: "2.5.2" } } }],
     doc(o, gui) {
       if (o.id === 1 && (o.result || o.error)) {
         if (o.error) return { ok: false, loi: o.error.message || "initialize lỗi" };

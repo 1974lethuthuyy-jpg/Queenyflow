@@ -15,7 +15,7 @@ for f in "${DS[@]}"; do
   timeout 1500 xvfb-run -a node "$f" > "$RA/$ten.out" 2>&1
   ma=$?
   [ $ma -ne 0 ] && hong=1
-  echo "$ten exit=$ma $(( $(date +%s) - t0 ))s :: $(grep -E 'TẤT CẢ ĐẠT|HỎNG' "$RA/$ten.out" | tail -1 | cut -c1-160)"
+  echo "$ten exit=$ma $(( $(date +%s) - t0 ))s :: $(grep -E 'TẤT CẢ ĐẠT|HỎNG|KẾT QUẢ|^(PASS|FAIL) [0-9]+\/[0-9]+' "$RA/$ten.out" | tail -1 | cut -c1-160)"
 done
 echo "Chi tiết: $RA"
 exit $hong

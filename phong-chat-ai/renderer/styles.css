@@ -5130,6 +5130,7 @@ svg.svg-vong {
 .hang-tuy-chon .htc-ten {
   font-weight: 600;
   color: var(--chu);
+}
 
 /* ==================================================================== BẢNG CHỌN MODEL KIỂU APP CHÍNH CHỦ (chon-model.js)
    .cm-bang là một .popover (nền, viền, bóng, chất liệu Kính, tắt hiệu ứng khi giảm chuyển động dùng chung) với lề, góc, cỡ
