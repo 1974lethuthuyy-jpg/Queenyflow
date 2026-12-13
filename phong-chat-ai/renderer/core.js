@@ -497,7 +497,8 @@
   };
   PCA.capNhatChamTong = () => {
     const bat = PCA.aiDangBat();
-    const tot = bat.some((id) => PCA.trangThaiAi[id]?.daCai);
+    // AI chạy bằng API key (DeepSeek, hoặc chọn "API key") vẫn trò chuyện được khi chưa cài app chính chủ.
+    const tot = bat.some((id) => PCA.trangThaiAi[id]?.daCai || PCA.engine[PCA.duLieu.caiDat.ai[id]?.engine]?.chiApi || PCA.duLieu.caiDat.ai[id]?.ketNoi === "api");
     const c = $("#cham-tong");
     if (c) c.className = `cham-trang-thai ${tot ? "tot" : bat.length ? "loi" : ""}`;
   };
@@ -510,7 +511,9 @@
     const tenModel = cd.model ? (m ? m[1].split(" — ")[0] : cd.model) : "";
     // "ultracode" không phải mức nỗ lực thường: hiện nhãn đầy đủ "Ultracode (nhiều agent)".
     const effort = cd.effort === "ultracode" ? PCA.TEN_EFFORT?.ultracode || "Ultracode" : cd.effort;
-    return [tenModel, effort].filter(Boolean).join(" · ");
+    // Cách kết nối (Ultraconnector): "API" = trả theo lượng dùng bằng API key; "API→gói" = API trước, hết tiền dùng gói tháng.
+    const ketNoi = eng.chiApi ? "" : cd.ketNoi === "api" ? "API" : cd.ketNoi === "tu-dong" ? "API→gói" : "";
+    return [tenModel, effort, ketNoi].filter(Boolean).join(" · ");
   };
 
   // ---------------------------------------------------------------- nút cuộn xuống cuối

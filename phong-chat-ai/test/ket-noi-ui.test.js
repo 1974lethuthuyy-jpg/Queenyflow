@@ -75,7 +75,7 @@ class PhanTu {
 
 // Nạp core.js + hop-thoai.js, mở hộp Kết nối AI. window.api.kiemTra trả lời khi test gọi traLoi(...).
 // khongEngineDeepseek: bỏ mô tả engine "deepseek" (cli.js chưa có / bản cũ) — thẻ DeepSeek phải tự dùng mặc định.
-function moHop({ nenTang = "win32", claude = {}, deepseek = {}, themApi = {}, khongEngineDeepseek = false } = {}) {
+function moHop({ nenTang = "win32", claude = {}, deepseek = {}, themApi = {}, khongEngineDeepseek = false, xacNhan = () => true } = {}) {
   const taiLieu = new PhanTu("html");
   taiLieu.body = new PhanTu("body");
   taiLieu.documentElement = new PhanTu("html");
@@ -93,7 +93,7 @@ function moHop({ nenTang = "win32", claude = {}, deepseek = {}, themApi = {}, kh
     ...themApi,
   };
   const win = { api, matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {}, innerWidth: 1200, innerHeight: 800 };
-  const ngu = { window: win, document: taiLieu, console, setTimeout, clearTimeout };
+  const ngu = { window: win, document: taiLieu, console, setTimeout, clearTimeout, confirm: (...a) => xacNhan(...a) };
   win.document = taiLieu;
   vm.createContext(ngu);
   for (const f of ["giao-dien-chuan.js", "core.js", "bieu-tuong.js", "hop-thoai.js"]) vm.runInContext(fs.readFileSync(path.join(RENDERER, f), "utf8"), ngu, { filename: f });
@@ -270,4 +270,139 @@ test("Kết nối AI: thiếu mô tả engine của DeepSeek (cli.js cũ) — th
   kiem.traLoi({ daCai: false, phienBan: "", khongThay: true, loi: "" });
   await cho();
   assert.match(ds.querySelector(".trang-thai").textContent, /^Chưa thấy .*trên máy/);
+});
+
+// ---------------------------------------------------------------- Ultraconnector: cách kết nối + API key
+function khoaGia(trangThaiDau = {}) {
+  const goi = [];
+  let tt = { anthropic: { co: false }, openai: { co: false }, google: { co: false }, deepseek: { co: false }, ...trangThaiDau };
+  return {
+    goi,
+    datTrangThai: (o) => (tt = { ...tt, ...o }),
+    api: {
+      trangThai: async () => (goi.push(["trangThai"]), tt),
+      dat: async (o) => {
+        goi.push(["dat", o]);
+        const cuoi = o.khoa.trim().slice(-4);
+        tt = { ...tt, [o.ncc]: { co: true, cuoi } };
+        return { ok: true, cuoi };
+      },
+      xoa: async (o) => (goi.push(["xoa", o]), (tt = { ...tt, [o.ncc]: { co: false } }), { ok: true }),
+      kiemTra: async (o) => (goi.push(["kiemTra", o]), { ok: true, text: "Key dùng được." }),
+      moTrangKhoa: async (ncc) => goi.push(["moTrangKhoa", ncc]),
+    },
+  };
+}
+
+test("Ultraconnector: thẻ Claude mặc định 'Gói tháng' — ẩn khung API key; đổi sang 'API key' lưu ketNoi và hiện khung", async () => {
+  const k = khoaGia();
+  const h = moHop({ themApi: { khoaApi: k.api } });
+  const the = h.the;
+  assert.match(the.html, /class="che-do"/);
+  assert.match(the.html, /value="tu-dong">Tự động — API trước, hết tiền thì dùng gói tháng/);
+  assert.equal(the.querySelector(".che-do").value, "goi");
+  assert.equal(the.querySelector(".che-do").disabled, false);
+  assert.equal(the.querySelector(".khung-api").hidden, true);
+  assert.equal(the.querySelector(".khung-ket-noi").hidden, false);
+  await the.querySelector(".che-do").kichHoat("change", { target: { value: "api" } });
+  await cho();
+  assert.equal(h.PCA.duLieu.caiDat.ai.claude.ketNoi, "api");
+  assert.equal(the.querySelector(".khung-api").hidden, false);
+  assert.match(the.querySelector(".tt-khoa").textContent, /^Chưa có key Claude API \(Anthropic\)/);
+  assert.match(the.querySelector(".ghi-api").textContent, /Hết tiền thì AI báo lỗi/);
+  await the.querySelector(".che-do").kichHoat("change", { target: { value: "tu-dong" } });
+  assert.match(the.querySelector(".ghi-api").textContent, /tự trả lời bằng gói tháng/);
+  assert.equal(h.PCA.nhanModel("claude"), "API→gói", "chip model ghi rõ cách kết nối");
+  h.PCA.duLieu.caiDat.ai.claude.ketNoi = "api";
+  h.PCA.duLieu.caiDat.ai.claude.model = "fable";
+  assert.match(h.PCA.nhanModel("claude"), / · API$/);
+  h.PCA.duLieu.caiDat.ai.claude.ketNoi = "goi";
+  assert.doesNotMatch(h.PCA.nhanModel("claude"), /API/);
+});
+
+test("Ultraconnector: Lưu key gửi đúng nhà cung cấp, XÓA ô nhập ngay (key không nằm lại trong giao diện), hiện 4 ký tự cuối", async () => {
+  const k = khoaGia();
+  const h = moHop({ claude: { ketNoi: "api" }, themApi: { khoaApi: k.api } });
+  const the = h.the;
+  const o = the.querySelector(".o-khoa");
+  o.value = "  sk-ant-api03-THU-NGHIEM-abcd  ";
+  await the.querySelector(".luu-khoa").kichHoat("click");
+  await cho();
+  assert.equal(o.value, "", "ô nhập bị xóa ngay khi bấm Lưu");
+  const dat = k.goi.find((x) => x[0] === "dat");
+  assert.equal(dat[1].ncc, "anthropic");
+  assert.equal(dat[1].khoa, "  sk-ant-api03-THU-NGHIEM-abcd  ", "chuẩn hóa để tiến trình chính làm (khoa-api.js)");
+  assert.match(the.querySelector(".ket-qua-khoa").textContent, /Đã lưu key …abcd/);
+  assert.match(the.querySelector(".tt-khoa").textContent, /Đã lưu key Claude API \(Anthropic\) …abcd/);
+  assert.equal(the.querySelector(".kiem-khoa").hidden, false);
+  assert.equal(the.querySelector(".xoa-khoa").hidden, false);
+  // Ô trống: không gọi tiến trình chính.
+  await the.querySelector(".luu-khoa").kichHoat("click");
+  assert.equal(k.goi.filter((x) => x[0] === "dat").length, 1);
+  assert.match(the.querySelector(".ket-qua-khoa").textContent, /Chưa dán API key/);
+  await the.querySelector(".kiem-khoa").kichHoat("click");
+  assert.deepEqual(k.goi.find((x) => x[0] === "kiemTra")[1], { ncc: "anthropic" });
+  await the.querySelector(".lay-khoa").kichHoat("click");
+  assert.deepEqual(k.goi.find((x) => x[0] === "moTrangKhoa"), ["moTrangKhoa", "anthropic"]);
+});
+
+test("Ultraconnector: key đang tạm ngưng (hết tiền) hiện giờ mở lại; Gemini (agy) dùng key Google, GPT dùng key OpenAI", async () => {
+  const k = khoaGia({ anthropic: { co: true, cuoi: "wxyz", tamNgung: { ma: "het-tien", den: Date.now() + 30 * 60_000 } } });
+  const h = moHop({ claude: { ketNoi: "tu-dong" }, themApi: { khoaApi: k.api } });
+  await cho();
+  assert.match(h.the.querySelector(".tt-khoa").textContent, /…wxyz · đang tạm ngưng tới .* \(hết tiền\)/);
+  assert.match(h.the.querySelector(".tt-khoa").className, /loi/);
+  const [, gem, gpt] = h.dsThe;
+  h.PCA.duLieu.caiDat.ai.gemini.ketNoi = "api";
+  await gem.querySelector(".che-do").kichHoat("change", { target: { value: "api" } });
+  gem.querySelector(".o-khoa").value = "AIzaSyTHU-NGHIEM-1234567";
+  await gem.querySelector(".luu-khoa").kichHoat("click");
+  assert.equal(k.goi.filter((x) => x[0] === "dat").at(-1)[1].ncc, "google");
+  assert.match(gem.querySelector(".ghi-api").textContent, /Google AI Studio/);
+  await gpt.querySelector(".che-do").kichHoat("change", { target: { value: "api" } });
+  gpt.querySelector(".o-khoa").value = "sk-proj-THU-NGHIEM-5678";
+  await gpt.querySelector(".luu-khoa").kichHoat("click");
+  assert.equal(k.goi.filter((x) => x[0] === "dat").at(-1)[1].ncc, "openai");
+});
+
+test("Ultraconnector: DeepSeek chỉ có 'API key' (ô chọn bị khóa), không có nút Đăng nhập / Mở terminal; chưa cài Claude Code không báo lỗi đỏ", async () => {
+  const k = khoaGia();
+  const h = moHop({ deepseek: { batDau: true }, themApi: { khoaApi: k.api } });
+  const ds = h.dsThe[3];
+  assert.equal(ds.querySelector(".che-do").value, "api");
+  assert.equal(ds.querySelector(".che-do").disabled, true);
+  assert.equal(ds.querySelector(".khung-api").hidden, false);
+  assert.equal(ds.querySelector(".dang-nhap").hidden, true);
+  assert.equal(ds.querySelector(".mo-terminal").hidden, true);
+  assert.match(ds.querySelector(".ghi-api").textContent, /Claude Code/);
+  await cho();
+  assert.match(ds.querySelector(".tt-khoa").textContent, /Chưa có key DeepSeek API/);
+  h.dangCho.find((x) => x.id === "deepseek").traLoi({ daCai: false, phienBan: "", khongThay: true, loi: "" });
+  await cho();
+  const tt = ds.querySelector(".trang-thai");
+  assert.match(tt.textContent, /^Claude Code: chưa có trên máy — chỉ cần cho phòng có công cụ/);
+  assert.equal(tt.className, "trang-thai chu-mo");
+  assert.equal(h.PCA.nhanModel("deepseek"), "", "DeepSeek luôn là API: chip không cần ghi thêm");
+  // Claude ở chế độ gói tháng: nút Đăng nhập vẫn hiện.
+  assert.equal(h.the.querySelector(".dang-nhap").hidden, false);
+});
+
+test("Ultraconnector: Xóa key hỏi xác nhận; bấm Hủy thì không xóa, đồng ý thì xóa đúng nhà cung cấp", async () => {
+  const k = khoaGia({ openai: { co: true, cuoi: "9999" } });
+  let traLoiXacNhan = false;
+  const cauHoi = [];
+  const h = moHop({ themApi: { khoaApi: k.api }, xacNhan: (c) => (cauHoi.push(c), traLoiXacNhan) });
+  const gpt = h.dsThe[2];
+  await gpt.querySelector(".che-do").kichHoat("change", { target: { value: "api" } });
+  await cho();
+  assert.equal(gpt.querySelector(".xoa-khoa").hidden, false);
+  await gpt.querySelector(".xoa-khoa").kichHoat("click");
+  assert.equal(k.goi.filter((x) => x[0] === "xoa").length, 0);
+  assert.match(cauHoi[0], /Xóa key OpenAI API/);
+  traLoiXacNhan = true;
+  await gpt.querySelector(".xoa-khoa").kichHoat("click");
+  await cho();
+  assert.deepEqual(k.goi.find((x) => x[0] === "xoa")[1], { ncc: "openai" });
+  assert.match(gpt.querySelector(".tt-khoa").textContent, /^Chưa có key OpenAI API/);
+  assert.equal(gpt.querySelector(".xoa-khoa").hidden, true);
 });

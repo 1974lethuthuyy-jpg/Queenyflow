@@ -79,3 +79,23 @@ test("Lời nhắn Chia agent nói cách DeepSeek chia agent (công cụ Agent c
   const p = PCA.chuanHoaPhong({ id: "x", ten: "t", quyen: "sua", chiaAgent: true });
   assert.match(PCA.taoPromptChat(p, "deepseek", "day-du"), /\(Claude: the Agent tool, or the Workflow tool for larger orchestrations; DeepSeek: the Agent tool; Codex: spawn_agent; Antigravity: subagents\)/);
 });
+
+test("promptApi (Ultraconnector): chỉ gửi ở phòng 💬 Chỉ trò chuyện khi AI dùng API key; tách lời dặn / từng tin / câu chốt", () => {
+  const PCA = napPhongChat();
+  PCA.engine = { deepseek: { chiApi: true }, claude: {}, codex: {}, agy: {} };
+  const p = PCA.chuanHoaPhong({ id: "x", ten: "t" });
+  p.tinNhan.push({ tu: "nguoi", text: "Chào cả nhà" }, { tu: "claude", text: "Chào An" }, { tu: "gpt", text: "hỏng", loi: true }, { tu: "nguoi", text: "@deepseek nói gì đi" });
+  // Claude đang dùng gói tháng: không cần promptApi.
+  assert.equal(PCA.taoPromptApi(p, "claude"), null);
+  PCA.duLieu.caiDat.ai.claude.ketNoi = "tu-dong";
+  const pa = thuan(PCA.taoPromptApi(p, "claude"));
+  assert.match(pa.heThong, /^You are Claude, an AI assistant/);
+  assert.doesNotMatch(pa.heThong, /Conversation so far/);
+  assert.deepEqual(pa.lichSu, ["[An]: Chào cả nhà", "[Claude]: Chào An", "[An]: @deepseek nói gì đi"], "bỏ tin lỗi, mỗi tin một khối");
+  assert.equal(pa.cuoi, "Now write Claude's next message.");
+  // DeepSeek luôn là API.
+  assert.equal(thuan(PCA.taoPromptApi(p, "deepseek")).cuoi, "Now write DeepSeek's next message.");
+  // Phòng có công cụ: chạy app CLI bằng key (có phiên) — không dùng promptApi.
+  p.quyen = "sua";
+  assert.equal(PCA.taoPromptApi(p, "deepseek"), null);
+});

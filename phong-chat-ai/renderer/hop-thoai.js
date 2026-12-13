@@ -137,6 +137,15 @@
       the.innerHTML = `<div class="the-ai-dau">${PCA.avatar(id)}<div class="the-ai-ten"><div class="ten">${AI[id].ten}</div><div class="trang-thai">Đang kiểm tra…</div></div>
           <label class="cong-tac" title="Bật/tắt ${AI[id].ten}"><input type="checkbox" class="bat" ${c.batDau ? "checked" : ""}><span></span></label></div>
         ${dsEngine.length > 1 ? `<label class="hang-engine">Công cụ <select class="chon-engine">${dsEngine.map((k) => `<option value="${k}" ${k === c.engine ? "selected" : ""}>${maHoa(PCA.engine[k]?.ten || k)}${k === "agy" ? " — Google AI Pro/Ultra cá nhân" : k === "gemini-cli" ? " — Code Assist / doanh nghiệp" : ""}</option>`).join("")}</select></label>` : ""}
+        <div class="khung-ket-noi">
+          <label class="hang-ket-noi">Kết nối <select class="che-do"><option value="goi">Gói tháng — qua app chính chủ</option><option value="api">API key — trả theo lượng dùng</option><option value="tu-dong">Tự động — API trước, hết tiền thì dùng gói tháng</option></select></label>
+          <div class="khung-api" hidden>
+            <div class="dong-khoa"><span class="tt-khoa chu-mo">Đang đọc…</span><button type="button" class="nut-lien-ket lay-khoa">Lấy API key ↗</button></div>
+            <div class="nhap-khoa"><input type="password" class="o-khoa" autocomplete="off" spellcheck="false" aria-label="API key"><button type="button" class="nut-phu luu-khoa">Lưu key</button><button type="button" class="nut-phu kiem-khoa" hidden>Kiểm tra key</button><button type="button" class="nut-phu xoa-khoa" hidden>Xóa key</button></div>
+            <div class="ket-qua-khoa" role="status" hidden></div>
+            <p class="ghi-api chu-mo"></p>
+          </div>
+        </div>
         <div class="hang-model"><label>Model <select class="chon-model"></select></label><label>Nỗ lực <select class="chon-effort"></select></label></div>
         <input class="model-khac" placeholder="Tên model tự gõ" hidden>
         <div class="ghi-ultracode" hidden></div>
@@ -160,6 +169,97 @@
         q(".lenh").placeholder = eng.lenh || "";
       };
       veModel();
+      // ---------- Cách kết nối + API key (Ultraconnector). Key chỉ đi một chiều vào tiến trình chính (mã hóa bằng Windows):
+      // ô nhập luôn được xóa sau khi bấm Lưu, giao diện chỉ thấy 4 ký tự cuối.
+      const TEN_NCC = { anthropic: "Claude API (Anthropic)", openai: "OpenAI API", google: "Gemini API (Google AI Studio)", deepseek: "DeepSeek API" };
+      const MAU_KHOA = { anthropic: "sk-ant-…", openai: "sk-…", google: "AIza…", deepseek: "sk-…" };
+      const nccCua = () => PCA.engine[c.engine]?.ncc || null;
+      const chiApi = () => !!PCA.engine[c.engine]?.chiApi;
+      const cheDo = () => (chiApi() ? "api" : ["goi", "api", "tu-dong"].includes(c.ketNoi) ? c.ketNoi : "goi");
+      let lanKhoa = 0;
+      const veKhoa = async () => {
+        const ncc = nccCua();
+        if (!ncc || !window.api.khoaApi) return;
+        const so = ++lanKhoa;
+        const tt = await window.api.khoaApi.trangThai().catch(() => null);
+        if (so !== lanKhoa || !the.isConnected) return;
+        const k = tt?.[ncc] || { co: false };
+        const o = q(".tt-khoa");
+        const tn = k.tamNgung ? ` · đang tạm ngưng tới ${new Date(k.tamNgung.den).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })} (${k.tamNgung.ma === "khoa-sai" ? "key không dùng được" : "hết tiền"})` : "";
+        o.textContent = k.co ? `🔑 Đã lưu key ${TEN_NCC[ncc]} …${k.cuoi || ""}${tn}` : `Chưa có key ${TEN_NCC[ncc]}`;
+        o.className = `tt-khoa ${k.co ? (k.tamNgung ? "loi" : "tot") : "chu-mo"}`;
+        q(".kiem-khoa").hidden = !k.co;
+        q(".xoa-khoa").hidden = !k.co;
+        q(".o-khoa").placeholder = k.co ? "Dán key mới để thay" : `Dán API key (${MAU_KHOA[ncc]}) rồi bấm Lưu key`;
+      };
+      const veKetNoi = () => {
+        const ncc = nccCua();
+        const e = PCA.engine[c.engine] || {};
+        const cdo = cheDo();
+        const sel = q(".che-do");
+        q(".khung-ket-noi").hidden = !ncc;
+        sel.value = cdo;
+        sel.disabled = chiApi();
+        for (const op of sel.querySelectorAll("option")) op.hidden = chiApi() && op.value !== "api";
+        q(".khung-api").hidden = cdo === "goi";
+        const tenCc = e.ten || "app";
+        q(".ghi-api").textContent = chiApi()
+          ? "💬 Chỉ trò chuyện: gọi API DeepSeek trực tiếp. Phòng có công cụ (đọc / sửa file, 🌐 trình duyệt…): chạy Claude Code (bấm Cài đặt nếu chưa có) trỏ tới DeepSeek bằng key này — không dùng đăng nhập Claude của bạn."
+          : `💬 Chỉ trò chuyện: gọi API trực tiếp (không cần ${tenCc}). Phòng có công cụ: chạy ${tenCc} bằng key này — vẫn đủ công cụ, agent con, 🌐 trình duyệt.${
+              cdo === "tu-dong" ? ` API hết tiền / key hỏng thì lượt đó tự trả lời bằng gói tháng (đăng nhập ${tenCc}).` : " Hết tiền thì AI báo lỗi (không tự dùng gói tháng)."
+            }${ncc === "google" ? " Key lấy ở Google AI Studio (không phải gói Google AI Ultra)." : ""}`;
+        q(".dang-nhap").hidden = !e.coDangNhap;
+        q(".mo-terminal").hidden = chiApi();
+        if (cdo !== "goi") veKhoa();
+      };
+      veKetNoi();
+      q(".che-do").addEventListener("change", (e) => {
+        c.ketNoi = e.target.value;
+        luu();
+        veKetNoi();
+        kiemTra();
+      });
+      const baoKhoa = (ok, chu) => {
+        const o = q(".ket-qua-khoa");
+        o.hidden = false;
+        o.className = `ket-qua-khoa ${ok ? "tot" : "loi"}`;
+        o.textContent = `${ok ? "✅" : "⚠️"} ${chu}`;
+      };
+      const luuKhoa = async () => {
+        const o = q(".o-khoa");
+        const khoa = o.value;
+        o.value = "";
+        if (!khoa.trim()) return baoKhoa(false, "Chưa dán API key.");
+        const nut = q(".luu-khoa");
+        nut.disabled = true;
+        const kq = await window.api.khoaApi.dat({ ncc: nccCua(), khoa }).catch((e) => ({ ok: false, loi: String(e?.message || e) }));
+        nut.disabled = false;
+        baoKhoa(kq.ok, kq.ok ? `Đã lưu key …${kq.cuoi} (mã hóa bằng tài khoản Windows của bạn). Bấm Kiểm tra key hoặc Thử kết nối.` : kq.loi);
+        veKhoa();
+      };
+      q(".luu-khoa").addEventListener("click", luuKhoa);
+      q(".o-khoa").addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          luuKhoa();
+        }
+      });
+      q(".kiem-khoa").addEventListener("click", async () => {
+        const nut = q(".kiem-khoa");
+        nut.disabled = true;
+        baoKhoa(true, "Đang kiểm tra key…");
+        const kq = await window.api.khoaApi.kiemTra({ ncc: nccCua() }).catch((e) => ({ ok: false, text: String(e?.message || e) }));
+        nut.disabled = false;
+        baoKhoa(kq.ok, kq.text);
+        veKhoa();
+      });
+      q(".xoa-khoa").addEventListener("click", async () => {
+        if (!confirm(`Xóa key ${TEN_NCC[nccCua()]} khỏi máy này? (AI khác dùng chung nhà cung cấp này cũng mất key)`)) return;
+        await window.api.khoaApi.xoa({ ncc: nccCua() });
+        baoKhoa(true, "Đã xóa key.");
+        veKhoa();
+      });
+      q(".lay-khoa").addEventListener("click", () => window.api.khoaApi.moTrangKhoa(nccCua()));
       q(".lenh").value = c.lenh || "";
       q(".tham-so").value = c.thamSoThem?.length ? JSON.stringify(c.thamSoThem) : "";
       // Ultracode (chỉ Claude Code): ghi chú + hỏi Claude Code xem tài khoản/model này có bật được không (không tốn lượt).
@@ -219,6 +319,11 @@
         else if (!kq.daCai && kq.khongThay !== false && !c.lenh && window.api.nenTang === "win32")
           tt.title = `${tenCc} cài trong WSL thì app (chạy trên Windows) không dùng được — bấm Cài đặt để cài thêm bản Windows.`;
         tt.className = `trang-thai ${kq.daCai ? "tot" : "loi"}`;
+        // Chỉ API key / DeepSeek: chưa cài app chỉ ảnh hưởng phòng có công cụ — 💬 Chỉ trò chuyện vẫn chạy bằng API.
+        if (!kq.daCai && cheDo() === "api") {
+          tt.textContent = `${chiApi() ? "Claude Code" : tenCc}: chưa có trên máy — chỉ cần cho phòng có công cụ (bấm Cài đặt). 💬 Chỉ trò chuyện chạy bằng API ngay.`;
+          tt.className = "trang-thai chu-mo";
+        } else if (kq.daCai && chiApi()) tt.textContent = `Claude Code ${kq.phienBan} — dùng cho phòng có công cụ`;
         q(".chon-file").hidden = !!kq.daCai;
         q(".chon-file").title = `Đã cài ${tenCc} ở chỗ app không tự tìm ra? Chỉ cho app file ${tenFile}`;
         veUltracode(true);
@@ -249,6 +354,7 @@
         q(".lenh").value = "";
         await PCA.luuNgay();
         veModel();
+        veKetNoi();
         luu();
         veUltracode(false);
         kiemTra();
@@ -308,7 +414,8 @@
         await PCA.luuNgay();
         const kq = await window.api.hoi({ id, maYeuCau: maMoi(), phong: { id: "thu", quyen: "chat" }, promptDayDu: "Reply with exactly one short Vietnamese sentence saying hello and naming the model you are." });
         // Lời giải thích lỗi viết kiểu Markdown (**Cài đặt**): in đậm cho đúng, phần còn lại là chữ thường.
-        kq0.innerHTML = kq.ok ? `✅ ${maHoa(kq.text)}${kq.model ? ` (${maHoa(kq.model)})` : ""}` : `⚠️ ${chuDam(kq.text)}`;
+        kq0.innerHTML = kq.ok ? `✅ ${maHoa(kq.text)}${kq.model ? ` (${maHoa(kq.model)})` : ""}${kq.thongBao ? `<br>${maHoa(kq.thongBao)}` : ""}` : `⚠️ ${chuDam(kq.text)}`;
+        if (nccCua()) veKhoa();
         nut.disabled = false;
         kiemTra();
       });

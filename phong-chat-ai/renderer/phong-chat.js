@@ -162,6 +162,28 @@
     return [...dong, "", "Conversation so far (oldest first):", ds.join("\n\n"), "", `Now write ${AI[id].ten}'s next message.`].join("\n");
   }
 
+  // Đường API key ở phòng 💬 Chỉ trò chuyện (Ultraconnector): không có phiên app — mỗi lượt gửi toàn bộ lịch sử, tách
+  // thành khối (lời dặn hệ thống / từng tin cũ / câu chốt) để API của Claude cache phần đầu giữa các lượt.
+  function canPromptApi(p, id) {
+    if ((p.quyen || "chat") !== "chat") return false;
+    const cd = PCA.duLieu.caiDat.ai[id] || {};
+    return !!PCA.engine[cd.engine]?.chiApi || cd.ketNoi === "api" || cd.ketNoi === "tu-dong";
+  }
+  function taoPromptApi(p, id) {
+    const { dong, tenNguoi } = boiCanh(p, id);
+    const ds = [];
+    let tong = 0;
+    for (let i = p.tinNhan.length - 1; i >= 0 && ds.length < 40; i--) {
+      const t = p.tinNhan[i];
+      if (t.loi) continue;
+      const d = dongLichSu(t, tenNguoi);
+      tong += d.length;
+      if (tong > 60000) break;
+      ds.unshift(d);
+    }
+    return { heThong: dong.join("\n"), lichSu: ds, cuoi: `Now write ${AI[id].ten}'s next message.` };
+  }
+
   function lamSachTraLoi(text, id) {
     return String(text ?? "")
       .replace(new RegExp(`^\\s*\\[?${AI[id].ten}\\]?\\s*:\\s*`, "i"), "")
@@ -573,6 +595,7 @@
         },
         promptDayDu: taoPrompt(p, id, "day-du"),
         promptTiep: coPhien ? taoPrompt(p, id, "tiep", phien.den) : null,
+        promptApi: canPromptApi(p, id) ? taoPromptApi(p, id) : null,
       });
     } finally {
       PCA.yeuCau.delete(run.ma);
@@ -619,9 +642,12 @@
         if (kq?.thongBao && p.thongBaoDaHien[id] !== kq.thongBao) {
           tin.thongBao = kq.thongBao;
           if (!tin.loi) p.thongBaoDaHien[id] = kq.thongBao;
-        } else if (kq?.ultracode === true) delete p.thongBaoDaHien[id];
+        } else if (kq?.ultracode === true || (kq?.ok && kq.duongKetNoi === "api")) delete p.thongBaoDaHien[id];
         p.tinNhan.push(tin);
         if (kq?.ok && kq.phien) p.phien[id] = { id: kq.phien, den: p.tinNhan.length, thuMuc: p.thuMuc || null };
+        // Trả lời bằng API trực tiếp (không có phiên app): phiên app cũ không biết lượt này — lần sau chạy bằng app thì gửi
+        // lại toàn bộ lịch sử phòng thay vì nối phiên (nối phiên bỏ qua tin của chính AI này).
+        else if (kq?.ok && kq.duongKetNoi === "api" && p.phien?.[id]) delete p.phien[id];
         PCA.luu();
         PCA.capNhatPhong(phongId, "tin");
         if (tin.loi) continue;
@@ -1891,5 +1917,6 @@
 
   PCA.lop.KhungChat = KhungChat;
   PCA.taoPromptChat = taoPrompt; // cho kiểm thử
+  PCA.taoPromptApi = (p, id) => (canPromptApi(p, id) ? taoPromptApi(p, id) : null); // cho kiểm thử
   PCA.timNhac = timNhac; // cho kiểm thử
 })();

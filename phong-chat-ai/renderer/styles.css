@@ -390,6 +390,7 @@ input:not([type]),
 input[type="number"],
 input[type="text"],
 input[type="search"],
+input[type="password"],
 textarea {
   background: var(--nen-the);
   border: 1px solid var(--vien);
@@ -407,7 +408,8 @@ select {
 select:hover,
 input:not([type]):hover,
 input[type="number"]:hover,
-input[type="text"]:hover {
+input[type="text"]:hover,
+input[type="password"]:hover {
   border-color: var(--vien-dam);
 }
 
@@ -2994,6 +2996,7 @@ label.hang-bat {
 }
 
 .hang-engine,
+.hang-ket-noi,
 .hang-model label,
 .nang-cao label,
 .cai-dat-chung label,
@@ -3027,6 +3030,80 @@ label.hang-bat {
   border-radius: var(--bo-md);
   padding: 8px 12px;
   white-space: pre-wrap;
+}
+
+/* Ultraconnector: cách kết nối (gói tháng / API key / tự động) + ô API key trong thẻ Kết nối AI */
+.khung-ket-noi {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.khung-ket-noi[hidden],
+.khung-api[hidden] {
+  display: none;
+}
+
+.khung-api {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid var(--vien);
+  background: var(--nen-noi);
+  border-radius: var(--bo-md);
+  padding: 10px 12px;
+}
+
+.dong-khoa {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: var(--co-ui-sm);
+}
+
+.tt-khoa {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.nhap-khoa {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.nhap-khoa .o-khoa {
+  flex: 1 1 220px;
+  min-width: 0;
+  font-family: var(--font-ma, ui-monospace, monospace);
+}
+
+.nut-lien-ket {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--nhan-chu-nhe, var(--nhan));
+  font-size: var(--co-ui-sm);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ket-qua-khoa {
+  font-size: var(--co-ui-sm);
+  overflow-wrap: anywhere;
+}
+
+.ket-qua-khoa.loi {
+  color: var(--vang);
+}
+
+.ghi-api {
+  margin: 0;
+  font-size: var(--co-ui-sm);
+  line-height: 1.45;
 }
 
 /* Ultracode (Claude): ghi chú + kết quả hỏi Claude Code trong thẻ Kết nối AI */
