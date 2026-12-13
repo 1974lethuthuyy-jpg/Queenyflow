@@ -1,16 +1,20 @@
-XÓM TRỌ AI 2.4 — HƯỚNG DẪN
-===========================
+XÓM TRỌ AI 2.5 · ULTRACONNECTOR — HƯỚNG DẪN
+===========================================
 
-Bạn, Claude, Gemini và GPT trong cùng một app. Dùng công cụ chính chủ của từng hãng, đăng nhập bằng
-TÀI KHOẢN GÓI THÁNG của bạn (không cần API key):
-  - Claude  → Claude Code         (gói Claude Pro / Max)
-  - Gemini  → Antigravity CLI     (gói Google AI Pro / Ultra cá nhân)  — hoặc Gemini CLI (tài khoản Code Assist/doanh nghiệp)
-  - GPT     → Codex CLI           (ChatGPT Plus / Pro)
+Bạn, Claude, Gemini, GPT và DeepSeek trong cùng một app. Mỗi AI kết nối theo một trong ba cách (chọn trong
+Kết nối AI, xem mục 2b):
+  - Gói tháng  — công cụ chính chủ của hãng, đăng nhập TÀI KHOẢN GÓI THÁNG của bạn (như các bản trước):
+      Claude  → Claude Code         (gói Claude Pro / Max / Ultra)
+      Gemini  → Antigravity CLI     (gói Google AI Pro / Ultra cá nhân)  — hoặc Gemini CLI (Code Assist/doanh nghiệp)
+      GPT     → Codex CLI           (ChatGPT Plus / Pro)
+  - API key    — trả tiền theo lượng dùng bằng API key của hãng (Claude API, OpenAI API, Gemini API).
+  - Tự động    — dùng API key trước; API hết tiền / key hỏng thì lượt đó TỰ trả lời bằng gói tháng.
+  - DeepSeek   — chỉ có API key (DeepSeek không có gói tháng); phòng có công cụ chạy bằng Claude Code.
 
 
 1. CÀI ĐẶT & MỞ APP
 -------------------
-- Nhấp đúp "Xom-Tro-AI-Setup-2.4.0.exe": app tự cài (không cần quyền quản trị), tạo biểu tượng "Xóm Trọ AI"
+- Nhấp đúp "Xom-Tro-AI-Setup-2.5.0.exe": app tự cài (không cần quyền quản trị), tạo biểu tượng "Xóm Trọ AI"
   ngoài Desktop và trong menu Start, cài xong tự mở. Lần sau mở bằng biểu tượng đó.
 - Windows báo "Windows protected your PC": bấm "More info" -> "Run anyway" (app chưa có chữ ký số).
 - App cài vào %LOCALAPPDATA%\Programs\xom-tro-ai\. Thư mục "kich-ban-mau" trong đó có sẵn các file kịch bản
@@ -52,7 +56,47 @@ Mỗi AI: trên thẻ của AI đó bấm lần lượt các nút "Cài đặt",
   Model và mức nỗ lực dùng được tùy gói: báo "model đang chọn không dùng được" thì chọn Model "Mặc định của gói"
   (luôn dùng được) hoặc model khác mà dòng "Công cụ báo" liệt kê. Model không cho chọn mức nỗ lực (vd. Gemini 4 Neon ở
   gói cá nhân) thì app tự chạy với mức mặc định của model và báo một lần.
+- DeepSeek (thẻ cuối): chỉ cần dán API key DeepSeek (mục 2b) là trò chuyện được. Phòng có công cụ (👁 / ✏️ / ⚡)
+  chạy Claude Code trỏ tới DeepSeek — bấm Cài đặt để cài Claude Code nếu chưa có, KHÔNG cần đăng nhập Claude.
 - Nâng cao: tự đặt đường dẫn lệnh (ví dụ khi app không tìm thấy), thêm tham số dòng lệnh riêng.
+
+
+2b. KẾT NỐI BẰNG API KEY (Ultraconnector)
+-----------------------------------------
+Trên thẻ của mỗi AI trong Kết nối AI có ô "Kết nối":
+  Gói tháng — qua app chính chủ            : như các bản trước (mặc định).
+  API key — trả theo lượng dùng              : chỉ dùng API key. Hết tiền thì AI báo lỗi, không tự dùng gói tháng.
+  Tự động — API trước, hết tiền thì gói tháng: dùng API key; API hết tiền / chạm hạn mức chi tiêu / key hỏng / lỗi
+                                               thì lượt đó tự trả lời bằng gói tháng (cần đã Đăng nhập), kèm một dòng
+                                               "ℹ️ … đã trả lời bằng gói tháng qua app".
+- Lấy key: bấm "Lấy API key ↗" trên thẻ (mở trang của hãng): Claude → platform.claude.com, GPT → platform.openai.com,
+  Gemini → aistudio.google.com (Gemini API — KHÔNG phải gói Google AI Ultra), DeepSeek → platform.deepseek.com.
+  Dán key vào ô rồi bấm "Lưu key" (hoặc Enter). "Kiểm tra key" hỏi thử hãng xem key dùng được không (không tốn tiền
+  với Claude / OpenAI / Gemini; DeepSeek thì báo luôn số dư). "Xóa key" xóa khỏi máy (AI khác dùng chung hãng đó —
+  vd. Gemini CLI và Antigravity cùng dùng key Gemini — cũng mất key).
+- Key được MÃ HÓA bằng tài khoản Windows của bạn (DPAPI) và lưu riêng trong %APPDATA%\Xóm Trọ AI\khoa-api.json — không
+  nằm trong du-lieu.json, không hiện lại trên giao diện (chỉ 4 ký tự cuối). Máy không mã hóa được (hiếm) thì app
+  từ chối lưu chứ không lưu dạng chữ thường. Chép dữ liệu app sang máy khác thì phải nhập lại key.
+- Cách chạy bằng API key:
+    💬 Chỉ trò chuyện — app gọi API của hãng TRỰC TIẾP (không cần cài app CLI). Mỗi lượt gửi lịch sử phòng (tối đa
+                        40 tin gần nhất); Claude API tự cache phần lịch sử cũ nên các lượt sau rẻ hơn.
+    👁 / ✏️ / ⚡       — app chạy công cụ chính chủ (Claude Code, Codex, Gemini CLI, Antigravity) BẰNG API key của bạn:
+                        vẫn đủ công cụ, agent con, 🌐 trình duyệt, nối phiên. Cần cài công cụ đó (nút Cài đặt).
+  Lưu ý: ở phòng có công cụ, key được đưa vào công cụ qua biến môi trường của lượt chạy, nên lệnh do AI chạy (nhất
+  là ở ⚡ Toàn quyền) về lý thuyết đọc được key. Đặt hạn mức chi tiêu (spend limit) cho key trên trang của hãng.
+- Hết tiền / key sai: app nhận ra lỗi của hãng (402, insufficient_quota, credit balance too low, spend limit, key không
+  hợp lệ…) và nói rõ. Ở chế độ Tự động, app TẠM NGƯNG gọi API của hãng đó 30 phút (hết tiền) hoặc 6 giờ (key sai) —
+  trong lúc đó mọi lượt đi thẳng gói tháng; thẻ AI hiện "đang tạm ngưng tới …". Lưu key mới / Kiểm tra key thành công
+  thì app bỏ tạm ngưng ngay.
+- Chip model ở đầu phòng ghi "· API" (chỉ API key) hoặc "· API→gói" (Tự động). Tin trả lời bằng API ghi "<model> · API".
+- Claude qua API: model mặc định Claude Opus 5.5; chọn Fable 5.2 / Sonnet 5.5 / Haiku 5.5 như thường. App bật sẵn
+  "fallback" của Claude API: lượt bị bộ lọc an toàn của model từ chối thì Claude API tự trả lời lại bằng model dự
+  phòng phù hợp (tính tiền theo model đã trả lời) — không cần làm gì.
+- GPT qua API: model mặc định GPT-6.2 Sol; GPT-5.5 chỉ dùng được bằng API key. Gemini qua API: mặc định Gemini 4 Neon;
+  Orchestrator và model Claude-trong-Antigravity không có trên Gemini API: ở 💬 Chỉ trò chuyện app dùng Gemini 4 Carbon
+  thay Orchestrator, Gemini 4 Neon thay model Claude (và báo một dòng).
+- DeepSeek: model DeepSeek V4.1 Flash (mặc định, rẻ) hoặc DeepSeek V4 Pro; mức nỗ lực Mặc định / Cao / Tối đa.
+  Hết số dư (lỗi 402) thì nạp thêm ở platform.deepseek.com → Top up — DeepSeek không có gói tháng để tự chuyển sang.
 
 
 3. MODEL & MỨC NỖ LỰC
@@ -103,7 +147,11 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
   không có 🌐 (AI sửa được file trong đó nên có thể cài lệnh chạy lúc mở trình duyệt) — hãy chọn một thư mục con.
 - 🖥 Màn hình: AI điều khiển chuột, bàn phím, chụp màn hình, mở app (cần "uv" — app có nút Cài uv).
   Dưới mức Toàn quyền, công cụ màn hình bị khóa PowerShell/Registry/FileSystem.
-  (Antigravity/Gemini chưa nhận công cụ điều khiển máy tính qua app.)
+  Gemini qua Antigravity CLI: 🌐 / 🖥 chỉ có ở ⚡ Toàn quyền (THỬ NGHIỆM). Antigravity không nhận máy chủ MCP cho riêng
+  một lượt, nên app tạm thêm máy chủ "xtai-trinh-duyet" / "xtai-man-hinh" vào cấu hình MCP của Antigravity ngay trước
+  lượt (agy mcp add) và gỡ ngay sau (agy mcp remove). Trong lúc lượt chạy, phiên Antigravity khác của bạn (ngoài app)
+  cũng thấy hai máy chủ đó. App bị tắt ngang giữa lượt thì lần mở app sau tự gỡ. Gắn không được thì lượt vẫn chạy,
+  không có công cụ đó, và app báo một dòng. Gemini CLI (thay cho Antigravity) có 🌐 / 🖥 ở mọi mức như Claude, GPT.
 - Chia agent (từ 👁 Chỉ đọc trở lên): cho AI chia việc ra nhiều agent con chạy song song. Tắt thì AI vẫn làm như
   thường lệ. Ở 💬 Chỉ trò chuyện app tắt hẳn agent con (Claude, Gemini CLI, Codex 0.145 trở lên; Antigravity chưa
   có công tắc này).
@@ -133,8 +181,9 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
 
 5. CHAT NHÓM, CHAT RIÊNG, CHIA KHUNG
 -----------------------------------
-- Chat nhóm: @claude, @gemini, @gpt để gọi riêng; @all hỏi cả phòng. Các AI tự gọi nhau (giới hạn lượt trong Kết nối AI).
-- Chat riêng: 3 nút "Chat riêng Claude / Gemini / GPT" ở thanh bên.
+- Chat nhóm: @claude, @gemini, @gpt, @deepseek để gọi riêng; @all hỏi cả phòng. Các AI tự gọi nhau (giới hạn lượt
+  trong Kết nối AI). DeepSeek chỉ có mặt khi đã bật công tắc của nó trong Kết nối AI.
+- Chat riêng: các nút "Chat riêng Claude / Gemini / GPT / DeepSeek" ở thanh bên.
 - Chia khung (tối đa 4): kéo một phòng từ thanh bên vào CẠNH TRÁI/PHẢI của khung, hoặc bấm nút chia đôi (rê chuột
   lên tên phòng ở thanh bên, hoặc nút ở góc phải đầu khung), hoặc Ctrl+\. Kéo đường chia giữa các khung để đổi độ
   rộng (nhấp đúp để chia đều). Mỗi khung chạy độc lập.
@@ -262,8 +311,9 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
 
 12. GHI CHÚ
 -----------
-- Lượt dùng tính vào hạn mức gói tháng của từng hãng. Phòng dài + mức nỗ lực cao = tốn lượt nhanh.
-  App dùng "nối phiên": mỗi lượt chỉ gửi tin MỚI cho AI, đỡ tốn hơn gửi lại cả lịch sử.
+- Lượt dùng tính vào hạn mức gói tháng của từng hãng (hoặc tiền API nếu AI kết nối bằng API key). Phòng dài + mức
+  nỗ lực cao = tốn lượt / tốn tiền nhanh. App dùng "nối phiên": mỗi lượt chỉ gửi tin MỚI cho AI, đỡ tốn hơn gửi lại cả
+  lịch sử (riêng 💬 Chỉ trò chuyện bằng API key gửi lại lịch sử mỗi lượt — xem mục 2b).
 - Dữ liệu lưu trên máy: %APPDATA%\Xóm Trọ AI\ (du-lieu.json, thư mục mo-phong\).
   Máy đã dùng bản cũ "Phòng chat AI": app tự dùng tiếp %APPDATA%\Phòng chat AI\, phòng chat và cài đặt vẫn còn.
 - Lỗi "chưa cài" -> Kết nối AI -> Cài đặt, xong bấm Thử kết nối. "chưa đăng nhập" -> bấm Đăng nhập.

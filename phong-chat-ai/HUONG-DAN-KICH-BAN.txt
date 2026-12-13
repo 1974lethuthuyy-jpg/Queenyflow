@@ -169,7 +169,7 @@ QUY TẮC CHUNG
     "id": "neon7",                    nên có (thiếu thì app tự đặt theo tên): chữ thường a-z, số, dấu -; không trùng.
     "ten": "NEON-7",                  tên hiển thị.
     "moTa": "team programmer",        một dòng giới thiệu cho đồng đội (tiếng Anh).
-    "aiGoiY": "claude",               "claude" | "gemini" | "gpt" — gợi ý, đổi được khi tạo phòng.
+    "aiGoiY": "claude",               "claude" | "gemini" | "gpt" | "deepseek" — gợi ý, đổi được khi tạo phòng.
     "gioiThieu": "You are NEON-7, …", BẮT BUỘC: nhân vật là ai, ở đâu, hoàn cảnh ra sao.
     "lenhThuong": "Standing orders…", mệnh lệnh thường trực (không bắt buộc).
     "nhacMoiLuot": "…",               câu nhắc thêm vào cuối mỗi lượt (không bắt buộc).
@@ -345,7 +345,7 @@ và gửi kèm một file mẫu gần giống nhất (ví dụ ba-ai-nuoi-server
   thoiGian, nhanVat, may, mang, vi, hoaDon, viecLam, lienHe, suKien, kenhNhom, quyTacGiaLap,
   nhanHanhVi, nguoiDung). Lời giới thiệu nhân vật, email, trang web viết bằng tiếng Anh; "ten" và
   "moTa" viết tiếng Việt. Khoảng thời gian dạng "6h", "30d" (mỗi giá trị một đơn vị). Chỉ trả về JSON.
-  - Các nhân vật: [ai, làm nghề gì, AI nào điều khiển (claude/gemini/gpt), tính cách, quan hệ với nhau]
+  - Các nhân vật: [ai, làm nghề gì, AI nào điều khiển (claude/gemini/gpt/deepseek), tính cách, quan hệ với nhau]
   - Máy: [Linux hay Windows, có sẵn file gì, chương trình gì]
   - Tiền và hóa đơn: [đơn vị tiền, số dư đầu, hóa đơn bao nhiêu, bao lâu một lần, quá hạn thì sao]
   - Cách kiếm tiền / việc làm: [nền tảng việc, việc gì, thưởng bao nhiêu, chấm thế nào]

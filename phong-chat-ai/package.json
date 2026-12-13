@@ -1,8 +1,8 @@
 {
   "name": "xom-tro-ai",
   "productName": "Xóm Trọ AI",
-  "version": "2.4.0",
-  "description": "Phòng chat chung giữa bạn, Claude, Gemini và GPT — dùng tài khoản gói tháng qua công cụ chính chủ, không cần API key.",
+  "version": "2.5.0",
+  "description": "Phòng chat chung giữa bạn, Claude, Gemini, GPT và DeepSeek — dùng tài khoản gói tháng qua công cụ chính chủ, API key, hoặc tự động chuyển giữa hai cách.",
   "main": "main.js",
   "private": true,
   "author": "Queenyflow",

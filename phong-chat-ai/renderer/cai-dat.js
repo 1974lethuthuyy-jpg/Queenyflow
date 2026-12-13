@@ -67,13 +67,14 @@
         <li><b>Source Serif 4</b> © Adobe — phông chữ tin AI · SIL Open Font License 1.1</li>
         <li><b>Lucide</b> — bộ biểu tượng · giấy phép ISC</li>
         <li><b>fflate</b> — đọc/ghi file nén của Mô phỏng · giấy phép MIT</li>
+        <li><b>Anthropic TypeScript SDK</b>, <b>OpenAI Node SDK</b>, <b>Google Gen AI SDK</b> — kết nối bằng API key · giấy phép Apache 2.0</li>
         <li><b>Electron</b> · giấy phép MIT</li>
       </ul>`,
     );
     window.api
       .thongTinApp?.()
       .then((tt) => {
-        if (tt?.phienBan) goc.querySelector(".gt-ban").textContent = `Phiên bản ${tt.phienBan}${tt.electron ? ` · Electron ${tt.electron}` : ""}`;
+        if (tt?.phienBan) goc.querySelector(".gt-ban").textContent = `Phiên bản ${tt.phienBan}${tt.tenBan ? ` · ${tt.tenBan}` : ""}${tt.electron ? ` · Electron ${tt.electron}` : ""}`;
       })
       .catch(() => {});
     return goc;

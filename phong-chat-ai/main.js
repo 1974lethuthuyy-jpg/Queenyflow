@@ -937,7 +937,9 @@ ipcMain.handle("may-tinh:cai", (_e, loai) => {
 });
 
 // ---------------------------------------------------------------- giao diện
-ipcMain.handle("app:thong-tin", () => ({ phienBan: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome }));
+// Tên của bản phát hành (hiện ở Cài đặt → Giới thiệu).
+const TEN_BAN = "Ultraconnector";
+ipcMain.handle("app:thong-tin", () => ({ phienBan: app.getVersion(), tenBan: TEN_BAN, electron: process.versions.electron, chrome: process.versions.chrome }));
 ipcMain.handle("giao-dien:chu-de", (e, { chuDe, nen, kinh } = {}) => {
   const toi = apChuDeHeThong(chuDe);
   const win = BrowserWindow.fromWebContents(e.sender);
