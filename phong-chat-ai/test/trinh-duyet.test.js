@@ -753,13 +753,15 @@ test("kiểm tĩnh: chỉ trinh-duyet.js có '--remote-debugging-port'; không a
   assert.ok(pkg.build.files.includes("trinh-duyet.js") && pkg.build.files.includes("cdp-ket-noi.js"), "đóng gói cả hai mô-đun");
 });
 
-test("kiểm tĩnh main.js: hoiAi đưa cho cli.hoi đúng phong đã làm sạch của trinhDuyet.damBao, xong lượt thì nhả", () => {
+test("kiểm tĩnh main.js: hoiAi đưa cho dinhTuyen.hoi (→ cli.hoi) đúng phong đã làm sạch của trinhDuyet.damBao, xong lượt thì nhả", () => {
   const s = fs.readFileSync(path.join(__dirname, "..", "main.js"), "utf8");
   const ham = s.slice(s.indexOf("async function hoiAi("), s.indexOf('ipcMain.handle("ai:dung"'));
   assert.ok(ham.length > 200);
   assert.match(ham, /const luotTd = await trinhDuyet\.damBao\(phong, \{ cauHinh, onSuKien \}\);/);
   assert.match(ham, /const chung = \{[^}]*phong: luotTd\.phong[^}]*\}/);
   assert.ok(!/phong: phong\b|\.\.\.phong\b|phong\.trinhDuyetCdp/.test(ham), "cli.hoi không được nhận phong thô của giao diện");
-  assert.equal(ham.indexOf("trinhDuyet.damBao") < ham.indexOf("cli.hoi("), true, "mở trình duyệt TRƯỚC khi chạy CLI");
+  // 2.5: lượt hỏi đi qua lớp định tuyến (gói tháng / API) — vẫn phải sau khi mở trình duyệt.
+  assert.ok(ham.indexOf("dinhTuyen.hoi(") > 0, "hỏi qua dinhTuyen.hoi");
+  assert.equal(ham.indexOf("trinhDuyet.damBao") < ham.indexOf("dinhTuyen.hoi("), true, "mở trình duyệt TRƯỚC khi chạy CLI");
   assert.match(ham, /finally \{\s*luotTd\.xong\(\);\s*\}/);
 });

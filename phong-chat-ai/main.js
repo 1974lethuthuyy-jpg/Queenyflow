@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, nativeTheme, dialog, Menu, Tray, Notification, nativeImage, powerMonitor, session } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, nativeTheme, dialog, Menu, Tray, Notification, nativeImage, powerMonitor, session, safeStorage } = require("electron");
 const { exec, execFile } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -31,6 +31,10 @@ if (process.platform === "win32") app.setAppUserModelId(chayNgam.APP_USER_MODEL_
 })();
 
 const cli = require("./cli");
+// Ultraconnector: mỗi lượt hỏi AI đi qua dinh-tuyen.js (gói tháng qua app / API key / API trước rồi gói tháng).
+const dinhTuyen = require("./dinh-tuyen");
+const ketNoiApi = require("./ket-noi-api");
+const { taoKhoKhoa } = require("./khoa-api");
 const moPhong = require("./main-mo-phong");
 const trinhDuyet = require("./trinh-duyet"); // trình duyệt riêng của phòng (🌐): mở, xem trong app, giành quyền
 
@@ -108,6 +112,10 @@ function chuanHoaAi(id, cu) {
   const ra = { ...macDinh, ...cu };
   if (!cli.ENGINE[ra.engine]) ra.engine = macDinh.engine;
   if (!Array.isArray(ra.thamSoThem)) ra.thamSoThem = [];
+  // Cách kết nối: gói tháng (app) / API key / API trước rồi gói tháng. DeepSeek không có gói tháng → luôn API.
+  if (!dinhTuyen.CHE_DO.includes(ra.ketNoi)) ra.ketNoi = macDinh.ketNoi || "goi";
+  if (!dinhTuyen.coGoiThang(ra)) ra.ketNoi = "api";
+  delete ra.khoa; // key KHÔNG BAO GIỜ nằm trong du-lieu.json (khoa-api.js)
   return ra;
 }
 
@@ -664,7 +672,7 @@ function ganChayNgamChoCuaSo(win) {
     dangThoat = true;
     dongHopThoai();
     moPhong.dungTatCa();
-    cli.dungTatCa();
+    dinhTuyen.dungTatCa();
     donDepMoDun();
     app.quit();
   });
@@ -767,7 +775,7 @@ ipcMain.handle("ai:hoi", (_e, yeuCau) =>
     return kq;
   }),
 );
-async function hoiAi({ id, maYeuCau, phong, promptDayDu, promptTiep }) {
+async function hoiAi({ id, maYeuCau, phong, promptDayDu, promptTiep, promptApi }) {
   const cauHinh = docDuLieu().caiDat.ai[id];
   if (!cauHinh) return { ok: false, text: `Không biết AI "${id}".` };
   const onSuKien = (ev) => {
@@ -780,16 +788,17 @@ async function hoiAi({ id, maYeuCau, phong, promptDayDu, promptTiep }) {
   try {
     // Người dùng vừa bấm Thoát hẳn trong lúc chờ trình duyệt mở: không chạy CLI sau lần dọn dẹp cuối.
     if (dangThoat) return { ok: false, text: "Đã dừng.", daDung: true };
-    const chung = { id, cauHinh, phong: luotTd.phong, thuMucApp: thuMucApp(), maYeuCau, onSuKien };
+    // promptDayDu / promptApi: đường API không có phiên — luôn gửi toàn bộ lịch sử phòng (promptApi tách khối để cache).
+    const chung = { id, cauHinh, phong: luotTd.phong, thuMucApp: thuMucApp(), maYeuCau, onSuKien, promptDayDu, promptApi };
     const phien = phong?.phien || null;
-    let kq = await cli.hoi({ ...chung, phien, prompt: phien && promptTiep ? promptTiep : promptDayDu });
+    let kq = await dinhTuyen.hoi({ ...chung, phien, prompt: phien && promptTiep ? promptTiep : promptDayDu });
     if (!kq.ok && kq.loiPhien && !kq.daDung) {
       onSuKien({ loai: "ghi-chu", text: "Phiên cũ không mở lại được — bắt đầu phiên mới với toàn bộ lịch sử phòng." });
-      kq = await cli.hoi({ ...chung, phien: null, prompt: promptDayDu });
+      kq = await dinhTuyen.hoi({ ...chung, phien: null, prompt: promptDayDu });
       kq.phienMoi = true;
     }
-    // Codex không phát hạn mức trong luồng exec → đọc nhật ký phiên ngay sau lượt.
-    if (cauHinh.engine === "codex") {
+    // Codex (gói tháng) không phát hạn mức trong luồng exec → đọc nhật ký phiên ngay sau lượt.
+    if (cauHinh.engine === "codex" && kq.duongKetNoi !== "api") {
       clearTimeout(henCodex);
       henCodex = setTimeout(() => {
         const nk = hanMuc.hanMucCodexNhatKy();
@@ -802,8 +811,8 @@ async function hoiAi({ id, maYeuCau, phong, promptDayDu, promptTiep }) {
   }
 }
 ipcMain.handle("ai:dung", (_e, maYeuCau) => {
-  if (maYeuCau) cli.dung(maYeuCau);
-  else cli.dungTatCa();
+  if (maYeuCau) dinhTuyen.dung(maYeuCau);
+  else dinhTuyen.dungTatCa();
   return true;
 });
 ipcMain.handle("ai:kiem-tra", async (_e, id) => {
@@ -857,6 +866,50 @@ ipcMain.handle("ai:mo-terminal", (_e, id) => {
   if (!cauHinh) return false;
   moCuaSoCongCu("terminal", cauHinh);
   return true;
+});
+
+// ---------------------------------------------------------------- API key (Ultraconnector)
+// Key mã hóa bằng safeStorage trong khoa-api.json (không nằm trong du-lieu.json). Giao diện chỉ được đặt / xóa / kiểm tra
+// và xem trạng thái (4 ký tự cuối) — không có kênh nào trả key về giao diện.
+let khoKhoaApi = null;
+const khoKhoa = () => (khoKhoaApi ??= taoKhoKhoa({ thuMuc: thuMucApp(), safeStorage }));
+dinhTuyen.datNguonKhoa((ncc) => khoKhoa().lay(ncc));
+// Chạy từ mã nguồn (kiểm thử): cho trỏ API tới máy chủ giả lập. Bản đóng gói luôn gọi máy chủ thật của hãng.
+const nguonApiThu = () =>
+  app.isPackaged ? {} : Object.fromEntries(["anthropic", "openai", "google", "deepseek"].map((n) => [n, process.env[`XTA_API_NGUON_${n.toUpperCase()}`]]).filter(([, v]) => v));
+dinhTuyen.datNguonApi(nguonApiThu());
+const hopLe = (e) => !!cuaSoChinh && !cuaSoChinh.isDestroyed() && e?.sender === cuaSoChinh.webContents;
+function trangThaiApi() {
+  const tt = khoKhoa().trangThai();
+  for (const ncc of Object.keys(tt)) {
+    const tn = ketNoiApi.layTamNgung(ncc);
+    if (tn) tt[ncc].tamNgung = { den: tn.den, ma: tn.ma, text: tn.text };
+  }
+  return tt;
+}
+ipcMain.handle("api:trang-thai", (e) => (hopLe(e) ? trangThaiApi() : null));
+ipcMain.handle("api:dat-khoa", async (e, yc) => {
+  if (!hopLe(e)) return { ok: false, loi: "Không được phép." };
+  const kq = await khoKhoa().dat(String(yc?.ncc || ""), yc?.khoa);
+  if (kq.ok) ketNoiApi.boTamNgung(yc.ncc);
+  return kq;
+});
+ipcMain.handle("api:xoa-khoa", async (e, yc) => {
+  if (!hopLe(e)) return { ok: false, loi: "Không được phép." };
+  ketNoiApi.boTamNgung(String(yc?.ncc || ""));
+  return khoKhoa().xoa(String(yc?.ncc || ""));
+});
+ipcMain.handle("api:kiem-tra", async (e, yc) => {
+  if (!hopLe(e)) return { ok: false, text: "Không được phép." };
+  const ncc = String(yc?.ncc || "");
+  if (!ketNoiApi.NCC[ncc]) return { ok: false, text: "Nhà cung cấp không hợp lệ." };
+  return ketNoiApi.kiemTraKhoa({ ncc, khoa: await khoKhoa().lay(ncc), baseURL: nguonApiThu()[ncc] });
+});
+ipcMain.handle("api:mo-trang-khoa", (e, ncc) => {
+  if (!hopLe(e)) return false;
+  const url = { anthropic: "https://platform.claude.com/settings/keys", openai: "https://platform.openai.com/api-keys", google: "https://aistudio.google.com/apikey", deepseek: "https://platform.deepseek.com/api_keys" }[ncc];
+  if (url) shell.openExternal(url);
+  return !!url;
 });
 
 // ---------------------------------------------------------------- thư mục & máy tính
@@ -942,7 +995,7 @@ function chayDich({ ma, loai, text, ngonNguCode }) {
       if (!goc) return { ok: false, text: `Không biết AI "${aiId}".` };
       // Model riêng cho việc dịch (rẻ, nhanh) nếu người dùng chọn; để trống = model đang dùng để chat.
       const modelDich = String(d.dich.modelAi || "").trim();
-      const kq = await cli.hoi({
+      const kq = await dinhTuyen.hoi({
         id: aiId,
         cauHinh: { ...goc, model: modelDich || goc.model, effort: "low", thamSoThem: [] },
         phong: { id: "dich", quyen: "chat" },
@@ -961,7 +1014,7 @@ function chayDich({ ma, loai, text, ngonNguCode }) {
 }
 ipcMain.handle("dich:huy", (_e, ma) => {
   dichVu().huy(ma);
-  cli.dung(`dich${String(ma || "").replace(/[^\w-]/g, "")}`);
+  dinhTuyen.dung(`dich${String(ma || "").replace(/[^\w-]/g, "")}`);
   return true;
 });
 
@@ -979,7 +1032,8 @@ moPhong.dangKy({
   dialog,
   shell,
   app,
-  cli,
+  // Mô phỏng hỏi AI qua cùng lớp định tuyến (API / gói tháng) như phòng chat.
+  cli: { ...cli, hoi: dinhTuyen.hoi, dung: dinhTuyen.dung, dungTatCa: dinhTuyen.dungTatCa },
   docDuLieu,
   thuMucApp,
   guiLen,
@@ -1074,7 +1128,7 @@ app.on("before-quit", () => {
   dangThoat = true;
   dongHopThoai();
   moPhong.dungTatCa();
-  cli.dungTatCa();
+  dinhTuyen.dungTatCa();
   donDepMoDun();
 });
 
@@ -1088,7 +1142,7 @@ app.on("will-quit", () => {
 // Chỉ xảy ra khi cửa sổ đóng thật (đang thoát, hoặc tắt chạy ngầm và không có việc gì): ẩn xuống khay không đóng cửa sổ.
 app.on("window-all-closed", () => {
   moPhong.dungTatCa();
-  cli.dungTatCa();
+  dinhTuyen.dungTatCa();
   donDepMoDun();
   if (process.platform !== "darwin") app.quit();
 });

@@ -29,6 +29,15 @@ contextBridge.exposeInMainWorld("api", {
   chonLenh: goi("ai:chon-lenh"),
   onSuKienAi: (cb) => nghe("ai:su-kien", cb),
 
+  // API key (Ultraconnector) — giao diện chỉ đặt / xóa / kiểm tra, không bao giờ đọc được key
+  khoaApi: {
+    trangThai: goi("api:trang-thai"), // { anthropic|openai|google|deepseek: { co, cuoi?, luc?, tamNgung? } }
+    dat: goi("api:dat-khoa"), // { ncc, khoa } → { ok, cuoi?, loi? }
+    xoa: goi("api:xoa-khoa"), // { ncc }
+    kiemTra: goi("api:kiem-tra"), // { ncc } → { ok, text }
+    moTrangKhoa: goi("api:mo-trang-khoa"), // ncc → mở trang tạo key của hãng
+  },
+
   // hạn mức gói (5 giờ / tuần)
   hanMuc: {
     doc: goi("han-muc:doc"),
