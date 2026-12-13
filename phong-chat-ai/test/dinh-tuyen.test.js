@@ -1,0 +1,214 @@
+// Kiểm thử định tuyến lượt hỏi (dinh-tuyen.js): gói tháng / chỉ API / API trước rồi gói tháng; phòng chat gọi API
+// thẳng, phòng có công cụ chạy app CLI kèm key; hết tiền → chuyển gói + tạm ngưng API; DeepSeek không có gói tháng.
+const test = require("node:test");
+const assert = require("node:assert");
+const cli = require("../cli");
+const api = require("../ket-noi-api");
+const dt = require("../dinh-tuyen");
+
+// Thay cli.hoi / api.hoiTrucTiep bằng bản giả ghi lại lời gọi.
+function gia({ cliKq = { ok: true, text: "từ gói", model: "opus" }, apiKq = { ok: true, text: "từ API", model: "claude-opus-5-5 · API" }, khoa = "sk-thu-0123456789abcdef" } = {}) {
+  const goi = { cli: [], api: [] };
+  const cu = { cliHoi: cli.hoi, apiHoi: api.hoiTrucTiep };
+  cli.hoi = async (t) => {
+    goi.cli.push(t);
+    return typeof cliKq === "function" ? cliKq(t) : cliKq;
+  };
+  api.hoiTrucTiep = async (t) => {
+    goi.api.push(t);
+    return typeof apiKq === "function" ? apiKq(t) : apiKq;
+  };
+  dt.datNguonKhoa(async (ncc) => (typeof khoa === "function" ? khoa(ncc) : khoa));
+  api.boTamNgung();
+  return {
+    goi,
+    tra() {
+      cli.hoi = cu.cliHoi;
+      api.hoiTrucTiep = cu.apiHoi;
+      dt.datNguonKhoa(null);
+      api.boTamNgung();
+    },
+  };
+}
+const thamSo = (ketNoi, quyen = "chat", engine = "claude", them = {}) => ({
+  id: engine === "deepseek" ? "deepseek" : "claude",
+  cauHinh: { engine, ketNoi, model: "sonnet", effort: "high" },
+  phong: { id: "p1", quyen },
+  prompt: "phần mới",
+  promptDayDu: "toàn bộ",
+  promptApi: { heThong: "h", lichSu: ["a"], cuoi: "c" },
+  maYeuCau: `m${Math.random().toString(36).slice(2)}`,
+  ...them,
+});
+
+test("cheDoKetNoi: mặc định gói tháng; giá trị lạ → gói; DeepSeek luôn API; engine lạ → gói", () => {
+  assert.equal(dt.cheDoKetNoi({ engine: "claude" }), "goi");
+  assert.equal(dt.cheDoKetNoi({ engine: "codex", ketNoi: "tu-dong" }), "tu-dong");
+  assert.equal(dt.cheDoKetNoi({ engine: "agy", ketNoi: "api" }), "api");
+  assert.equal(dt.cheDoKetNoi({ engine: "claude", ketNoi: "la" }), "goi");
+  assert.equal(dt.cheDoKetNoi({ engine: "deepseek", ketNoi: "goi" }), "api");
+  assert.equal(dt.cheDoKetNoi({ engine: "khong-co", ketNoi: "api" }), "goi");
+});
+
+test("Gói tháng: chạy app CLI, không key, không gọi API", async () => {
+  const g = gia();
+  try {
+    const kq = await dt.hoi(thamSo("goi"));
+    assert.equal(kq.text, "từ gói");
+    assert.equal(kq.duongKetNoi, "goi");
+    assert.equal(g.goi.api.length, 0);
+    assert.equal(g.goi.cli[0].khoaApi, null);
+  } finally {
+    g.tra();
+  }
+});
+
+test("API, phòng Chỉ trò chuyện: gọi API thẳng với prompt đầy đủ (không dùng phần nối phiên), model / mức nỗ lực của AI", async () => {
+  const g = gia();
+  try {
+    const kq = await dt.hoi(thamSo("api"));
+    assert.equal(kq.text, "từ API");
+    assert.equal(g.goi.cli.length, 0);
+    const a = g.goi.api[0];
+    assert.deepEqual([a.ncc, a.khoa, a.model, a.effort, a.prompt], ["anthropic", "sk-thu-0123456789abcdef", "sonnet", "high", "toàn bộ"]);
+    assert.deepEqual(a.promptApi, { heThong: "h", lichSu: ["a"], cuoi: "c" });
+  } finally {
+    g.tra();
+  }
+});
+
+test("API, phòng có công cụ: chạy app CLI kèm key (khoaApi), nhãn model ghi · API", async () => {
+  const g = gia();
+  try {
+    const kq = await dt.hoi(thamSo("api", "sua", "codex"));
+    assert.equal(g.goi.api.length, 0);
+    assert.deepEqual(g.goi.cli[0].khoaApi, { ncc: "openai", khoa: "sk-thu-0123456789abcdef", baseURL: null });
+    assert.equal(kq.model, "opus · API");
+    assert.equal(kq.duongKetNoi, "api");
+  } finally {
+    g.tra();
+  }
+});
+
+test("Tự động: API hết tiền → lượt đó trả lời bằng gói tháng + thông báo; các lượt sau bỏ qua API (tạm ngưng)", async () => {
+  const g = gia({ apiKq: { ok: false, text: "Claude API hết tiền…", loaiLoi: "chuyen", maLoi: "het-tien" } });
+  try {
+    const su = [];
+    const kq = await dt.hoi(thamSo("tu-dong", "chat", "claude", { onSuKien: (e) => su.push(e) }));
+    assert.equal(kq.ok, true);
+    assert.equal(kq.text, "từ gói");
+    assert.equal(kq.duongKetNoi, "goi");
+    assert.match(kq.thongBao, /hết tiền.*gói tháng/);
+    assert.ok(su.some((e) => e.loai === "ghi-chu" && /gói tháng/.test(e.text)));
+    assert.equal(g.goi.cli[0].khoaApi, null, "gói tháng: không truyền key");
+    assert.equal(api.layTamNgung("anthropic")?.ma, "het-tien");
+    await dt.hoi(thamSo("tu-dong"));
+    assert.equal(g.goi.api.length, 1, "đang tạm ngưng: không gọi API nữa");
+    assert.equal(g.goi.cli.length, 2);
+  } finally {
+    g.tra();
+  }
+});
+
+test("Chỉ API: hết tiền → báo lỗi, KHÔNG dùng gói tháng", async () => {
+  const g = gia({ apiKq: { ok: false, text: "Claude API hết tiền…", loaiLoi: "chuyen", maLoi: "het-tien" } });
+  try {
+    const kq = await dt.hoi(thamSo("api"));
+    assert.equal(kq.ok, false);
+    assert.match(kq.text, /hết tiền/);
+    assert.equal(g.goi.cli.length, 0);
+  } finally {
+    g.tra();
+  }
+});
+
+test("Tự động, phòng có công cụ: app CLI báo lỗi phía API (loiApi) → chạy lại bằng gói; lỗi khác (không phải API) → giữ lỗi", async () => {
+  let lan = 0;
+  const g = gia({ cliKq: (t) => (t.khoaApi ? (lan++, { ok: false, text: "Credit balance is too low", loiApi: { ma: "het-tien", text: "hết" } }) : { ok: true, text: "từ gói" }) });
+  try {
+    const kq = await dt.hoi(thamSo("tu-dong", "toan"));
+    assert.equal(kq.text, "từ gói");
+    assert.equal(lan, 1);
+    assert.equal(g.goi.cli.length, 2);
+  } finally {
+    g.tra();
+  }
+  const g2 = gia({ cliKq: { ok: false, text: "Thư mục làm việc không còn tồn tại" } });
+  try {
+    const kq = await dt.hoi(thamSo("tu-dong", "toan"));
+    assert.equal(kq.ok, false);
+    assert.equal(g2.goi.cli.length, 1, "không chạy lại khi lỗi không phải phía API");
+  } finally {
+    g2.tra();
+  }
+});
+
+test("Từ chối vì an toàn (loaiLoi 'loi') ở chế độ tự động: không chuyển gói", async () => {
+  const g = gia({ apiKq: { ok: false, text: "Claude từ chối…", loaiLoi: "loi", maLoi: "tu-choi" } });
+  try {
+    const kq = await dt.hoi(thamSo("tu-dong"));
+    assert.equal(kq.ok, false);
+    assert.equal(g.goi.cli.length, 0);
+  } finally {
+    g.tra();
+  }
+});
+
+test("Chưa có key: tự động → gói tháng kèm lý do; chỉ API → lỗi hướng dẫn nhập key", async () => {
+  const g = gia({ khoa: null });
+  try {
+    const kq = await dt.hoi(thamSo("tu-dong"));
+    assert.equal(kq.text, "từ gói");
+    assert.match(kq.thongBao, /chưa nhập API key/);
+    const kq2 = await dt.hoi(thamSo("api"));
+    assert.equal(kq2.ok, false);
+    assert.match(kq2.text, /chưa có key.*Kết nối AI/);
+  } finally {
+    g.tra();
+  }
+});
+
+test("DeepSeek: luôn API; hết tiền thì báo lỗi (không có gói tháng để chuyển); phòng có công cụ chạy app kèm key DeepSeek", async () => {
+  const g = gia({ apiKq: { ok: false, text: "DeepSeek API hết tiền…", loaiLoi: "chuyen", maLoi: "het-tien" } });
+  try {
+    const kq = await dt.hoi(thamSo("tu-dong", "chat", "deepseek"));
+    assert.equal(kq.ok, false);
+    assert.equal(g.goi.cli.length, 0);
+    assert.equal(g.goi.api[0].ncc, "deepseek");
+    await dt.hoi(thamSo("goi", "doc", "deepseek"));
+    assert.equal(g.goi.cli[0].khoaApi.ncc, "deepseek");
+  } finally {
+    g.tra();
+  }
+});
+
+test("Bấm Dừng trước khi kịp gọi: không gọi API / app; dừng lúc đang gọi API ở chế độ tự động: không chạy gói thay", async () => {
+  const t = thamSo("tu-dong");
+  let goiKhoa;
+  const g = gia({ khoa: () => new Promise((r) => (goiKhoa = r)) });
+  try {
+    const p = dt.hoi(t);
+    await new Promise((r) => setImmediate(r));
+    dt.dung(t.maYeuCau);
+    goiKhoa("sk-thu-0123456789abcdef");
+    const kq = await p;
+    assert.equal(kq.daDung, true);
+    assert.equal(g.goi.api.length + g.goi.cli.length, 0);
+  } finally {
+    g.tra();
+  }
+  const t2 = thamSo("tu-dong");
+  const g2 = gia({
+    apiKq: () => {
+      dt.dung(t2.maYeuCau);
+      return { ok: false, text: "lỗi mạng", loaiLoi: "chuyen", maLoi: "mang" };
+    },
+  });
+  try {
+    const kq = await dt.hoi(t2);
+    assert.equal(kq.ok, false);
+    assert.equal(g2.goi.cli.length, 0);
+  } finally {
+    g2.tra();
+  }
+});
