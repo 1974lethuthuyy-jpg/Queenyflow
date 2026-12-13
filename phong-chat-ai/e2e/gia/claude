@@ -1,0 +1,80 @@
+#!/usr/bin/env node
+// Claude Code giả cho E2E: đọc tin stream-json từ stdin, ghi lại lần gọi (tham số, biến key, file --settings, các khối
+// nội dung; ảnh nhận được lưu nguyên ra XTA_GIA_ANH nếu đặt) vào XTA_GIA_GHI (jsonl), rồi trả lời:
+//   "het-tien"  → lỗi Credit balance is too low (thoát 1)
+//   "GUI-ANH"   → ảnh Markdown (XTA_ANH_AI) + video trần (XTA_VIDEO_AI) + ảnh không có thật (XTA_ANH_MAT)
+//   "GUI-VIDEO" → biểu đồ Markdown (XTA_BIEU_DO) + video trần (XTA_VIDEO)
+//   khác        → "Đã nhận N ảnh. apiKey=…xxxx|khong"
+"use strict";
+const fs = require("fs");
+const path = require("path");
+const a = process.argv.slice(2);
+if (a[0] === "--version") {
+  console.log("2.1.400 (Claude Code giả)");
+  process.exit(0);
+}
+const out = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
+const E = process.env;
+let buf = "";
+let xong = false;
+process.stdin.on("data", (d) => {
+  buf += d;
+  let i;
+  while (!xong && (i = buf.indexOf("\n")) >= 0) {
+    const dong = buf.slice(0, i);
+    buf = buf.slice(i + 1);
+    let m;
+    try {
+      m = JSON.parse(dong);
+    } catch {
+      continue;
+    }
+    if (m.type !== "user") continue;
+    xong = true;
+    traLoi(m);
+  }
+});
+function traLoi(m) {
+  const sid = a.includes("--resume") ? a[a.indexOf("--resume") + 1] : a.includes("--session-id") ? a[a.indexOf("--session-id") + 1] : "s-gia";
+  const nd = m.message?.content;
+  const khoi = Array.isArray(nd) ? nd : [{ type: "text", text: String(nd ?? "") }];
+  const anh = [];
+  for (const [j, k] of khoi.entries()) {
+    if (k.type !== "image") continue;
+    const rec = { mime: k.source?.media_type, dai: k.source?.data?.length || 0 };
+    if (E.XTA_GIA_ANH) {
+      fs.mkdirSync(E.XTA_GIA_ANH, { recursive: true });
+      rec.file = path.join(E.XTA_GIA_ANH, `${Date.now()}-${j}.${String(rec.mime || "x/bin").split("/")[1]}`);
+      fs.writeFileSync(rec.file, Buffer.from(k.source?.data || "", "base64"));
+    }
+    anh.push(rec);
+  }
+  const iS = a.indexOf("--settings");
+  let caiDat = null;
+  try {
+    caiDat = iS >= 0 ? JSON.parse(fs.readFileSync(a[iS + 1], "utf8")) : null;
+  } catch {
+    caiDat = "khong-doc-duoc";
+  }
+  const chu = khoi.filter((k) => k.type === "text").map((k) => k.text).join("\n");
+  if (E.XTA_GIA_GHI)
+    fs.appendFileSync(
+      E.XTA_GIA_GHI,
+      `${JSON.stringify({ cli: "claude", a, env: { ANTHROPIC_API_KEY: E.ANTHROPIC_API_KEY || null, ANTHROPIC_AUTH_TOKEN: E.ANTHROPIC_AUTH_TOKEN || null, ANTHROPIC_BASE_URL: E.ANTHROPIC_BASE_URL || null, CLAUDE_CONFIG_DIR: E.CLAUDE_CONFIG_DIR || null }, caiDat, anh, chu: chu.slice(0, 6000) })}\n`,
+    );
+  const model = a.includes("--model") ? a[a.indexOf("--model") + 1] : "claude-opus-5-5";
+  out({ type: "system", subtype: "init", session_id: sid, model });
+  if (/het-tien/.test(chu)) {
+    out({ type: "result", subtype: "error_during_execution", is_error: true, result: "API Error: 400 Credit balance is too low to access the Anthropic API" });
+    process.exit(1);
+  }
+  const k = E.ANTHROPIC_API_KEY || E.ANTHROPIC_AUTH_TOKEN;
+  const text = /GUI-ANH/.test(chu)
+    ? `Đây là ảnh mình vừa chụp:\n\n![ảnh chụp màn hình](<${E.XTA_ANH_AI}>)\n\nVideo quay được: ${E.XTA_VIDEO_AI}\n\nCòn ảnh này thì không có: ![mất](${E.XTA_ANH_MAT})`
+    : /GUI-VIDEO/.test(chu)
+      ? `Biểu đồ: ![bieu do](<${E.XTA_BIEU_DO}>)\n\nVideo: ${E.XTA_VIDEO}`
+      : `Đã nhận ${anh.length} ảnh. apiKey=${k ? `…${k.slice(-4)}` : "khong"}`;
+  out({ type: "result", subtype: "success", is_error: false, session_id: sid, result: text });
+  setTimeout(() => process.exit(0), 50);
+}
+process.stdin.on("end", () => setTimeout(() => process.exit(0), 2000));

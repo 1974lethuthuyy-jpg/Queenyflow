@@ -1,0 +1,29 @@
+#!/usr/bin/env node
+// Codex giả cho E2E: ghi tham số + biến key vào XTA_GIA_GHI (jsonl). Nối phiên "th-cu" → lỗi đổi nhà cung cấp model như
+// Codex thật; câu hỏi có "het-tien" → lỗi Quota exceeded; còn lại → "CODEX-CLI apiKey=…xxxx|khong" (phiên th-moi).
+"use strict";
+const fs = require("fs");
+const a = process.argv.slice(2);
+if (a[0] === "--version") {
+  console.log("codex-cli 0.180.0");
+  process.exit(0);
+}
+const out = (o) => process.stdout.write(`${JSON.stringify(o)}\n`);
+const E = process.env;
+let s = "";
+process.stdin.on("data", (d) => (s += d));
+process.stdin.on("end", () => {
+  if (E.XTA_GIA_GHI) fs.appendFileSync(E.XTA_GIA_GHI, `${JSON.stringify({ cli: "codex", a, xta: E.XTA_OPENAI_API_KEY || null, codexKey: E.CODEX_API_KEY || null, chu: s.slice(0, 3000) })}\n`);
+  if (a.includes("resume") && a.includes("th-cu")) {
+    out({ type: "turn.failed", error: { message: "thread/resume: thread/resume failed: failed to load configuration: Cannot change this thread's model provider from `openai` to `ultraconnector` on resume. (code -32600)" } });
+    process.exit(1);
+  }
+  out({ type: "thread.started", thread_id: "th-moi" });
+  if (/het-tien/.test(s)) {
+    out({ type: "turn.failed", error: { message: "Quota exceeded. Check your plan and billing details." } });
+    process.exit(1);
+  }
+  const k = E.XTA_OPENAI_API_KEY || E.CODEX_API_KEY;
+  out({ type: "item.completed", item: { id: "i1", type: "agent_message", text: `CODEX-CLI apiKey=${k ? `…${k.slice(-4)}` : "khong"}` } });
+  out({ type: "turn.completed", usage: { input_tokens: 10, output_tokens: 5 } });
+});
