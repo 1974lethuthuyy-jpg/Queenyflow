@@ -866,7 +866,8 @@ ipcMain.handle("ai:chon-lenh", async (_e, id) => {
   return cli.lenhTuFileChon(cauHinh, kq.filePaths[0]);
 });
 ipcMain.handle("ai:engine", () => cli.moTaEngine());
-// Cài đặt / Đăng nhập / Mở terminal: lệnh, tiêu đề và biến môi trường (PATH mới nhất, đúng file công cụ) do cli.js dựng.
+// Cài đặt / Cập nhật / Đăng nhập / Mở terminal: lệnh, tiêu đề và biến môi trường (PATH mới nhất, đúng file công cụ) do
+// cli.js dựng.
 function moCuaSoCongCu(loai, cauHinh) {
   const { lenh, tieuDe, env } = cli.cuaSoLenh(loai, cauHinh);
   moCuaSoLenh(lenh, tieuDe, env);
@@ -877,6 +878,15 @@ ipcMain.handle("ai:cai-dat", (_e, id) => {
 });
 ipcMain.handle("ai:dang-nhap", (_e, id) => {
   moCuaSoCongCu("dang-nhap", docDuLieu().caiDat.ai[id]);
+  return true;
+});
+// Cập nhật app của AI này (Claude Code / Codex: "<lệnh> update"; Gemini CLI: npm; Antigravity: bộ cài chính thức) trong một
+// cửa sổ lệnh — cửa sổ ở lại để người dùng đọc kết quả. Chỉ cửa sổ chính được gọi.
+ipcMain.handle("ai:cap-nhat", (e, id) => {
+  if (!hopLe(e)) return false;
+  const cauHinh = docDuLieu().caiDat.ai[id];
+  if (!cauHinh) return false;
+  moCuaSoCongCu("cap-nhat", cauHinh);
   return true;
 });
 // Hỏi Claude Code tài khoản + model đang chọn có bật được Ultracode không (không tốn lượt).
@@ -1162,7 +1172,8 @@ function chayDich({ ma, loai, text, ngonNguCode }) {
       const modelDich = String(d.dich.modelAi || "").trim();
       const kq = await dinhTuyen.hoi({
         id: aiId,
-        cauHinh: { ...goc, model: modelDich || goc.model, effort: "low", thamSoThem: [] },
+        // Dịch: nỗ lực thấp, không Ultracode (như khi Ultracode còn là một mức nỗ lực).
+        cauHinh: { ...goc, model: modelDich || goc.model, effort: "low", ultracode: false, thamSoThem: [] },
         phong: { id: "dich", quyen: "chat" },
         motLan: true,
         prompt,

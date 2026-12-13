@@ -3,7 +3,7 @@
 //   google    → @google/genai (Gemini, AI Studio)   deepseek → openai với baseURL của DeepSeek (Chat Completions)
 // Chỉ dùng cho phòng 💬 Chỉ trò chuyện (không công cụ): phòng có công cụ chạy app CLI chính chủ bằng API key (cli.js).
 //
-// hoiTrucTiep({ ncc, khoa, model, effort, promptApi, prompt, maYeuCau, onSuKien, baseURL })
+// hoiTrucTiep({ ncc, khoa, model, effort, nhanh, promptApi, prompt, maYeuCau, onSuKien, baseURL })
 //   → { ok, text, model, suDung: { vao, ra, cache }, duongKetNoi: "api" } hoặc { ok:false, text, loaiLoi, daDung? }
 //   promptApi: { heThong, lichSu: [string], cuoi } (giao diện dựng — tách khối để Claude cache được phần lịch sử cũ);
 //   không có thì dùng prompt (chuỗi).
@@ -44,7 +44,8 @@ function modelApi(ncc, model, tuDo = false) {
   return { model: MODEL_MAC_DINH[ncc], ghiChu: `Model "${model}" không gọi được qua API — dùng ${MODEL_MAC_DINH[ncc]}.` };
 }
 
-// Mức nỗ lực của app → tham số của từng API ("" = để model tự chọn).
+// Mức nỗ lực của app → tham số của từng API ("" = để model tự chọn). "ultracode": dữ liệu cũ (trước khi Ultracode thành
+// công tắc riêng) — nghĩa là mức Tối đa.
 function effortApi(ncc, effort) {
   const e = String(effort || "").trim();
   if (!e) return "";
@@ -76,9 +77,44 @@ function noiPrompt(p) {
 }
 
 // ---------------------------------------------------------------- lỗi
+// Máy chủ API (thường là dịch vụ trung gian) chỉ phục vụ app tương tác chính chủ của nó và từ chối cách app gọi (codex exec
+// chạy nền / SDK): HTTP 403 kèm lời nói về "client" / "official" / "headless"… App KHÔNG giả danh app khác (đổi
+// User-Agent, originator, header…) để lách: chỉ nhận ra và giải thích. Mã "chan-may-khach".
+// "官方" (chính thức) đứng một mình không đủ: lời báo hết hạn mức của trang trung gian hay có "请前往官方…充值".
+const MAU_CHAN_MAY_KHACH =
+  /codex exec|无头|客户端|(?:仅|只)支持[^\n]{0,60}官方|headless|non-interactive|\bclient(?: application)? is not (?:supported|allowed|permitted)|unsupported client|client not (?:supported|allowed)|only (?:supports?|allows?|accepts?)\b[^\n]{0,120}?\bclients?\b/i;
+const la403Cli = (t) => maHttp(403).test(t) || /\b403\s+Forbidden\b/i.test(t);
+// Tên máy (host) để nói cho rõ: địa chỉ API đã lưu, hoặc "url: https://…" trong chính lời báo (Codex CLI kèm url).
+function tenMayChu(baseURL, chu) {
+  for (const u of [baseURL, /\burl:\s*(https?:\/\/[^\s,;]+)/i.exec(String(chu || ""))?.[1]]) {
+    if (!u) continue;
+    try {
+      return new URL(u).host;
+    } catch {
+      // không phải URL
+    }
+  }
+  return "";
+}
+function loiChanMayKhach(ncc, chu, baseURL) {
+  const host = tenMayChu(baseURL, chu);
+  const goc = String(chu || "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const ngan = goc.length > 300 ? `${goc.slice(0, 299)}…` : goc;
+  const cach = ncc === "openai" ? "codex exec / SDK" : "chạy nền / SDK";
+  const thay = ncc === "openai" ? "API key chính thức của OpenAI (platform.openai.com)" : `API key chính thức (${NCC[ncc]?.trangKhoa || "trang của hãng"})`;
+  return {
+    loai: "chuyen",
+    ma: "chan-may-khach",
+    text: `Máy chủ API ${host || "đang dùng"} chỉ cho các app tương tác chính chủ của nó dùng và từ chối cách Ultraconnector gọi (${cach}), nên key này không dùng được trong app — app không giả danh app khác để lách. Hãy dùng ${thay} hoặc nhà cung cấp cho phép gọi bằng API / SDK (Cài đặt → Kết nối AI).${ngan ? ` Máy chủ báo: "${ngan}"` : ""}`,
+  };
+}
+
 // → { loai: "chuyen" | "dung" | "loi", ma, text }. Trong chế độ "API trước" mọi lỗi (trừ người dùng bấm Dừng) đều chuyển
-// sang gói tháng; ma chỉ để chọn lời giải thích và quyết định có tạm ngưng gọi API một lúc không (het-tien, khoa-sai).
-function phanLoaiLoi(ncc, e) {
+// sang gói tháng; ma chỉ để chọn lời giải thích và quyết định có tạm ngưng gọi API một lúc không (het-tien, khoa-sai,
+// chan-may-khach). tuyChon.baseURL: địa chỉ API đang gọi (để nói tên máy chủ).
+function phanLoaiLoi(ncc, e, tuyChon = {}) {
   const ten = NCC[ncc]?.ten || "API";
   if (e?.name === "AbortError" || e?.constructor?.name === "APIUserAbortError" || /aborted|abort/i.test(e?.name || "")) return { loai: "dung", ma: "dung", text: "Đã dừng." };
   const st = typeof e?.status === "number" ? e.status : null;
@@ -105,6 +141,8 @@ function phanLoaiLoi(ncc, e) {
     ].includes(code)
   )
     return hetTien();
+  // 403 vì máy chủ chỉ nhận app tương tác chính chủ của nó (xét sau hết tiền, trước key sai / không có quyền).
+  if (st === 403 && MAU_CHAN_MAY_KHACH.test(msg)) return loiChanMayKhach(ncc, msg, tuyChon.baseURL);
   if (st === 401 || type === "authentication_error" || code === "invalid_api_key") return khoaSai();
   const gioiHan = () => ({ loai: "chuyen", ma: "gioi-han", text: `${ten} đang giới hạn tốc độ (gửi quá nhiều trong thời gian ngắn) — thử lại sau ít phút.${goc}` });
   if (ncc === "google") {
@@ -158,7 +196,8 @@ function docLoiGoogle(msg) {
 // Mã HTTP chỉ tính khi đi kèm ngữ cảnh ("status 401", "HTTP 429", "API Error: 402", "\"status\":529") — số trần trong
 // chữ (cổng, dòng nhật ký) không phải lỗi API.
 const maHttp = (ma) => new RegExp(`(?:status(?:\\s*code)?|HTTP(?:/\\d(?:\\.\\d)?)?|API Error:?|"status"\\s*:|error code:?)\\s*:?\\s*${ma}\\b`, "i");
-function phanLoaiLoiCli(ncc, chu) {
+// tuyChon.baseURL: địa chỉ API đang gọi (để nói tên máy chủ).
+function phanLoaiLoiCli(ncc, chu, tuyChon = {}) {
   const t = String(chu || "");
   const ten = NCC[ncc]?.ten || "API";
   // Gemini: hạn mức theo phút cũng là "RESOURCE_EXHAUSTED … quota exceeded" — xét trước để không báo nhầm là hết tiền.
@@ -166,6 +205,14 @@ function phanLoaiLoiCli(ncc, chu) {
     return { ma: "gioi-han", text: `${ten} đang giới hạn tốc độ / quá tải.` };
   if (/credit balance is too low|insufficient balance|quota exceeded|exceeded your current quota|has reached its spend limit|spend(ing)? (cap|limit)|prepay(ment)? credits|billing_error|exhausted your daily quota|insufficient_quota/i.test(t) || maHttp(402).test(t))
     return { ma: "het-tien", text: `${ten} hết tiền / chạm hạn mức chi tiêu — nạp thêm tại ${NCC[ncc]?.trangNap || "trang của hãng"}.` };
+  // 403 vì máy chủ chỉ nhận app tương tác chính chủ (vd. "unexpected status 403 Forbidden: …仅支持…官方…客户端…").
+  if (la403Cli(t) && MAU_CHAN_MAY_KHACH.test(t)) {
+    const dong = t.split(/\r?\n/).find((d) => la403Cli(d) || MAU_CHAN_MAY_KHACH.test(d)) || t;
+    // Bỏ phần đầu dòng nhật ký (giờ, mức, tên mô-đun…) trước lời báo lỗi.
+    const i = dong.search(/unexpected status \d{3}|\bHTTP\b|API Error|\b403\b/i);
+    const { ma, text } = loiChanMayKhach(ncc, i > 0 ? dong.slice(i) : dong, tuyChon.baseURL);
+    return { ma, text };
+  }
   if (/invalid api key|incorrect api key|api key not valid|API_KEY_INVALID|authentication[_ ]fail|authentication_error|invalid x-api-key|invalid_api_key/i.test(t) || maHttp(401).test(t))
     return { ma: "khoa-sai", text: `API key của ${ten} không hợp lệ hoặc hết hạn — nhập lại key trong Cài đặt → Kết nối AI.` };
   if (/rate.?limit|too many requests|overloaded_error|server is overloaded|RESOURCE_EXHAUSTED/i.test(t) || maHttp(429).test(t) || maHttp(529).test(t)) return { ma: "gioi-han", text: `${ten} đang giới hạn tốc độ / quá tải.` };
@@ -173,12 +220,12 @@ function phanLoaiLoiCli(ncc, chu) {
 }
 
 // ---------------------------------------------------------------- tạm ngưng sau khi hết tiền / key hỏng
-// Chế độ "API trước": hết tiền → 30 phút không gọi API (dùng gói tháng luôn), chạm hạn mức tháng → tới đầu tháng sau
-// (giờ UTC). "Kiểm tra key" thành công hoặc lưu key mới thì bỏ tạm ngưng.
+// Chế độ "API trước": hết tiền → 30 phút không gọi API (dùng gói tháng luôn); key hỏng / máy chủ API chỉ nhận app chính
+// chủ của nó (chan-may-khach) → 6 giờ. "Kiểm tra key" thành công hoặc lưu key mới thì bỏ tạm ngưng.
 const tamNgung = new Map(); // ncc → { den, ma, text }
 function datTamNgung(ncc, ma, text, bayGio = Date.now()) {
   let den = bayGio + 30 * 60_000;
-  if (ma === "khoa-sai") den = bayGio + 6 * 3600_000;
+  if (ma === "khoa-sai" || ma === "chan-may-khach") den = bayGio + 6 * 3600_000;
   tamNgung.set(ncc, { den, ma, text });
 }
 function layTamNgung(ncc, bayGio = Date.now()) {
@@ -290,7 +337,11 @@ function khaNangClaude(model) {
   };
 }
 
-async function goiAnthropic(client, { model, effort, p, signal, bao }) {
+// Chế độ nhanh (speed: "fast" ở cấp ngoài cùng của yêu cầu, không cần beta): chỉ Opus 5.5 và Fable 5.2 trên API của
+// Anthropic; giá cao hơn và có hạn mức tốc độ riêng.
+const MODEL_NHANH = new Set(["claude-opus-5-5", "claude-fable-5-2"]);
+
+async function goiAnthropic(client, { model, effort, nhanh, p, signal, bao, ghiChu }) {
   const kn = khaNangClaude(model);
   const system = p.heThong ? [{ type: "text", text: p.heThong, cache_control: { type: "ephemeral" } }] : undefined;
   const khoi = [];
@@ -312,13 +363,28 @@ async function goiAnthropic(client, { model, effort, p, signal, bao }) {
     ...(system ? { system } : {}),
     ...(ef ? { output_config: { effort: ef } } : {}),
   };
-  const stream = client.beta.messages.stream(thamSo, { signal });
-  for await (const ev of stream) {
-    if (ev.type !== "content_block_delta") continue;
-    if (ev.delta?.type === "text_delta") bao.them(ev.delta.text);
-    else if (ev.delta?.type === "thinking_delta") bao.nghi(ev.delta.thinking);
+  const coNhanh = !!nhanh && MODEL_NHANH.has(model);
+  if (nhanh && !coNhanh) ghiChu?.(`Chế độ nhanh: model ${model} này không có chế độ nhanh — lượt này chạy tốc độ thường.`);
+  const chay = async (toc) => {
+    const stream = client.beta.messages.stream({ ...thamSo, ...(toc ? { speed: "fast" } : {}) }, { signal });
+    for await (const ev of stream) {
+      if (ev.type !== "content_block_delta") continue;
+      if (ev.delta?.type === "text_delta") bao.them(ev.delta.text);
+      else if (ev.delta?.type === "thinking_delta") bao.nghi(ev.delta.thinking);
+    }
+    return stream.finalMessage();
+  };
+  let msg;
+  try {
+    msg = await chay(coNhanh);
+  } catch (e) {
+    // Chạm hạn mức tốc độ riêng của chế độ nhanh (SDK đã tự thử lại): chạy lại MỘT lần ở tốc độ thường — chỉ khi chưa
+    // có chữ nào (không viết đôi câu trả lời).
+    const ve = `${e?.error?.error?.message || e?.error?.message || ""} ${e?.message || ""}`;
+    if (!coNhanh || e?.status !== 429 || !/fast|speed/i.test(ve) || bao.chu || signal?.aborted) throw e;
+    ghiChu?.("Chế độ nhanh đang chạm giới hạn tốc độ riêng — lượt này chạy lại ở tốc độ thường.");
+    msg = await chay(false);
   }
-  const msg = await stream.finalMessage();
   if (msg.stop_reason === "refusal") {
     const lyDo = msg.stop_details?.explanation || msg.stop_details?.category || "";
     return { tuChoi: `Claude từ chối trả lời yêu cầu này vì lý do an toàn${lyDo ? ` (${lyDo})` : ""}.`, model: msg.model };
@@ -462,7 +528,7 @@ async function goiDeepSeek(client, { model, effort, p, signal, bao }) {
 
 const GOI = { anthropic: goiAnthropic, openai: goiOpenAi, google: goiGoogle, deepseek: goiDeepSeek };
 
-async function hoiTrucTiep({ ncc, khoa, model, effort, promptApi, prompt, anh, maYeuCau, onSuKien, baseURL, tuyChinh = false, taoClientGia }) {
+async function hoiTrucTiep({ ncc, khoa, model, effort, nhanh = false, promptApi, prompt, anh, maYeuCau, onSuKien, baseURL, tuyChinh = false, taoClientGia }) {
   if (!GOI[ncc]) return { ok: false, text: "Nhà cung cấp API không hợp lệ.", loaiLoi: "loi" };
   if (!khoa) return { ok: false, text: `Chưa có API key cho ${NCC[ncc].ten} — nhập key trong Cài đặt → Kết nối AI.`, loaiLoi: "chuyen", maLoi: "chua-co-khoa" };
   const ma = String(maYeuCau || "").replace(/[^\w-]/g, "") || `api-${Date.now()}`;
@@ -481,7 +547,14 @@ async function hoiTrucTiep({ ncc, khoa, model, effort, promptApi, prompt, anh, m
       onSuKien?.({ loai: "ghi-chu", text: "DeepSeek chưa xem được ảnh qua API — chỉ nhận đường dẫn file trong tin." });
       pr.anh = [];
     }
-    const kq = await GOI[ncc](client, { model: m.model, effort: ef, p: pr, signal: ac.signal, bao });
+    const ghiChu = (text) => {
+      try {
+        onSuKien?.({ loai: "ghi-chu", text });
+      } catch {
+        // giao diện đóng: bỏ qua
+      }
+    };
+    const kq = await GOI[ncc](client, { model: m.model, effort: ef, nhanh: !!nhanh, p: pr, signal: ac.signal, bao, ghiChu });
     const text = bao.xong();
     // Bấm Dừng giữa chừng: SDK OpenAI kết thúc luồng êm (không ném lỗi) — vẫn là "đã dừng", không phải câu trả lời.
     if (ac.signal.aborted) return { ok: false, text: "Đã dừng.", daDung: true, loaiLoi: "dung" };
@@ -499,7 +572,7 @@ async function hoiTrucTiep({ ncc, khoa, model, effort, promptApi, prompt, anh, m
   } catch (e) {
     bao.xong();
     if (ac.signal.aborted) return { ok: false, text: "Đã dừng.", daDung: true, loaiLoi: "dung" };
-    const pl = phanLoaiLoi(ncc, e);
+    const pl = phanLoaiLoi(ncc, e, { baseURL });
     if (pl.loai === "dung") return { ok: false, text: "Đã dừng.", daDung: true, loaiLoi: "dung" };
     return { ok: false, text: pl.text, loaiLoi: pl.loai, maLoi: pl.ma, duongKetNoi: "api", chuDaCo: bao.chu };
   } finally {
@@ -564,7 +637,7 @@ async function kiemTraKhoa({ ncc, khoa, baseURL, tuyChinh = false, taoClientGia,
     boTamNgung(ncc);
     return { ok: true, text: "Key hợp lệ. (Số dư chỉ biết khi dùng — bấm Thử kết nối để hỏi thử một câu.)" };
   } catch (e) {
-    const pl = phanLoaiLoi(ncc, e);
+    const pl = phanLoaiLoi(ncc, e, { baseURL });
     return { ok: false, text: pl.text, maLoi: pl.ma };
   }
 }
@@ -580,6 +653,7 @@ module.exports = {
   phanLoaiLoi,
   phanLoaiLoiCli,
   khaNangClaude,
+  MODEL_NHANH,
   datFetch,
   datTamNgung,
   layTamNgung,

@@ -812,3 +812,60 @@ test("Chỉ có tiện ích Claude Code cho VS Code: dùng bản CLI riêng củ
   // Codex không dò thư mục tiện ích.
   assert.ok(!cli.thuMucBietTruoc("codex", { env: envGoc(), ...fsGia({}, thuMuc) }).some((d) => /\.vscode/i.test(d)));
 });
+
+test("Cửa sổ Cập nhật: Claude Code / Codex / DeepSeek chạy '<lệnh công cụ> update' đúng file app dùng; Gemini CLI npm @latest; Antigravity chạy lại bộ cài", () => {
+  const local = `${NGUOI}\\.local\\bin`;
+  const winApps = `${NGUOI}\\AppData\\Local\\Microsoft\\WindowsApps`;
+  const npm = `${NGUOI}\\AppData\\Roaming\\npm`;
+  const env = envGoc({ Path: `C:\\Windows\\system32;C:\\Windows;${winApps}` });
+  const files = { [`${winApps}\\claude.exe`]: "", [`${local}\\claude.exe`]: "MZ", [`${npm}\\codex.cmd`]: "@echo off", "C:\\Program Files\\nodejs\\npm.cmd": "@echo off" };
+  const reg = regGia({ may: regQuery("LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment", [["Path", "REG_EXPAND_SZ", "%SystemRoot%\\system32;C:\\Program Files\\nodejs\\"]]) });
+  const tc = { nenTang: "win32", env, chayReg: reg, ...fsGia(files) };
+  const cc = cli.cuaSoLenh("cap-nhat", { engine: "claude" }, tc);
+  assert.deepEqual([cc.lenh, cc.tieuDe], ["claude update", "Cap nhat Claude Code"]);
+  // cmd.exe trong cửa sổ gõ "claude": PATH dẫn tới Claude Code app tìm ra, không phải claude.exe của Claude Desktop.
+  assert.equal(cli.timTrongPath("claude", { ...tc, pathChuoi: cc.env.Path })[0], `${local}\\claude.exe`, cc.env.Path);
+  const ds = cli.cuaSoLenh("cap-nhat", { engine: "deepseek" }, tc);
+  assert.deepEqual([ds.lenh, ds.tieuDe], ["claude update", "Cap nhat DeepSeek (qua Claude Code)"]);
+  const cx = cli.cuaSoLenh("cap-nhat", { engine: "codex" }, tc);
+  assert.deepEqual([cx.lenh, cx.tieuDe], ["codex update", "Cap nhat Codex CLI"]);
+  assert.equal(cli.timTrongPath("codex", { ...tc, pathChuoi: cx.env.Path })[0], `${npm}\\codex.cmd`);
+  const gm = cli.cuaSoLenh("cap-nhat", { engine: "gemini-cli" }, tc);
+  assert.deepEqual([gm.lenh, gm.tieuDe], ["npm install -g @google/gemini-cli@latest", "Cap nhat Gemini CLI"]);
+  assert.ok(String(gm.env.Path).toLowerCase().includes("c:\\program files\\nodejs"), "npm cài sau khi mở app vẫn gõ được");
+  const ag = cli.cuaSoLenh("cap-nhat", { engine: "agy" }, tc);
+  assert.equal(ag.lenh, cli.ENGINE.agy.caiDat, "Antigravity: chạy lại bộ cài chính thức");
+  assert.equal(ag.tieuDe, "Cap nhat Antigravity CLI");
+});
+
+test("Cửa sổ Cập nhật tôn trọng Lệnh tự đặt (Windows: tên lệnh trần + PATH dẫn tới file đã chọn; Linux/macOS: chính lệnh đó)", () => {
+  const la = "C:\\Program Files (x86)\\Tom & Jerry\\cc";
+  const exe = `${la}\\claude.exe`;
+  const local = `${NGUOI}\\.local\\bin`;
+  const env = envGoc({ Path: `C:\\Windows\\system32;C:\\Windows;${local}` });
+  const tc = { nenTang: "win32", env, chayReg: regGia(), ...fsGia({ [exe]: "MZ", [`${local}\\claude.exe`]: "MZ" }) };
+  const cauHinh = { engine: "claude", lenh: cli.lenhTuFileChon({ engine: "claude" }, exe, "win32").lenh };
+  const cn = cli.cuaSoLenh("cap-nhat", cauHinh, tc);
+  assert.equal(cn.lenh, "claude update", "không dán đường dẫn có ( ) & vào cmd /k");
+  assert.equal(cli.timTrongPath("claude", { ...tc, pathChuoi: cn.env.Path })[0], exe, "cập nhật đúng bản đã chọn, không phải bản ở .local\\bin");
+  // Lệnh tự đặt không phải file của công cụ (chương trình bọc): chạy chính lệnh đó + update.
+  const boc = "D:\\cong cu\\boc-claude.cmd";
+  const tcBoc = { ...tc, ...fsGia({ [exe]: "MZ", [boc]: "@echo off" }) };
+  assert.equal(cli.cuaSoLenh("cap-nhat", { engine: "claude", lenh: `"${boc}"` }, tcBoc).lenh, `"${boc}" update`);
+  // Codex: shim npm đã chọn.
+  const npm = `${NGUOI}\\AppData\\Roaming\\npm`;
+  const tcCodex = { ...tc, ...fsGia({ [`${npm}\\codex.cmd`]: "@echo off" }) };
+  const cx = cli.cuaSoLenh("cap-nhat", { engine: "codex", lenh: cli.lenhTuFileChon({ engine: "codex" }, `${npm}\\codex.cmd`, "win32").lenh }, tcCodex);
+  assert.equal(cx.lenh, "codex update");
+  assert.equal(cli.timTrongPath("codex", { ...tcCodex, pathChuoi: cx.env.Path })[0], `${npm}\\codex.cmd`);
+  // Gemini CLI / Antigravity: lệnh riêng, Lệnh tự đặt không đổi lệnh cập nhật.
+  assert.equal(cli.cuaSoLenh("cap-nhat", { engine: "gemini-cli", lenh: "D:\\gm\\gemini.cmd" }, tc).lenh, "npm install -g @google/gemini-cli@latest");
+  // Linux / macOS: chạy chính lệnh (mặc định hoặc tự đặt) + update.
+  const posix = { nenTang: "linux", env: { PATH: "/usr/bin" } };
+  assert.equal(cli.cuaSoLenh("cap-nhat", { engine: "claude" }, posix).lenh, "claude update");
+  assert.equal(cli.cuaSoLenh("cap-nhat", { engine: "codex" }, posix).lenh, "codex update");
+  assert.equal(cli.cuaSoLenh("cap-nhat", { engine: "claude", lenh: "/opt/cc/claude" }, posix).lenh, "/opt/cc/claude update");
+  assert.equal(cli.cuaSoLenh("cap-nhat", { engine: "deepseek", lenh: '"/home/an/cong cu/claude"' }, posix).lenh, '"/home/an/cong cu/claude" update');
+  assert.equal(cli.cuaSoLenh("cap-nhat", { engine: "gemini-cli" }, posix).lenh, "npm install -g @google/gemini-cli@latest");
+  assert.equal(cli.cuaSoLenh("cap-nhat", { engine: "claude" }, posix).tieuDe, "Cap nhat Claude Code");
+});

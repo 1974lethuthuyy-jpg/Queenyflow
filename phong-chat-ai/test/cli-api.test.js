@@ -187,3 +187,52 @@ test("moTaEngine: nhà cung cấp API, DeepSeek chỉ API (không có Đăng nh�
   assert.deepEqual(cli.AI_MAC_DINH.deepseek, { ten: "DeepSeek", engine: "deepseek", lenh: "", model: "", effort: "", thamSoThem: [], ketNoi: "api" });
   assert.ok(!m.deepseek.efforts.includes("ultracode"));
 });
+
+// ---------------------------------------------------------------- dịch vụ trung gian chỉ nhận app tương tác chính chủ
+// Lời báo người dùng gặp thật (Codex CLI, key của một trang trung gian): app nhận ra và giải thích bằng tiếng Việt —
+// KHÔNG giả danh app khác để lách.
+const LOI_403 =
+  "unexpected status 403 Forbidden: 本站 OpenAI 模型仅支持最新交互式官方编程客户端使用（Codex Desktop/TUI/VSCode、Codex CLI >=0.150、OpenCode 1.x/2.x、DeepSeek Harness、ZCode、pi/omp、Cursor、Kilo/Cline/Roo、Trae、GitHub Copilot、Grok CLI）。不支持 Claude Code 跨协议调用、旧版 Codex CLI (<0.150)、无头批处理（codex exec / Batch / SDK）及破坏缓存的客户端, url: https://api.xingchiapi.com/v1/responses, request id: 00dc9c3ea2f20a568db366a98fa91b96";
+// "su-kien": lỗi qua sự kiện error + turn.failed (như codex exec --json); "stderr": chỉ in ra stderr rồi thoát mã 1.
+const codex403 = taoGia(
+  "codex-403",
+  `const loi=${JSON.stringify(LOI_403)};let s="";process.stdin.on("data",d=>s+=d);process.stdin.on("end",()=>{
+if(s.trim()==="stderr"){process.stderr.write("2026-12-13T10:00:00Z ERROR codex_core: "+loi+"\\n");process.exit(1);}
+${in1(`{type:"thread.started",thread_id:"th"}`)}
+${in1(`{type:"turn.started"}`)}
+${in1(`{type:"error",message:loi}`)}
+${in1(`{type:"turn.failed",error:{message:loi}}`)}
+process.exit(1);});`,
+);
+const hoiCodex403 = (prompt, khoaApi) => {
+  const ghiChu = [];
+  return cli
+    .hoi({
+      id: "gpt",
+      cauHinh: { engine: "codex", lenh: codex403, model: "gpt-6.1-sol", effort: "", thamSoThem: [] },
+      phong: { id: "p403", quyen: "sua", mayTinh: {}, thuMucThem: [] },
+      prompt,
+      thuMucApp: tam,
+      motLan: true,
+      khoaApi,
+      onSuKien: (e) => e.loai === "ghi-chu" && ghiChu.push(e.text),
+    })
+    .then((kq) => ({ kq, ghiChu }));
+};
+
+test("Codex + key của trang trung gian chỉ nhận app chính chủ (403): loiApi chan-may-khach, người dùng thấy lời tiếng Việt thay vì nguyên văn tiếng Trung", async () => {
+  const khoa = { ncc: "openai", khoa: KHOA, baseURL: "https://api.xingchiapi.com/v1" };
+  for (const cach of ["su-kien", "stderr"]) {
+    const { kq, ghiChu } = await hoiCodex403(cach, khoa);
+    assert.equal(kq.ok, false);
+    assert.equal(kq.loiApi?.ma, "chan-may-khach", `${cach}: ${kq.text}`);
+    assert.match(kq.text, /^GPT: Máy chủ API api\.xingchiapi\.com chỉ cho các app tương tác chính chủ của nó dùng và từ chối cách Ultraconnector gọi \(codex exec \/ SDK\)/);
+    assert.match(kq.text, /Máy chủ báo: "unexpected status 403 Forbidden: 本站/, "nguyên văn chỉ ở đuôi, đã cắt ngắn");
+    // Ghi chú trong lúc chạy: tiếng Việt, một lần; không có ghi chú nào chỉ là nguyên văn tiếng Trung.
+    assert.ok(!ghiChu.some((t) => t.startsWith("unexpected status 403")), JSON.stringify(ghiChu));
+    if (cach === "su-kien") assert.equal(ghiChu.filter((t) => t.startsWith("Máy chủ API api.xingchiapi.com")).length, 1);
+  }
+  // Gói tháng (không có key): không gắn loiApi — lỗi giữ như cũ.
+  const { kq: goi } = await hoiCodex403("su-kien", null);
+  assert.equal(goi.loiApi, undefined);
+});

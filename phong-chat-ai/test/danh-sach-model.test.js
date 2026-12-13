@@ -54,7 +54,8 @@ test("Claude Code (Pro / Max / Ultra): Fable 5.2 mạnh nhất kèm cách tính 
   assert.match(fable, /Pro: chỉ usage credits/);
   assert.match(nhan(c, "opus"), /^Opus 5\.5 — khuyên dùng/);
   assert.doesNotMatch(nhan(c, "opus"), /mạnh nhất/);
-  assert.deepEqual(c.efforts, ["", "low", "medium", "high", "xhigh", "max", "ultracode"]);
+  // Ultracode là công tắc riêng (caiDat.ai.claude.ultracode), không còn là một mức nỗ lực.
+  assert.deepEqual(c.efforts, ["", "low", "medium", "high", "xhigh", "max"]);
 });
 
 test("Codex CLI (ChatGPT Pro): có GPT-6.3 Astra mạnh nhất; GPT-6.2 Astra là đời trước; GPT-5.5 chỉ còn API key", () => {

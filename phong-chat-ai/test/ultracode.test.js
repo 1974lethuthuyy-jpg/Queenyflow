@@ -46,7 +46,7 @@ function traLoiCaiDat(id) {
 }
 function luot() {
   const kb = kichBan();
-  out({ type: "system", subtype: "init", session_id: sid, model: model(), tools: congCu(), permissionMode: lay("--permission-mode") });
+  out({ type: "system", subtype: "init", session_id: sid, model: model(), tools: congCu(), permissionMode: lay("--permission-mode"), effort: lay("--effort") });
   if (kb.includes("workflow") && !kb.includes("tat-workflow")) {
     out({ type: "assistant", message: { content: [{ type: "tool_use", id: "wf1", name: "Workflow", input: { script: "phase('A')" } }] } });
     out({ type: "system", subtype: "background_tasks_changed", tasks: [{ task_id: "w1", task_type: "local_workflow", description: "kiem tra gia" }] });
@@ -109,10 +109,12 @@ const fileGia = path.join(tam, "claude-uc.js");
 fs.writeFileSync(fileGia, MA_GIA);
 const claudeUc = `${node} ${JSON.stringify(fileGia)}`;
 
+// Mặc định: Ultracode bật (công tắc riêng) ở mức Tối đa. Truyền effort mà không truyền ultracode = Ultracode tắt
+// (effort "ultracode" = dữ liệu cũ).
 const hoi = (them = {}) =>
   cli.hoi({
     id: "claude",
-    cauHinh: { engine: "claude", lenh: them.lenh || claudeUc, model: them.model ?? "opus", effort: them.effort ?? "ultracode", thamSoThem: [] },
+    cauHinh: { engine: "claude", lenh: them.lenh || claudeUc, model: them.model ?? "opus", effort: them.effort ?? "max", ultracode: them.ultracode ?? them.effort === undefined, thamSoThem: [] },
     phong: { id: "p-uc", quyen: them.quyen || "doc", mayTinh: {}, thuMucThem: [], chiaAgent: !!them.chiaAgent, dungKetNoi: !!them.dungKetNoi },
     phien: them.phien ?? null,
     prompt: them.prompt || "binh thuong",
@@ -133,11 +135,60 @@ const sauCo = (args, co) => {
   return het < 0 ? sau : sau.slice(0, het);
 };
 
-test("Ultracode chỉ có trong danh sách nỗ lực của Claude Code", () => {
+test("Ultracode là công tắc riêng: không còn là mức nỗ lực của engine nào (Claude vẫn có đủ mức tới Tối đa)", () => {
   const m = cli.moTaEngine();
-  assert.ok(m.claude.efforts.includes("ultracode"));
-  assert.ok(m.claude.efforts.includes("max"));
-  for (const k of ["codex", "gemini-cli", "agy"]) assert.ok(!m[k].efforts.includes("ultracode"), k);
+  assert.ok(!m.claude.efforts.includes("ultracode"));
+  assert.ok(m.claude.efforts.includes("max") && m.claude.efforts.includes("xhigh"));
+  for (const k of Object.keys(m)) assert.ok(!m[k].efforts.includes("ultracode"), k);
+});
+
+test("Ultracode bật + mức Rất cao (xhigh): --effort xhigh, file --settings bật Ultracode, Workflow được phép, nhãn '· ultracode'", async () => {
+  const suKien = [];
+  const kq = await hoi({ quyen: "doc", effort: "xhigh", ultracode: true, onSuKien: (e) => suKien.push(e) });
+  assert.equal(kq.ok, true, kq.text);
+  const { args, caiDat, daNhan } = thongTin(kq);
+  assert.equal(giaTri(args, "--effort"), "xhigh", "Ultracode dùng kèm mức nỗ lực đã chọn, không ép lên max");
+  assert.deepEqual(caiDat, { ultracode: true, enableWorkflows: true });
+  assert.ok(giaTri(args, "--tools").split(",").includes("Workflow"));
+  assert.ok(sauCo(args, "--allowedTools").includes("Workflow"));
+  assert.ok(daNhan.includes("control:get_settings"), "vẫn hỏi lại Ultracode có bật thật không");
+  assert.equal(kq.ultracode, true);
+  assert.ok(suKien.some((e) => e.loai === "thong-tin" && e.effort === "xhigh · ultracode"), JSON.stringify(suKien.filter((e) => e.loai === "thong-tin")));
+  // Mức "Mặc định" ("") + Ultracode: không có --effort, vẫn bật Ultracode.
+  const md = thongTin(await hoi({ quyen: "sua", effort: "", ultracode: true }));
+  assert.ok(!md.args.includes("--effort"));
+  assert.deepEqual(md.caiDat, { ultracode: true, enableWorkflows: true });
+  // Ultracode tắt: không đụng tới khóa ultracode, không có Workflow (Chia agent tắt).
+  const tat = thongTin(await hoi({ quyen: "sua", effort: "xhigh", ultracode: false }));
+  assert.equal(giaTri(tat.args, "--effort"), "xhigh");
+  assert.ok(!tat.args.includes("--settings"));
+  assert.ok(!sauCo(tat.args, "--allowedTools").includes("Workflow"));
+});
+
+test("Dữ liệu cũ effort 'ultracode' vẫn chạy: --effort max + Ultracode bật; ở Chỉ trò chuyện tắt hẳn", async () => {
+  const cu = await hoi({ quyen: "doc", effort: "ultracode" });
+  assert.equal(cu.ok, true, cu.text);
+  const t = thongTin(cu);
+  assert.equal(giaTri(t.args, "--effort"), "max");
+  assert.ok(!t.args.includes("ultracode"));
+  assert.deepEqual(t.caiDat, { ultracode: true, enableWorkflows: true });
+  assert.equal(cu.ultracode, true);
+  const chat = thongTin(await hoi({ quyen: "chat", effort: "ultracode" }));
+  assert.equal(giaTri(chat.args, "--effort"), "max");
+  assert.deepEqual(chat.caiDat, { ultracode: false });
+  assert.deepEqual(chat.daNhan, ["user"]);
+});
+
+test("Ultracode bật + Rất cao ở Chỉ trò chuyện: không công cụ, Ultracode tắt hẳn, giữ mức nỗ lực đã chọn", async () => {
+  const kq = await hoi({ quyen: "chat", effort: "xhigh", ultracode: true, chiaAgent: true });
+  assert.equal(kq.ok, true, kq.text);
+  const { args, caiDat, daNhan } = thongTin(kq);
+  assert.deepEqual(args.slice(args.indexOf("--tools"), args.indexOf("--tools") + 2), ["--tools", ""]);
+  assert.ok(!args.includes("Workflow") && !args.includes("--allowedTools"));
+  assert.equal(giaTri(args, "--effort"), "xhigh");
+  assert.deepEqual(caiDat, { ultracode: false });
+  assert.deepEqual(daNhan, ["user"]);
+  assert.equal(kq.ultracode, undefined);
 });
 
 test("Ultracode ở Chỉ đọc: --effort max + file --settings, Workflow và Agent được phép, hỏi lại get_settings", async () => {
@@ -216,7 +267,7 @@ test("Workflow chạy nền: không cắt sau kết quả tạm, lấy kết qu�
   assert.equal(con.trangThai, "xong");
   assert.equal(con.tokens, 1200);
   assert.ok(suKien.some((e) => e.loai === "ghi-chu" && /chạy nền/.test(e.text)));
-  assert.ok(suKien.some((e) => e.loai === "thong-tin" && e.effort === "ultracode"));
+  assert.ok(suKien.some((e) => e.loai === "thong-tin" && e.effort === "max · ultracode"));
   assert.ok(suKien.some((e) => e.loai === "chu" && e.text.includes("CUOI CUNG")));
 });
 
@@ -246,10 +297,13 @@ test("Ultracode không bật được: báo MỘT lần bằng tiếng Việt, l
     assert.equal(kq.ultracode, false, kichBan);
     assert.equal(ghiChu.filter((t) => t.includes("Ultracode chưa bật được")).length, 1, `${kichBan}: chỉ báo một lần`);
   }
+  // Ultracode dùng kèm mức khác: lời báo nói đúng mức đang chạy.
+  const xh = await hoi({ quyen: "doc", prompt: "tat-workflow", effort: "xhigh", ultracode: true });
+  assert.match(xh.thongBao || "", /mức nỗ lực Rất cao\.$/);
 });
 
 test("Hỏi Claude Code xem tài khoản dùng được Ultracode không (không chạy lượt AI)", async () => {
-  const cauHinh = { engine: "claude", lenh: claudeUc, model: "opus", effort: "ultracode" };
+  const cauHinh = { engine: "claude", lenh: claudeUc, model: "opus", effort: "high", ultracode: true };
   const cu = process.env.UC_GIA;
   try {
     delete process.env.UC_GIA;
@@ -315,12 +369,13 @@ process.stdin.once("data", () => { init(); noi("PHIEN MOI " + caiDat); });
 process.stdin.on("end", () => process.exit(0));
 `,
   );
-  for (const [effort, quyen] of [
-    ["ultracode", "doc"],
-    ["ultracode", "chat"],
-    ["max", "doc"],
+  for (const [effort, quyen, ultracode] of [
+    ["max", "doc", true],
+    ["xhigh", "chat", true],
+    ["ultracode", "doc", false],
+    ["max", "doc", false],
   ]) {
-    const chung = { lenh, effort, quyen, ma: `phien-mat-${effort}-${quyen}` };
+    const chung = { lenh, effort, ultracode, quyen, ma: `phien-mat-${effort}-${quyen}-${ultracode}` };
     // --- y hệt main.js "ai:hoi" ---
     const lan1 = await hoi({ ...chung, phien: "phien-da-bi-don" });
     assert.equal(lan1.ok, false);
@@ -484,7 +539,7 @@ process.stdin.on("data", (d) => {
 process.stdin.on("end", () => process.exit(0));
 `,
   );
-  const cauHinh = { engine: "claude", lenh, model: "opus", effort: "ultracode" };
+  const cauHinh = { engine: "claude", lenh, model: "opus", effort: "max", ultracode: true };
   const cu = process.env.UC_TAI_KHOAN;
   try {
     process.env.UC_TAI_KHOAN = JSON.stringify({ subscriptionType: "Claude API", apiProvider: "firstParty" });

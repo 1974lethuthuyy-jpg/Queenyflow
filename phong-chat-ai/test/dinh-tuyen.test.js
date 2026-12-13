@@ -312,3 +312,51 @@ test("Địa chỉ API tùy chỉnh: gọi thẳng API và app CLI chạy bằng
     g.tra();
   }
 });
+
+test("Trang trung gian chỉ nhận app chính chủ (chan-may-khach): Tự động → gói tháng + tạm ngưng 6 giờ với lý do riêng; Chỉ API → báo lỗi", async () => {
+  const LOI = "Máy chủ API api.xingchiapi.com chỉ cho các app tương tác chính chủ của nó dùng…";
+  // Phòng có công cụ (codex exec bằng key) bị máy chủ từ chối.
+  const g = gia({ cliKq: (t) => (t.khoaApi ? { ok: false, text: `GPT: ${LOI}`, loiApi: { ma: "chan-may-khach", text: LOI } } : { ok: true, text: "từ gói" }) });
+  try {
+    const su = [];
+    const kq = await dt.hoi(thamSo("tu-dong", "doc", "codex", { onSuKien: (e) => su.push(e) }));
+    assert.equal(kq.ok, true);
+    assert.equal(kq.duongKetNoi, "goi");
+    assert.match(kq.thongBao, /OpenAI API chỉ cho app chính chủ của máy chủ đó dùng key/);
+    const tn = api.layTamNgung("openai");
+    assert.equal(tn?.ma, "chan-may-khach");
+    assert.ok(tn.den - Date.now() > 5 * 3600_000, "tạm ngưng 6 giờ như key sai");
+    // Lượt sau đi thẳng gói tháng, lý do nói đúng (không phải "hết tiền").
+    const su2 = [];
+    await dt.hoi(thamSo("tu-dong", "doc", "codex", { onSuKien: (e) => su2.push(e) }));
+    assert.ok(su2.some((e) => e.loai === "ghi-chu" && /tạm ngưng \(máy chủ API chỉ nhận app chính chủ của nó\)/.test(e.text)), JSON.stringify(su2));
+    assert.ok(!su2.some((e) => /hết tiền/.test(e.text || "")));
+    assert.equal(g.goi.cli.filter((t) => t.khoaApi).length, 1, "đang tạm ngưng: không chạy bằng key nữa");
+  } finally {
+    g.tra();
+  }
+  // Chỉ API, 💬 Chỉ trò chuyện (gọi thẳng API): trả lời lỗi tiếng Việt, không dùng gói tháng.
+  const g2 = gia({ apiKq: { ok: false, text: LOI, loaiLoi: "chuyen", maLoi: "chan-may-khach", duongKetNoi: "api" } });
+  try {
+    const kq = await dt.hoi(thamSo("api", "chat", "codex"));
+    assert.equal(kq.ok, false);
+    assert.equal(kq.text, LOI);
+    assert.equal(g2.goi.cli.length, 0);
+  } finally {
+    g2.tra();
+  }
+});
+
+test("Chế độ nhanh của Claude đi tới gọi thẳng API (nhanh: true); tắt / không đặt → false", async () => {
+  const g = gia();
+  try {
+    await dt.hoi(thamSo("api", "chat", "claude", { cauHinh: { engine: "claude", ketNoi: "api", model: "opus", effort: "high", nhanh: true } }));
+    await dt.hoi(thamSo("api", "chat", "claude"));
+    assert.deepEqual(
+      g.goi.api.map((a) => a.nhanh),
+      [true, false],
+    );
+  } finally {
+    g.tra();
+  }
+});
