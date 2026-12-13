@@ -124,12 +124,22 @@
     });
 
   // ---------------------------------------------------------------- Kết nối AI (mục của trang Cài đặt)
-  // veLai: vẽ lại cả mục (Khôi phục mặc định). Trả về .ket-noi: thẻ Claude là phần tử con đầu tiên.
+  // veLai: vẽ lại cả mục (Khôi phục mặc định). Trả về .ket-noi: hàng "Cập nhật tất cả" rồi tới các thẻ AI (.the-ai, theo
+  // thứ tự PCA.DS_AI — thẻ Claude đứng đầu).
   // luoi: chưa kiểm tra công cụ ngay (trang Cài đặt mở ở mục khác) — gọi nd.kiemTraNgay() khi người dùng tới mục này.
+  // Lý do tạm ngưng gọi API (chế độ Tự động) — mã từ ket-noi-api.js.
+  const LY_DO_TAM_NGUNG = { "het-tien": "hết tiền", "khoa-sai": "key không dùng được", "chan-may-khach": "máy chủ API chỉ nhận app chính chủ của nó" };
+  const GHI_ULTRACODE_THE =
+    "Ultracode đang bật: ở phòng có công cụ (👁 Chỉ đọc trở lên) Claude lập kế hoạch rồi chia việc cho nhiều agent chạy song song (dynamic workflows), ở mức nỗ lực đang chọn. Tốn nhiều hạn mức. 💬 Chỉ trò chuyện luôn tắt Ultracode.";
   PCA.taoMucKetNoi = (tapTrung, { veLai, luoi = false } = {}) => {
     const nd = el("div", "ket-noi");
     const dsKiem = [];
     const cd = PCA.duLieu.caiDat;
+    // id → { kiemLaiKhiQuayLai } của từng thẻ (Cập nhật tất cả).
+    const theoAi = new Map();
+    const dau = el("div", "hang-mt ket-noi-dau");
+    dau.innerHTML = `<span class="chu-mo">Cập nhật app chính chủ của các AI đang bật lên bản mới nhất — mỗi công cụ một cửa sổ lệnh.</span><button type="button" class="nut-phu cap-nhat-tat-ca">Cập nhật tất cả</button><span class="kq-cap-nhat chu-mo" role="status"></span>`;
+    nd.appendChild(dau);
     for (const id of PCA.DS_AI) {
       const c = cd.ai[id];
       const the = el("div", `the-ai${tapTrung === id ? " tap-trung" : ""}`);
@@ -149,8 +159,12 @@
         </div>
         <div class="hang-model"><label>Model <select class="chon-model"></select></label><label>Nỗ lực <select class="chon-effort"></select></label></div>
         <input class="model-khac" placeholder="Tên model tự gõ" hidden>
+        <div class="tuy-chon-claude" hidden>
+          <div class="hang-tuy-chon"><div class="htc-chu"><div class="htc-ten">Ultracode</div><div class="chu-mo">Tác vụ lập trình lớn: Claude lên kế hoạch rồi chia việc cho nhiều agent chạy song song (dynamic workflows). Dùng kèm mức nỗ lực bất kỳ; tốn nhiều hạn mức.</div></div><label class="cong-tac" title="Bật/tắt Ultracode"><input type="checkbox" class="bat-ultracode" aria-label="Ultracode"><span></span></label></div>
+          <div class="hang-tuy-chon"><div class="htc-chu"><div class="htc-ten">Chế độ nhanh</div><div class="chu-mo">Claude trả lời nhanh hơn với Opus 5.5 / Fable 5.2, giá cao hơn (gói tháng: tính vào phần dùng thêm — extra usage). Không bật được thì lượt đó chạy tốc độ thường và app báo lý do trong phòng.</div></div><label class="cong-tac" title="Bật/tắt chế độ nhanh"><input type="checkbox" class="bat-nhanh" aria-label="Chế độ nhanh"><span></span></label></div>
+        </div>
         <div class="ghi-ultracode" hidden></div>
-        <div class="the-ai-nut"><button type="button" class="nut-phu cai">Cài đặt</button><button type="button" class="nut-phu dang-nhap">Đăng nhập</button><button type="button" class="nut-phu thu">Thử kết nối</button><button type="button" class="nut-phu mo-terminal" title="Mở công cụ ở cửa sổ lệnh để cài/quản lý plugin, skill, MCP (/plugin, /mcp…)">Mở terminal</button><button type="button" class="nut-phu chon-file" hidden>Chọn file…</button></div>
+        <div class="the-ai-nut"><button type="button" class="nut-phu cai">Cài đặt</button><button type="button" class="nut-phu cap-nhat" title="Cập nhật app này lên bản mới nhất (mở cửa sổ lệnh)" hidden>Cập nhật</button><button type="button" class="nut-phu dang-nhap">Đăng nhập</button><button type="button" class="nut-phu thu">Thử kết nối</button><button type="button" class="nut-phu mo-terminal" title="Mở công cụ ở cửa sổ lệnh để cài/quản lý plugin, skill, MCP (/plugin, /mcp…)">Mở terminal</button><button type="button" class="nut-phu chon-file" hidden>Chọn file…</button></div>
         <div class="ket-qua-thu" hidden></div>
         <details class="nang-cao"><summary>Nâng cao</summary>
           <label>Lệnh (để trống = mặc định) <input class="lenh" placeholder=""></label>
@@ -166,8 +180,23 @@
         q(".model-khac").hidden = co;
         q(".model-khac").value = co ? "" : c.model || "";
         q(".chon-effort").innerHTML = (eng.efforts || [""]).map((v) => `<option value="${v}">${PCA.TEN_EFFORT[v] || v}</option>`).join("");
-        q(".chon-effort").value = (eng.efforts || []).includes(c.effort || "") ? c.effort || "" : "";
+        veEffort();
         q(".lenh").placeholder = eng.lenh || "";
+        veTuyChonClaude();
+      };
+      // Ultracode / Chế độ nhanh: công tắc riêng của Claude Code. Dữ liệu cũ effort "ultracode" = Tối đa + bật Ultracode
+      // (app.js đã đổi lúc mở app; ở đây vẫn hiện đúng nếu còn sót, và không bao giờ ghi lại "ultracode").
+      const ucBat = () => c.engine === "claude" && (c.ultracode === true || c.effort === "ultracode");
+      const veEffort = () => {
+        const eng = PCA.engine[c.engine] || { efforts: [""] };
+        const ef = c.effort === "ultracode" ? "max" : c.effort || "";
+        q(".chon-effort").value = (eng.efforts || []).includes(ef) ? ef : "";
+      };
+      const veTuyChonClaude = () => {
+        const la = c.engine === "claude";
+        q(".tuy-chon-claude").hidden = !la;
+        q(".bat-ultracode").checked = ucBat();
+        q(".bat-nhanh").checked = la && c.nhanh === true;
       };
       veModel();
       // ---------- Cách kết nối + API key (Ultraconnector). Key chỉ đi một chiều vào tiến trình chính (mã hóa bằng Windows):
@@ -208,7 +237,7 @@
         if (coDiaChi && (oDc.value.trim() === diaChiDaLuu || document.activeElement !== oDc)) oDc.value = k.diaChi || "";
         diaChiDaLuu = k.diaChi || "";
         // Tạm ngưng chỉ có tác dụng ở chế độ Tự động (lượt đi thẳng gói tháng); ở "API key" app vẫn gọi API mỗi lượt.
-        const tn = k.tamNgung && cheDo() === "tu-dong" ? ` · đang tạm ngưng tới ${new Date(k.tamNgung.den).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })} (${k.tamNgung.ma === "khoa-sai" ? "key không dùng được" : "hết tiền"})` : "";
+        const tn = k.tamNgung && cheDo() === "tu-dong" ? ` · đang tạm ngưng tới ${new Date(k.tamNgung.den).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })} (${LY_DO_TAM_NGUNG[k.tamNgung.ma] || "lỗi API"})` : "";
         o.textContent = k.hong
           ? `⚠️ Không giải mã được key ${TEN_NCC[ncc]} …${k.cuoi || ""} đã lưu (đổi tài khoản / mật khẩu Windows, hoặc dữ liệu chép từ máy khác) — dán lại key`
           : k.co
@@ -309,13 +338,13 @@
       let daCai = false;
       const veUltracode = (hoiLai) => {
         const o = q(".ghi-ultracode");
-        const bat = c.engine === "claude" && c.effort === "ultracode";
+        const bat = ucBat();
         o.hidden = !bat;
         if (!bat) {
           lanUc++;
           return;
         }
-        if (!o.firstChild) o.innerHTML = `<div>🧩 ${maHoa(PCA.GHI_ULTRACODE)}</div><div class="uc-trang-thai chu-mo"></div>`;
+        if (!o.firstChild) o.innerHTML = `<div>🧩 ${maHoa(GHI_ULTRACODE_THE)}</div><div class="uc-trang-thai chu-mo"></div>`;
         if (!hoiLai || !daCai) return;
         const so = ++lanUc;
         const st = o.querySelector(".uc-trang-thai");
@@ -368,8 +397,28 @@
         } else if (kq.daCai && chiApi()) tt.textContent = `Claude Code ${kq.phienBan} — dùng cho phòng có công cụ`;
         q(".chon-file").hidden = !!kq.daCai;
         q(".chon-file").title = `Đã cài ${tenCc} ở chỗ app không tự tìm ra? Chỉ cho app file ${tenFile}`;
+        // Đã cài: nút Cập nhật (lên bản mới nhất); chưa cài / chạy lỗi: nút Cài đặt.
+        q(".cai").hidden = !!kq.daCai;
+        q(".cap-nhat").hidden = !kq.daCai;
+        q(".cap-nhat").title = `Cập nhật ${chiApi() ? "Claude Code" : tenCc} lên bản mới nhất (mở cửa sổ lệnh)${kq.phienBan ? ` — đang dùng ${kq.phienBan}` : ""}`;
         veUltracode(true);
       };
+      // Sau khi mở cửa sổ cập nhật: người dùng quay lại app (cửa sổ app được chọn lại) thì kiểm tra lại thẻ này một lần —
+      // thấy ngay bản mới.
+      let choQuayLai = false;
+      const kiemLaiKhiQuayLai = () => {
+        if (choQuayLai) return;
+        choQuayLai = true;
+        window.addEventListener(
+          "focus",
+          () => {
+            choQuayLai = false;
+            if (the.isConnected) kiemTra();
+          },
+          { once: true },
+        );
+      };
+      theoAi.set(id, { kiemLaiKhiQuayLai });
       const luu = () => {
         PCA.luu();
         for (const v of PCA.khung.values()) {
@@ -415,13 +464,31 @@
         veUltracode(true);
       });
       q(".chon-effort").addEventListener("change", (e) => {
-        c.effort = e.target.value;
+        // Dữ liệu cũ (effort "ultracode"): đổi mức thì vẫn giữ Ultracode bật.
+        if (c.effort === "ultracode") c.ultracode = true;
+        c.effort = e.target.value === "ultracode" ? "max" : e.target.value;
         luu();
         veUltracode(true);
+      });
+      q(".bat-ultracode").addEventListener("change", (e) => {
+        if (c.effort === "ultracode") c.effort = "max";
+        c.ultracode = !!e.target.checked;
+        veEffort();
+        luu();
+        veUltracode(true);
+      });
+      q(".bat-nhanh").addEventListener("change", (e) => {
+        c.nhanh = !!e.target.checked;
+        luu();
       });
       q(".cai").addEventListener("click", async () => {
         await PCA.luuNgay();
         window.api.caiDat(id);
+      });
+      q(".cap-nhat").addEventListener("click", async () => {
+        await PCA.luuNgay();
+        await window.api.capNhat?.(id);
+        kiemLaiKhiQuayLai();
       });
       q(".chon-file").addEventListener("click", async () => {
         const kq = await window.api.chonLenh(id);
@@ -481,6 +548,8 @@
       });
       q(".khoi-phuc").addEventListener("click", async () => {
         const md = await window.api.macDinh(id);
+        delete c.ultracode;
+        delete c.nhanh;
         Object.assign(c, { ...md, batDau: c.batDau });
         await PCA.luuNgay();
         if (veLai) veLai();
@@ -504,6 +573,38 @@
     mayTinh.querySelector(".mt-node").addEventListener("click", () => window.api.caiMayTinh("node"));
     mayTinh.querySelector(".mt-uv").addEventListener("click", () => window.api.caiMayTinh("uv"));
     nd.appendChild(mayTinh);
+    // Cập nhật tất cả: một cửa sổ cập nhật cho mỗi công cụ ĐÃ CÀI khác nhau của các AI đang bật — Claude và DeepSeek dùng
+    // chung Claude Code (cùng file) thì chỉ một cửa sổ.
+    const nutTatCa = dau.querySelector(".cap-nhat-tat-ca");
+    nutTatCa.addEventListener("click", async () => {
+      const bao = dau.querySelector(".kq-cap-nhat");
+      nutTatCa.disabled = true;
+      bao.textContent = "Đang xem app nào đã cài…";
+      try {
+        await PCA.luuNgay();
+        const daMo = new Set();
+        const ten = [];
+        for (const id of PCA.DS_AI) {
+          const c = cd.ai[id];
+          const eng = PCA.engine[c?.engine];
+          if (!c?.batDau || !eng) continue;
+          const kq = PCA.trangThaiAi?.[id] || (await PCA.kiemTraAi(id).catch(() => null));
+          if (!kq?.daCai) continue;
+          // Thẻ nào dùng công cụ được cập nhật (kể cả thẻ trùng công cụ) cũng kiểm tra lại khi quay về app.
+          theoAi.get(id)?.kiemLaiKhiQuayLai();
+          const khoa = eng.lenhCapNhat ? `cong-cu:${kq.duongDan || (c.lenh || "").trim() || eng.lenh}` : `lenh:${eng.capNhat}`;
+          if (daMo.has(khoa)) continue;
+          daMo.add(khoa);
+          await window.api.capNhat?.(id);
+          ten.push(eng.chiApi ? "Claude Code" : eng.ten);
+        }
+        bao.textContent = ten.length
+          ? `Đã mở ${ten.length} cửa sổ cập nhật: ${ten.join(", ")}. Xong thì quay lại app — các thẻ tự kiểm tra lại.`
+          : "Chưa có app AI nào đã cài (trong các AI đang bật) để cập nhật — bấm Cài đặt ở thẻ AI.";
+      } finally {
+        nutTatCa.disabled = false;
+      }
+    });
     nd.kiemTraNgay = () => {
       if (nd.daKiem) return;
       nd.daKiem = true;

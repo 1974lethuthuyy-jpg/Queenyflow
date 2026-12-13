@@ -16,6 +16,11 @@ const json = (res, ma, d) => {
   res.end(JSON.stringify(d));
 };
 
+// Lời báo thật của một dịch vụ trung gian chỉ cho app tương tác chính chủ dùng (người dùng gặp với Codex CLI).
+const LOI_MAY_KHACH =
+  "本站 OpenAI 模型仅支持最新交互式官方编程客户端使用（Codex Desktop/TUI/VSCode、Codex CLI >=0.150、OpenCode 1.x/2.x、DeepSeek Harness、ZCode、pi/omp、Cursor、Kilo/Cline/Roo、Trae、GitHub Copilot、Grok CLI）。不支持 Claude Code 跨协议调用、旧版 Codex CLI (<0.150)、无头批处理（codex exec / Batch / SDK）及破坏缓存的客户端";
+const LOI_MAY_KHACH_CLI = `unexpected status 403 Forbidden: ${LOI_MAY_KHACH}, url: https://api.xingchiapi.com/v1/responses, request id: 00dc9c3ea2f20a568db366a98fa91b96`;
+
 // Máy chủ giả: kịch bản theo tên model (…-het-tien, …-khoa-sai, …-qua-tai, …-tu-choi, …-cham).
 function moMayChu() {
   const nhatKy = [];
@@ -29,6 +34,11 @@ function moMayChu() {
       const loi = /het-tien|khoa-sai|qua-tai|gioi-han/.exec(model)?.[0];
       // ---------- Anthropic
       if (req.url.startsWith("/v1/messages")) {
+        // Chế độ nhanh chạm hạn mức tốc độ riêng (câu hỏi có "NHANH-429"): 429 chỉ khi gửi speed "fast".
+        if (body?.speed === "fast" && JSON.stringify(body.messages).includes("NHANH-429")) {
+          res.writeHead(429, { "content-type": "application/json", "x-should-retry": "false" });
+          return res.end(JSON.stringify({ type: "error", error: { type: "rate_limit_error", message: "Fast mode rate limit exceeded. Retry later or use standard speed." } }));
+        }
         if (loi === "het-tien") return json(res, 402, { type: "error", error: { type: "billing_error", message: "Your credit balance is too low to access the Anthropic API." } });
         if (loi === "khoa-sai") return json(res, 401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } });
         if (loi === "qua-tai") return json(res, 529, { type: "error", error: { type: "overloaded_error", message: "Overloaded" } });
@@ -65,6 +75,12 @@ function moMayChu() {
       }
       // ---------- OpenAI Responses
       if (req.url.startsWith("/v1/responses")) {
+        // Dịch vụ trung gian chỉ phục vụ app tương tác chính chủ: 403 chữ thường (…-may-khach) hoặc JSON (…-may-khach-json).
+        if (/may-khach-json/.test(model)) return json(res, 403, { error: { message: LOI_MAY_KHACH, type: "forbidden", code: null } });
+        if (/may-khach/.test(model)) {
+          res.writeHead(403, { "content-type": "text/plain; charset=utf-8", "x-should-retry": "false" });
+          return res.end(LOI_MAY_KHACH);
+        }
         if (loi === "het-tien") return json(res, 429, { error: { message: "You exceeded your current quota, please check your plan and billing details.", type: "insufficient_quota", param: null, code: "insufficient_quota" } });
         if (/effort-sai/.test(model) && body.reasoning?.effort) return json(res, 400, { error: { message: "Unsupported value: 'max' for reasoning.effort", type: "invalid_request_error", param: "reasoning.effort", code: "unsupported_value" } });
         if (/tom-tat-sai/.test(model) && body.reasoning?.summary) return json(res, 400, { error: { message: "Your organization must be verified to generate reasoning summaries.", type: "invalid_request_error", param: "reasoning.summary", code: "unsupported_value" } });
@@ -452,4 +468,98 @@ test("Bấm Dừng giữa chừng lượt GPT qua API: là 'đã dừng' (không
   assert.equal(api.dung("dung-gpt"), true);
   const kq = await cho;
   assert.deepEqual([kq.ok, kq.daDung, kq.loaiLoi], [false, true, "dung"]);
+});
+
+// ---------------------------------------------------------------- dịch vụ trung gian chỉ nhận app tương tác chính chủ
+test("403 'chỉ app tương tác chính chủ' (SDK, chữ thường hoặc JSON): mã chan-may-khach, loại 'chuyen', lời tiếng Việt nêu tên máy chủ + nguyên văn", async () => {
+  for (const model of ["gpt-may-khach", "gpt-may-khach-json"]) {
+    const { kq } = await goi("openai", { model, tuyChinh: true, promptApi: PROMPT });
+    assert.deepEqual([kq.ok, kq.loaiLoi, kq.maLoi], [false, "chuyen", "chan-may-khach"], `${model}: ${kq.text}`);
+    assert.match(kq.text, /^Máy chủ API 127\.0\.0\.1:\d+ chỉ cho các app tương tác chính chủ của nó dùng và từ chối cách Ultraconnector gọi \(codex exec \/ SDK\)/);
+    assert.match(kq.text, /không giả danh app khác/);
+    assert.match(kq.text, /API key chính thức của OpenAI/);
+    assert.match(kq.text, /Máy chủ báo: "(403 )?本站 OpenAI 模型仅支持/);
+    assert.doesNotMatch(kq.text, /không hợp lệ/, "không nói nhầm là key sai");
+  }
+  // Đối tượng lỗi kiểu SDK (APIError status 403): đúng chữ người dùng gặp.
+  const pl = api.phanLoaiLoi("openai", { status: 403, message: `403 ${LOI_MAY_KHACH}` }, { baseURL: "https://api.xingchiapi.com/v1" });
+  assert.deepEqual([pl.loai, pl.ma], ["chuyen", "chan-may-khach"]);
+  assert.match(pl.text, /^Máy chủ API api\.xingchiapi\.com chỉ cho/);
+  const ngan = /Máy chủ báo: "([^"]*)"/.exec(pl.text)[1];
+  assert.ok(ngan.length <= 300, `nguyên văn được cắt ngắn (${ngan.length})`);
+  // 403 khác giữ cách xếp cũ.
+  assert.equal(api.phanLoaiLoi("openai", { status: 403, code: "model_not_found", message: "The model does not exist or you do not have access to it." }).ma, "khong-quyen-model");
+  assert.equal(api.phanLoaiLoi("openai", { status: 403, message: "Forbidden" }).ma, "khoa-sai");
+  assert.equal(api.phanLoaiLoi("google", { status: 403, message: '{"error":{"status":"PERMISSION_DENIED"}}' }).ma, "khoa-sai");
+  // Chữ giống mà không phải 403: không xếp vào đây.
+  assert.notEqual(api.phanLoaiLoi("openai", { status: 400, message: "unsupported client" }).ma, "chan-may-khach");
+});
+
+test("403 'chỉ app tương tác chính chủ' (chữ lỗi của Codex CLI): phanLoaiLoiCli → chan-may-khach, tên máy chủ lấy từ url trong lời báo", () => {
+  const kq = api.phanLoaiLoiCli("openai", LOI_MAY_KHACH_CLI);
+  assert.equal(kq.ma, "chan-may-khach");
+  assert.match(kq.text, /^Máy chủ API api\.xingchiapi\.com chỉ cho các app tương tác chính chủ/);
+  assert.match(kq.text, /Máy chủ báo: "unexpected status 403 Forbidden: 本站/);
+  // Địa chỉ đã lưu thắng url trong chữ; nằm giữa vài dòng nhật ký stderr vẫn nhận ra.
+  assert.match(api.phanLoaiLoiCli("openai", `2026-12-13 WARN retrying\n${LOI_MAY_KHACH_CLI}\n`, { baseURL: "https://relay.vi-du.vn/v1" }).text, /^Máy chủ API relay\.vi-du\.vn /);
+  for (const chu of [
+    "unexpected status 403 Forbidden: This endpoint only supports official interactive clients (Codex TUI). Headless use is not allowed.",
+    "HTTP 403: client is not supported",
+    "API Error: 403 unsupported client",
+  ])
+    assert.equal(api.phanLoaiLoiCli("openai", chu)?.ma, "chan-may-khach", chu);
+  // Không có 403, hoặc 403 không nói về app chính chủ: không xếp vào đây.
+  assert.equal(api.phanLoaiLoiCli("openai", "本站 官方 客户端"), null);
+  // Hết hạn mức của trang trung gian (có chữ "官方" nhưng không nói về app chính chủ): không phải chan-may-khach.
+  assert.notEqual(api.phanLoaiLoiCli("openai", "unexpected status 403 Forbidden: 该令牌额度已用尽，请前往官方网站充值")?.ma, "chan-may-khach");
+  assert.notEqual(api.phanLoaiLoi("openai", { status: 403, message: "403 该令牌额度已用尽，请前往官方网站充值" }).ma, "chan-may-khach");
+  assert.notEqual(api.phanLoaiLoiCli("openai", "unexpected status 403 Forbidden: insufficient permissions")?.ma, "chan-may-khach");
+});
+
+test("Tạm ngưng sau chan-may-khach: 6 giờ như key sai", () => {
+  const t0 = 2_000_000;
+  api.datTamNgung("openai", "chan-may-khach", "x", t0);
+  assert.equal(api.layTamNgung("openai", t0 + 5 * 3600_000)?.ma, "chan-may-khach");
+  assert.equal(api.layTamNgung("openai", t0 + 6 * 3600_000 + 1), null);
+  api.boTamNgung("openai");
+});
+
+// ---------------------------------------------------------------- chế độ nhanh (Claude API)
+const yeuCauCuoi = () => MC.nhatKy.filter((r) => r.url.startsWith("/v1/messages")).at(-1);
+
+test("Chế độ nhanh qua Claude API: Opus 5.5 / Fable 5.2 gửi speed 'fast' (không beta riêng); model khác không gửi, có ghi chú", async () => {
+  for (const model of ["opus", "", "fable", "claude-fable-5-2"]) {
+    const { kq, su } = await goi("anthropic", { model, nhanh: true, promptApi: PROMPT });
+    assert.equal(kq.ok, true, kq.text);
+    const r = yeuCauCuoi();
+    assert.equal(r.body.speed, "fast", model);
+    assert.doesNotMatch(r.headers["anthropic-beta"] || "", /fast-mode/, "không cần beta");
+    assert.ok(!su.some((e) => e.loai === "ghi-chu" && /chế độ nhanh/i.test(e.text)), model);
+  }
+  for (const model of ["sonnet", "haiku", "claude-opus-5"]) {
+    const { kq, su } = await goi("anthropic", { model, nhanh: true, promptApi: PROMPT });
+    assert.equal(kq.ok, true, kq.text);
+    assert.equal(yeuCauCuoi().body.speed, undefined, model);
+    assert.ok(su.some((e) => e.loai === "ghi-chu" && /model .* này không có chế độ nhanh/.test(e.text)), model);
+  }
+  await goi("anthropic", { model: "opus", promptApi: PROMPT });
+  assert.equal(yeuCauCuoi().body.speed, undefined, "không bật chế độ nhanh thì không gửi speed");
+  // Nhà cung cấp khác bỏ qua cờ này.
+  await goi("openai", { model: "gpt-6.2-sol", nhanh: true, promptApi: PROMPT });
+  assert.equal(MC.nhatKy.filter((r) => r.url.startsWith("/v1/responses")).at(-1).body.speed, undefined);
+});
+
+test("Chế độ nhanh chạm giới hạn tốc độ riêng (429): chạy lại MỘT lần ở tốc độ thường, kèm ghi chú", async () => {
+  const truoc = MC.nhatKy.length;
+  const { kq, su } = await goi("anthropic", { model: "opus", nhanh: true, promptApi: { ...PROMPT, cuoi: "NHANH-429 viết tiếp" } });
+  assert.equal(kq.ok, true, kq.text);
+  assert.equal(kq.text, "Xin chào anh!");
+  const ds = MC.nhatKy.slice(truoc).filter((r) => r.url.startsWith("/v1/messages"));
+  assert.deepEqual(
+    ds.map((r) => r.body.speed),
+    ["fast", undefined],
+  );
+  assert.ok(su.some((e) => e.loai === "ghi-chu" && /tốc độ thường/.test(e.text)));
+  // 429 khác (không nói về chế độ nhanh) vẫn là lỗi giới hạn tốc độ như cũ.
+  assert.equal(api.phanLoaiLoi("anthropic", { status: 429, type: "rate_limit_error" }).ma, "gioi-han");
 });

@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld("api", {
   kiemTra: goi("ai:kiem-tra"),
   engine: goi("ai:engine"),
   caiDat: goi("ai:cai-dat"),
+  capNhat: goi("ai:cap-nhat"), // (id) → mở cửa sổ lệnh cập nhật app của AI đó
   dangNhap: goi("ai:dang-nhap"),
   macDinh: goi("ai:mac-dinh"),
   moTerminal: goi("ai:mo-terminal"),

@@ -5103,3 +5103,31 @@ svg.svg-vong {
     box-shadow: none;
   }
 }
+
+/* Kết nối AI: công tắc riêng của Claude Code (Ultracode, Chế độ nhanh) — chữ bên trái, công tắc bên phải */
+.tuy-chon-claude {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tuy-chon-claude[hidden] {
+  display: none;
+}
+
+.hang-tuy-chon {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.hang-tuy-chon .htc-chu {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--co-ui-sm);
+}
+
+.hang-tuy-chon .htc-ten {
+  font-weight: 600;
+  color: var(--chu);
+}

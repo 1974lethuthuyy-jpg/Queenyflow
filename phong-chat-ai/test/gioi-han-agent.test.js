@@ -22,7 +22,7 @@ function taoGia(ten, code) {
 const hoi = (engine, lenh, phong, them = {}) =>
   cli.hoi({
     id: them.id || "claude",
-    cauHinh: { engine, lenh, model: "", effort: them.effort || "", thamSoThem: [] },
+    cauHinh: { engine, lenh, model: "", effort: them.effort || "", ...(them.ultracode ? { ultracode: true } : {}), thamSoThem: [] },
     phong: { id: "p-gh", mayTinh: {}, thuMucThem: [], agentDaDat: true, ...phong },
     prompt: "x",
     thuMucApp: tam,
@@ -244,7 +244,7 @@ test("Claude: Không giới hạn và số cực lớn — chỉ giá trị côn
 });
 
 test("Claude Ultracode (Chia agent tắt): một file --settings chứa cả Ultracode lẫn số agent", async () => {
-  const { caiDat } = await hoiClaude({ quyen: "sua", chiaAgent: false, soAgentToiDa: 12 }, { effort: "ultracode" });
+  const { caiDat } = await hoiClaude({ quyen: "sua", chiaAgent: false, soAgentToiDa: 12 }, { effort: "high", ultracode: true });
   assert.deepEqual(caiDat, {
     ultracode: true,
     enableWorkflows: true,
@@ -259,8 +259,10 @@ test("Claude: Chỉ trò chuyện không bao giờ nhận số agent; Chia agent
   assert.equal(chat.caiDat, null, "không có file --settings");
   assert.deepEqual(chat.args.slice(chat.args.indexOf("--tools"), chat.args.indexOf("--tools") + 2), ["--tools", ""]);
   assert.ok(!chat.args.includes("Agent") && !chat.args.includes("Workflow"));
-  const chatUc = await hoiClaude({ quyen: "chat", chiaAgent: true, soAgentToiDa: 50 }, { effort: "ultracode" });
+  const chatUc = await hoiClaude({ quyen: "chat", chiaAgent: true, soAgentToiDa: 50 }, { effort: "max", ultracode: true });
   assert.deepEqual(chatUc.caiDat, { ultracode: false });
+  // Dữ liệu cũ (effort "ultracode") cũng vậy.
+  assert.deepEqual((await hoiClaude({ quyen: "chat", chiaAgent: true, soAgentToiDa: 50 }, { effort: "ultracode" })).caiDat, { ultracode: false });
   // Mức cao hơn, Chia agent tắt: Claude giữ công cụ Agent như trước, không có trần riêng của app.
   const tat = await hoiClaude({ quyen: "sua", chiaAgent: false, soAgentToiDa: 8 }, { effort: "high" });
   assert.equal(tat.caiDat, null);
@@ -452,7 +454,7 @@ test("Phòng chưa tự đặt số agent (agentDaDat false): không ép giới 
   // Claude: Chia agent bật, chưa đặt số → không có file --settings (không Ultracode) hay khối env giới hạn.
   const cl = await hoiClaude({ quyen: "doc", chiaAgent: true, soAgentToiDa: 4, agentDaDat: false });
   assert.ok(!cl.args.includes("--settings"), "chưa đặt số thì không cần file --settings");
-  const clUc = await hoiClaude({ quyen: "doc", chiaAgent: false, soAgentToiDa: 4, agentDaDat: false }, { effort: "ultracode" });
+  const clUc = await hoiClaude({ quyen: "doc", chiaAgent: false, soAgentToiDa: 4, agentDaDat: false }, { effort: "low", ultracode: true });
   assert.equal(clUc.caiDat.ultracode, true);
   assert.equal(clUc.caiDat.env, undefined, "Ultracode, chưa đặt số: không có env giới hạn");
   assert.equal(clUc.caiDat.workflowSizeGuideline, undefined);

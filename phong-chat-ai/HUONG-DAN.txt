@@ -63,6 +63,11 @@ Mỗi AI: trên thẻ của AI đó bấm lần lượt các nút "Cài đặt",
 - DeepSeek (thẻ cuối): chỉ cần dán API key DeepSeek (mục 2b) là trò chuyện được. Phòng có công cụ (👁 / ✏️ / ⚡)
   chạy Claude Code trỏ tới DeepSeek — bấm Cài đặt để cài Claude Code nếu chưa có, KHÔNG cần đăng nhập Claude.
 - Nâng cao: tự đặt đường dẫn lệnh (ví dụ khi app không tìm thấy), thêm tham số dòng lệnh riêng.
+- Cập nhật: công cụ đã cài thì thẻ hiện nút "Cập nhật" thay cho "Cài đặt" — mở cửa sổ lệnh cập nhật lên bản mới nhất
+  (Claude Code / DeepSeek: "claude update"; Codex: "codex update"; Gemini CLI: npm install -g …@latest; Antigravity:
+  chạy lại bộ cài chính thức). Lệnh chạy đúng file app đang dùng (kể cả Lệnh tự đặt). Cửa sổ ở lại để đọc kết quả;
+  xong quay lại app thì thẻ tự kiểm tra lại. Nút "Cập nhật tất cả" ở đầu mục mở một cửa sổ cho mỗi công cụ đã cài của
+  các AI đang bật (Claude và DeepSeek dùng chung Claude Code thì chỉ một cửa sổ).
 
 
 2b. KẾT NỐI BẰNG API KEY (Ultraconnector)
@@ -90,7 +95,8 @@ Trên thẻ của mỗi AI trong Kết nối AI có ô "Kết nối":
   Lưu ý: ở phòng có công cụ, key được đưa vào công cụ qua biến môi trường của lượt chạy, nên lệnh do AI chạy (nhất
   là ở ⚡ Toàn quyền) về lý thuyết đọc được key. Đặt hạn mức chi tiêu (spend limit) cho key trên trang của hãng.
 - Hết tiền / key sai: app nhận ra lỗi của hãng (402, insufficient_quota, credit balance too low, spend limit, key không
-  hợp lệ…) và nói rõ. Ở chế độ Tự động, app TẠM NGƯNG gọi API của hãng đó 30 phút (hết tiền) hoặc 6 giờ (key sai) —
+  hợp lệ…) và nói rõ. Ở chế độ Tự động, app TẠM NGƯNG gọi API của hãng đó 30 phút (hết tiền) hoặc 6 giờ (key sai,
+  hoặc máy chủ API chỉ nhận app chính chủ của nó — xem dưới) —
   trong lúc đó mọi lượt đi thẳng gói tháng; thẻ AI hiện "đang tạm ngưng tới …". Lưu key mới / Kiểm tra key thành công
   thì app bỏ tạm ngưng ngay.
 - Chip model ở đầu phòng ghi "· API" (chỉ API key) hoặc "· API→gói" (Tự động). Tin trả lời bằng API ghi "<model> · API".
@@ -110,6 +116,11 @@ Trên thẻ của mỗi AI trong Kết nối AI có ô "Kết nối":
   Nếu đã lỡ sửa config.toml theo hướng dẫn của trang đó: nên trả config.toml về như cũ (nếu không, Codex ở chế độ Gói
   tháng cũng đi qua trang đó). Phòng đang có phiên Codex cũ thì lượt đầu app tự mở phiên mới (Codex không cho đổi nhà
   cung cấp model giữa một phiên) — không cần làm gì.
+  Có trang trung gian CHỈ cho app tương tác chính chủ của họ dùng (Codex Desktop/TUI, VS Code, Cursor…) và chặn cách
+  chạy nền "codex exec" / SDK mà Ultraconnector dùng (lỗi 403, thường kèm chữ "官方 / 客户端 / 无头" hoặc "client not
+  supported"). Key của trang đó KHÔNG dùng được trong app: app báo rõ bằng tiếng Việt (kèm nguyên văn lời máy chủ), ở
+  chế độ Tự động thì chuyển sang gói tháng và tạm ngưng key đó 6 giờ. App không giả danh app khác (đổi User-Agent,
+  originator…) để lách — hãy dùng API key chính thức của OpenAI hoặc trang cho phép gọi bằng API / SDK.
 - DeepSeek: model DeepSeek V4.1 Flash (mặc định, rẻ) hoặc DeepSeek V4 Pro; mức nỗ lực Mặc định / Cao / Tối đa.
   Hết số dư (lỗi 402) thì nạp thêm ở platform.deepseek.com → Top up — DeepSeek không có gói tháng để tự chuyển sang.
 
@@ -125,21 +136,27 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
   - Gemini CLI không còn nhận đăng nhập Google AI Pro/Ultra cá nhân (từ 18/06/2026) — gói cá nhân, kể cả Ultra, dùng
     Antigravity CLI; Gemini CLI chỉ dành cho API key Gemini, Vertex AI hoặc Code Assist. Model Gemini 4 trong Gemini CLI
     cần API key trả phí / Vertex.
-  - GPT-6.3 Astra cần Codex CLI 0.177.1 trở lên (bấm Cài đặt để cập nhật). GPT-5.5 không còn chạy bằng tài khoản
+  - GPT-6.3 Astra cần Codex CLI 0.177.1 trở lên (bấm Cập nhật trên thẻ GPT). GPT-5.5 không còn chạy bằng tài khoản
     ChatGPT, chỉ dùng được với API key.
 - Mức nỗ lực (suy nghĩ): Thấp / Vừa / Cao / Rất cao / Tối đa… — càng cao càng thông minh nhưng chậm và tốn lượt.
   Orchestrator của Antigravity không có mức nỗ lực: app tự chạy không kèm mức đã chọn và báo một lần.
   Lưu ý Fable 5.2 của Claude: gói Max/Ultra được dùng Fable tới 50% hạn mức tuần, quá thì tính vào "usage credits"
   (tốn thêm tiền ngoài gói); gói Pro thì Fable luôn tính vào usage credits.
-- 🧩 Ultracode (nhiều agent) — chỉ có ở Claude: nỗ lực Tối đa + Claude tự lập kế hoạch rồi chia việc cho nhiều
-  agent chạy song song (dynamic workflows của Claude Code). TỐN RẤT NHIỀU HẠN MỨC, hợp với việc lớn.
-  Chỉ chạy trong phòng có mức quyền từ 👁 Chỉ đọc trở lên (ở 💬 Chỉ trò chuyện, Claude không có công cụ nào nên
-  chạy ở mức Tối đa thường). Chọn Ultracode trong Kết nối AI, app sẽ hỏi Claude Code xem tài khoản/model của bạn
-  có dùng được không; nếu gói/tổ chức tắt dynamic workflows hoặc model không hỗ trợ, app báo một lần trong phòng và
-  Claude vẫn trả lời bình thường. Agent của workflow hiện trong bảng "Agents" (số agent chạy cùng lúc đặt ở đó,
-  xem mục 4).
+- 🧩 Ultracode (nhiều agent) — chỉ có ở Claude, là CÔNG TẮC RIÊNG dùng kèm mức nỗ lực bất kỳ (vd. Cao hơn ·
+  Ultracode): Claude tự lập kế hoạch rồi chia việc cho nhiều agent chạy song song (dynamic workflows của Claude Code).
+  TỐN RẤT NHIỀU HẠN MỨC, hợp với việc lớn. Chỉ chạy trong phòng có mức quyền từ 👁 Chỉ đọc trở lên (ở 💬 Chỉ trò
+  chuyện, Claude không có công cụ nào nên Ultracode luôn tắt, Claude chạy ở mức nỗ lực đã chọn). Bật công tắc
+  "Ultracode" trên thẻ Claude trong Kết nối AI, app sẽ hỏi Claude Code xem tài khoản/model của bạn có dùng được không;
+  nếu gói/tổ chức tắt dynamic workflows hoặc model không hỗ trợ, app báo một lần trong phòng và Claude vẫn trả lời
+  bình thường. (Bản cũ lưu Ultracode như một mức nỗ lực: app tự đổi thành Tối đa + công tắc Ultracode bật.) Agent của
+  workflow hiện trong bảng "Agents" (số agent chạy cùng lúc đặt ở đó, xem mục 4).
   Ở các phòng đó Claude luôn được chia agent kể cả khi chip "Chia agent" tắt (chip có viền nét đứt = bật một phần,
   chỉ cho Claude). Workflow bị ngắt giữa chừng (Claude Code thoát, quá giờ) thì tin trả lời ghi rõ là "chưa xong".
+- ⚡ Chế độ nhanh — chỉ có ở Claude (công tắc "Chế độ nhanh" trên thẻ Claude): Opus 5.5 / Fable 5.2 trả lời nhanh hơn,
+  giá cao hơn (gói tháng: tính vào phần "dùng thêm" — extra usage). Dùng được ở mọi mức quyền. Không bật được (gói
+  không có, tài khoản chưa bật dùng thêm, model không hỗ trợ…) thì lượt đó chạy tốc độ thường và app báo lý do một
+  lần trong lượt. Qua Claude API (💬 Chỉ trò chuyện bằng API key): chạm giới hạn tốc độ riêng của chế độ nhanh thì app
+  tự chạy lại ở tốc độ thường.
 
 
 4. THƯ MỤC LÀM VIỆC & MỨC QUYỀN (hàng nút ngay dưới ô soạn tin)
@@ -177,7 +194,7 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
   "Giới hạn song song" ở cuối bảng — gõ số nguyên dương bất kỳ (8, 32, 1.000…; không có trần; gõ sai thì ô tự trả
   lại số cũ) hoặc tick "Không giới hạn".
   Chưa tự đặt thì công cụ giữ giới hạn sẵn có của nó (Claude Code tự chia theo máy, Codex 6), AI chỉ được nhắc
-  tối đa 4. Đã đặt số (hoặc Không giới hạn) và phòng bật Chia agent (hoặc Claude ở mức Ultracode) thì app đưa
+  tối đa 4. Đã đặt số (hoặc Không giới hạn) và phòng bật Chia agent (hoặc Claude bật Ultracode) thì app đưa
   thẳng vào công cụ:
     Claude Code — trần agent con chạy cùng lúc + số agent chạy cùng lúc trong một workflow;
     Codex       — agents.max_threads (cần Codex 0.145 trở lên; bản cũ hơn app báo một lần trong phòng);

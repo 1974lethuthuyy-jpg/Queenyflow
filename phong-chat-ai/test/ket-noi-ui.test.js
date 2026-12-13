@@ -75,7 +75,7 @@ class PhanTu {
 
 // Nạp core.js + hop-thoai.js, mở hộp Kết nối AI. window.api.kiemTra trả lời khi test gọi traLoi(...).
 // khongEngineDeepseek: bỏ mô tả engine "deepseek" (cli.js chưa có / bản cũ) — thẻ DeepSeek phải tự dùng mặc định.
-function moHop({ nenTang = "win32", claude = {}, deepseek = {}, themApi = {}, khongEngineDeepseek = false, xacNhan = () => true } = {}) {
+function moHop({ nenTang = "win32", claude = {}, gemini = {}, deepseek = {}, themApi = {}, khongEngineDeepseek = false, xacNhan = () => true } = {}) {
   const taiLieu = new PhanTu("html");
   taiLieu.body = new PhanTu("body");
   taiLieu.documentElement = new PhanTu("html");
@@ -92,7 +92,22 @@ function moHop({ nenTang = "win32", claude = {}, deepseek = {}, themApi = {}, kh
     chayNgam: { doc: async () => ({}), dat: async () => ({}) },
     ...themApi,
   };
-  const win = { api, matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {}, innerWidth: 1200, innerHeight: 800 };
+  // Sự kiện của cửa sổ (focus…): ghi lại để kiểm thử bấm thử; { once: true } thì gỡ sau lần đầu.
+  const ngheCuaSo = {};
+  const win = {
+    api,
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    addEventListener(ten, fn, tc) {
+      (ngheCuaSo[ten] ||= []).push({ fn, once: !!tc?.once });
+    },
+    innerWidth: 1200,
+    innerHeight: 800,
+  };
+  const kichHoatCuaSo = async (ten) => {
+    const ds = ngheCuaSo[ten] || [];
+    ngheCuaSo[ten] = ds.filter((x) => !x.once);
+    for (const x of ds) await x.fn({ type: ten });
+  };
   const ngu = { window: win, document: taiLieu, console, setTimeout, clearTimeout, confirm: (...a) => xacNhan(...a) };
   win.document = taiLieu;
   vm.createContext(ngu);
@@ -110,7 +125,7 @@ function moHop({ nenTang = "win32", claude = {}, deepseek = {}, themApi = {}, kh
       soLuotTuDongToiDa: 4,
       ai: {
         claude: { batDau: true, engine: "claude", lenh: "", model: "", effort: "", thamSoThem: [], ...claude },
-        gemini: { batDau: false, engine: "agy", lenh: "", model: "", effort: "", thamSoThem: [] },
+        gemini: { batDau: false, engine: "agy", lenh: "", model: "", effort: "", thamSoThem: [], ...gemini },
         gpt: { batDau: false, engine: "codex", lenh: "", model: "", effort: "", thamSoThem: [] },
         deepseek: { batDau: false, engine: "deepseek", lenh: "", model: "", effort: "", thamSoThem: [], ...deepseek },
       },
@@ -122,14 +137,16 @@ function moHop({ nenTang = "win32", claude = {}, deepseek = {}, themApi = {}, kh
     return { dong() {} };
   };
   PCA.moHopKetNoi();
-  const the = noiDung.con[0]; // thẻ Claude (DS_AI: claude, gemini, gpt, deepseek)
+  // Con đầu tiên là hàng "Cập nhật tất cả"; các thẻ AI theo thứ tự DS_AI (claude, gemini, gpt, deepseek).
+  const dsThe = noiDung.con.filter((x) => /(^| )the-ai( |$)/.test(x.className));
+  const the = dsThe[0]; // thẻ Claude
   const traLoi = (so, kq) => dangCho.filter((x) => x.id === "claude")[so].traLoi(kq);
   const doc = () => {
     const tt = the.querySelector(".trang-thai");
     return { chu: tt.textContent, lop: tt.className, title: tt.title, anNut: the.querySelector(".chon-file").hidden, cham: taiLieu.querySelector("#cham-tong").className, trangThaiAi: PCA.trangThaiAi.claude };
   };
-  const dsThe = noiDung.con.filter((x) => /(^| )the-ai( |$)/.test(x.className));
-  return { PCA, the, dsThe, dangCho, traLoi, doc, chonFile, soLanKiemTra: () => dangCho.filter((x) => x.id === "claude").length };
+  const dau = noiDung.con[0];
+  return { PCA, the, dsThe, dau, dangCho, traLoi, doc, chonFile, kichHoatCuaSo, soNghe: (ten) => (ngheCuaSo[ten] || []).length, soLanKiemTra: () => dangCho.filter((x) => x.id === "claude").length };
 }
 
 const TOT = { daCai: true, phienBan: "2.1.401 (Claude Code)", duongDan: "D:\\cc moi\\claude.exe", ngoaiPath: true, khongThay: false, loi: "" };
@@ -405,4 +422,105 @@ test("Ultraconnector: Xóa key hỏi xác nhận; bấm Hủy thì không xóa, 
   assert.deepEqual(k.goi.find((x) => x[0] === "xoa")[1], { ncc: "openai" });
   assert.match(gpt.querySelector(".tt-khoa").textContent, /^Chưa có key OpenAI API/);
   assert.equal(gpt.querySelector(".xoa-khoa").hidden, true);
+});
+
+// ---------------------------------------------------------------- Ultracode / Chế độ nhanh / Cập nhật
+test("Thẻ Claude: công tắc Ultracode và Chế độ nhanh (chỉ Claude Code); dữ liệu cũ effort 'ultracode' hiện Tối đa + Ultracode bật, không ghi lại 'ultracode'", async () => {
+  const h = moHop({ claude: { effort: "ultracode" } });
+  const q = (s) => h.the.querySelector(s);
+  assert.match(h.the.html, /class="tuy-chon-claude"/);
+  assert.match(h.the.html, />Ultracode</);
+  assert.match(h.the.html, />Chế độ nhanh</);
+  assert.equal(q(".tuy-chon-claude").hidden, false);
+  assert.equal(q(".chon-effort").value, "max", "dữ liệu cũ: hiện mức Tối đa");
+  assert.doesNotMatch(q(".chon-effort").innerHTML, /value="ultracode"/, "Ultracode không còn là một mức nỗ lực");
+  assert.equal(q(".bat-ultracode").checked, true);
+  assert.equal(q(".bat-nhanh").checked, false);
+  assert.equal(q(".ghi-ultracode").hidden, false, "ghi chú + kiểm tra Ultracode vẫn chạy theo công tắc");
+  // Thẻ Gemini / GPT / DeepSeek: không có hai công tắc này.
+  for (const t of h.dsThe.slice(1)) assert.equal(t.querySelector(".tuy-chon-claude").hidden, true);
+  // Đổi mức khi còn dữ liệu cũ: Ultracode vẫn bật, mức mới được lưu.
+  await q(".chon-effort").kichHoat("change", { target: { value: "xhigh" } });
+  const c = h.PCA.duLieu.caiDat.ai.claude;
+  assert.deepEqual([c.effort, c.ultracode], ["xhigh", true]);
+  // Tắt / bật Ultracode, bật Chế độ nhanh: chỉ đổi cờ, không đụng tới mức nỗ lực.
+  await q(".bat-ultracode").kichHoat("change", { target: { checked: false } });
+  assert.deepEqual([c.effort, c.ultracode], ["xhigh", false]);
+  assert.equal(q(".ghi-ultracode").hidden, true);
+  await q(".bat-nhanh").kichHoat("change", { target: { checked: true } });
+  assert.equal(c.nhanh, true);
+  // Công tắc Ultracode trên dữ liệu cũ: chuẩn hóa thành max + cờ.
+  const h2 = moHop({ claude: { effort: "ultracode" } });
+  await h2.the.querySelector(".bat-ultracode").kichHoat("change", { target: { checked: true } });
+  assert.deepEqual([h2.PCA.duLieu.caiDat.ai.claude.effort, h2.PCA.duLieu.caiDat.ai.claude.ultracode], ["max", true]);
+  // Cờ mới: hiện đúng mức đã chọn + công tắc bật.
+  const h3 = moHop({ claude: { effort: "high", ultracode: true, nhanh: true } });
+  assert.equal(h3.the.querySelector(".chon-effort").value, "high");
+  assert.equal(h3.the.querySelector(".bat-ultracode").checked, true);
+  assert.equal(h3.the.querySelector(".bat-nhanh").checked, true);
+});
+
+test("Nút Cập nhật cạnh Cài đặt: đã cài → Cập nhật (mở cửa sổ ở tiến trình chính), chưa cài → Cài đặt; quay lại app thì kiểm tra lại thẻ", async () => {
+  const capNhat = [];
+  const h = moHop({ nenTang: "linux", themApi: { capNhat: async (id) => (capNhat.push(id), true) } });
+  const q = (s) => h.the.querySelector(s);
+  assert.match(h.the.html, /class="nut-phu cai">Cài đặt<\/button><button type="button" class="nut-phu cap-nhat"/, "Cập nhật đứng ngay cạnh Cài đặt");
+  h.traLoi(0, { ...TOT, duongDan: "claude" });
+  await cho();
+  assert.deepEqual([q(".cai").hidden, q(".cap-nhat").hidden], [true, false]);
+  assert.match(q(".cap-nhat").title, /Claude Code.*2\.1\.401/);
+  await q(".cap-nhat").kichHoat("click");
+  assert.deepEqual(capNhat, ["claude"]);
+  assert.equal(h.soNghe("focus"), 1, "chờ cửa sổ app được chọn lại");
+  await q(".cap-nhat").kichHoat("click");
+  assert.equal(h.soNghe("focus"), 1, "bấm nhiều lần vẫn chỉ kiểm tra lại một lần");
+  const truoc = h.soLanKiemTra();
+  await h.kichHoatCuaSo("focus");
+  assert.equal(h.soLanKiemTra(), truoc + 1, "quay lại app: kiểm tra lại thẻ");
+  h.traLoi(truoc, { daCai: false, phienBan: "", khongThay: true, loi: "" });
+  await cho();
+  assert.deepEqual([q(".cai").hidden, q(".cap-nhat").hidden], [false, true]);
+});
+
+test("Cập nhật tất cả: một cửa sổ cho mỗi công cụ đã cài của các AI đang bật — Claude + DeepSeek dùng chung Claude Code chỉ mở một", async () => {
+  const capNhat = [];
+  const h = moHop({ nenTang: "linux", gemini: { batDau: true }, deepseek: { batDau: true }, themApi: { capNhat: async (id) => (capNhat.push(id), true) } });
+  assert.match(h.dau.html, /Cập nhật tất cả/);
+  assert.match(h.dau.className, /ket-noi-dau/);
+  const tl = (id, kq) => h.dangCho.find((x) => x.id === id).traLoi(kq);
+  tl("claude", { ...TOT, duongDan: "claude" });
+  tl("deepseek", { ...TOT, duongDan: "claude" });
+  tl("gemini", { daCai: true, phienBan: "1.2.0", duongDan: "agy", khongThay: false, loi: "" });
+  tl("gpt", { daCai: true, phienBan: "0.180.0", duongDan: "codex", khongThay: false, loi: "" });
+  await cho();
+  await h.dau.querySelector(".cap-nhat-tat-ca").kichHoat("click");
+  assert.deepEqual(capNhat, ["claude", "gemini"], "GPT đang tắt; DeepSeek trùng Claude Code");
+  assert.match(h.dau.querySelector(".kq-cap-nhat").textContent, /^Đã mở 2 cửa sổ cập nhật: Claude Code, Antigravity CLI\./);
+  // Quay lại app: kiểm tra lại mọi thẻ dùng công cụ vừa cập nhật (kể cả DeepSeek dùng chung Claude Code), không thẻ GPT đang tắt.
+  const truocFocus = h.dangCho.length;
+  await h.kichHoatCuaSo("focus");
+  assert.deepEqual(
+    h.dangCho.slice(truocFocus).map((x) => x.id).sort(),
+    ["claude", "deepseek", "gemini"],
+  );
+  // Không có gì đã cài: báo rõ, không mở cửa sổ nào.
+  const h2 = moHop({ nenTang: "linux", themApi: { capNhat: async (id) => (capNhat.push(id), true) } });
+  h2.traLoi(0, { daCai: false, phienBan: "", khongThay: true, loi: "" });
+  await cho();
+  const truoc = capNhat.length;
+  await h2.dau.querySelector(".cap-nhat-tat-ca").kichHoat("click");
+  assert.equal(capNhat.length, truoc);
+  assert.match(h2.dau.querySelector(".kq-cap-nhat").textContent, /Chưa có app AI nào đã cài/);
+});
+
+test("Tạm ngưng vì máy chủ API chỉ nhận app chính chủ (chan-may-khach): thẻ nói đúng lý do, không nói 'hết tiền'", async () => {
+  const k = khoaGia({ openai: { co: true, cuoi: "abcd", diaChi: "https://api.xingchiapi.com/v1", tamNgung: { ma: "chan-may-khach", den: Date.now() + 6 * 3600_000 } } });
+  const h = moHop({ themApi: { khoaApi: k.api } });
+  const gpt = h.dsThe[2];
+  h.PCA.duLieu.caiDat.ai.gpt.ketNoi = "tu-dong";
+  await gpt.querySelector(".che-do").kichHoat("change", { target: { value: "tu-dong" } });
+  await cho();
+  const tt = gpt.querySelector(".tt-khoa").textContent;
+  assert.match(tt, /đang tạm ngưng tới .* \(máy chủ API chỉ nhận app chính chủ của nó\)/);
+  assert.doesNotMatch(tt, /hết tiền/);
 });

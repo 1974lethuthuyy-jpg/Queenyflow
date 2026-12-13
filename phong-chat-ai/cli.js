@@ -660,8 +660,10 @@ function thamSoSauFileCongCu(lenhRieng, eng, tc) {
   return m[3] || "";
 }
 
-// Cửa sổ lệnh app mở cho người dùng tự thao tác: "cai-dat" (Cài đặt), "dang-nhap" (Đăng nhập), "terminal" (Mở terminal).
-// Trả về { lenh, tieuDe, env } để main.js mở.
+// Cửa sổ lệnh app mở cho người dùng tự thao tác: "cai-dat" (Cài đặt), "cap-nhat" (Cập nhật), "dang-nhap" (Đăng nhập),
+// "terminal" (Mở terminal). Trả về { lenh, tieuDe, env } để main.js mở (cửa sổ ở lại sau khi lệnh chạy xong, như Cài đặt).
+// Cập nhật: công cụ tự cập nhật được (Claude Code, Codex, DeepSeek = Claude Code) chạy "<lệnh công cụ> update" — đúng lệnh
+// Mở terminal dùng (file app tìm ra / Lệnh tự đặt); công cụ khác chạy lệnh cập nhật riêng (npm, bộ cài chính thức).
 function cuaSoLenh(loai, cauHinh, tuyChon) {
   const eng = engineCua(cauHinh);
   const lenhRieng = (cauHinh?.lenh || "").trim();
@@ -671,9 +673,19 @@ function cuaSoLenh(loai, cauHinh, tuyChon) {
   const lenhCongCu = sau === null ? lenhCua(cauHinh) : `${eng.lenh}${sau}`;
   let lenh = lenhCongCu;
   let tieuDe = eng.ten;
+  // Cửa sổ chạy chính công cụ (PATH tìm theo Lệnh tự đặt) hay một lệnh riêng (cài / cập nhật bằng npm, bộ cài).
+  let chayCongCu = true;
   if (loai === "cai-dat") {
     lenh = eng.caiDat;
     tieuDe = `Cai ${eng.ten}`;
+    chayCongCu = false;
+  } else if (loai === "cap-nhat") {
+    tieuDe = `Cap nhat ${eng.ten}`;
+    if (eng.lenhCapNhat) lenh = `${lenhCongCu} ${eng.lenhCapNhat}`;
+    else {
+      lenh = eng.capNhat || eng.caiDat;
+      chayCongCu = false;
+    }
   } else if (loai === "dang-nhap") {
     // Lệnh tự đặt kiểu khác (kèm tham số riêng, chạy qua chương trình khác…): mở chính lệnh đó. Chỉ là file của công cụ
     // (vd. chọn bằng "Chọn file…"): dùng lệnh đăng nhập như mặc định.
@@ -687,7 +699,7 @@ function cuaSoLenh(loai, cauHinh, tuyChon) {
       tieuDe = `Dang nhap ${eng.ten} - go /login`;
     }
   }
-  return { lenh, tieuDe, env: moiTruongChoLenh(lenh, tuyChon, sau !== null && loai !== "cai-dat" ? lenhRieng : lenh) };
+  return { lenh, tieuDe, env: moiTruongChoLenh(lenh, tuyChon, sau !== null && chayCongCu ? lenhRieng : lenh) };
 }
 
 function chayTienTrinh(giai, thamSo, tuyChon = {}) {
@@ -1011,10 +1023,12 @@ function phatAgentCodex(it, phat, tt) {
 }
 
 // ---------------------------------------------------------------- Ultracode (Claude Code)
-// Ultracode = Claude tự dựng "dynamic workflow": lập kế hoạch rồi chia việc cho nhiều agent chạy song song. App bật nó
-// bằng file cài đặt riêng cho lần chạy (--settings <file>: {"ultracode":true}) và giữ nỗ lực ở mức max. Không truyền
-// JSON thẳng trong dòng lệnh vì shim .cmd đi qua cmd.exe làm hỏng dấu ngoặc kép. Workflow phải được cho phép rõ ràng
-// (--allowedTools … Workflow), nếu không Claude chỉ được nhắc dùng một công cụ nó không gọi được.
+// Ultracode = Claude tự dựng "dynamic workflow": lập kế hoạch rồi chia việc cho nhiều agent chạy song song. Là công tắc
+// riêng (caiDat.ai.claude.ultracode), dùng kèm MỌI mức nỗ lực — như khóa "ultracode" trong cài đặt của Claude Code. Dữ liệu
+// cũ lưu nó như một mức nỗ lực (effort "ultracode") = mức Tối đa + bật Ultracode. App bật nó bằng file cài đặt riêng cho
+// lần chạy (--settings <file>: {"ultracode":true}). Không truyền JSON thẳng trong dòng lệnh vì shim .cmd đi qua cmd.exe
+// làm hỏng dấu ngoặc kép. Workflow phải được cho phép rõ ràng (--allowedTools … Workflow), nếu không Claude chỉ được nhắc
+// dùng một công cụ nó không gọi được.
 
 const MA_HOI_ULTRACODE = "pca-ultracode";
 
@@ -1048,13 +1062,15 @@ function chuaDangNhap(tk) {
 }
 
 function lyDoUltracode(lyDo, model) {
-  if (lyDo === "cu") return "Claude Code trên máy là bản cũ, chưa có Ultracode. Bấm Mở terminal trong Kết nối AI rồi chạy lệnh: claude update";
+  if (lyDo === "cu") return "Claude Code trên máy là bản cũ, chưa có Ultracode. Bấm Cập nhật trong Kết nối AI (hoặc chạy lệnh: claude update)";
   if (lyDo === "model") return `model ${model || "đang chọn"} không hỗ trợ Ultracode — hãy chọn Opus 5.5 hoặc Sonnet 5.5`;
   return "gói hoặc tổ chức của tài khoản Claude này đang tắt dynamic workflows (tính năng Ultracode cần)";
 }
 
-function thongBaoUltracode(lyDo, model) {
-  return `⚠️ Ultracode chưa bật được: ${lyDoUltracode(lyDo, model)}. Lượt này Claude vẫn làm việc bình thường ở mức nỗ lực Tối đa.`;
+// effort: mức nỗ lực lượt này chạy ("" = mặc định của model).
+function thongBaoUltracode(lyDo, model, effort = "max") {
+  const muc = effort ? `mức nỗ lực ${TEN_NO_LUC[effort] || effort}` : "mức nỗ lực mặc định";
+  return `⚠️ Ultracode chưa bật được: ${lyDoUltracode(lyDo, model)}. Lượt này Claude vẫn làm việc bình thường ở ${muc}.`;
 }
 
 // Xét Ultracode có thật sự chạy không, từ hai nguồn: danh sách công cụ của system/init (không có "Workflow" = dynamic
@@ -1072,8 +1088,34 @@ function xetUltracode(tt, phat) {
     return;
   }
   tt.ultracodeBat = false;
-  tt.thongBao = thongBaoUltracode(lyDo, a?.model || tt.model);
+  tt.thongBao = thongBaoUltracode(lyDo, a?.model || tt.model, tt.effortChay ?? "max");
   phat({ loai: "ghi-chu", text: tt.thongBao });
+}
+
+// ---------------------------------------------------------------- Chế độ nhanh (Claude Code)
+// caiDat.ai.claude.nhanh → khóa "fastMode": true trong file --settings của lần chạy (mọi mức quyền; không phải công cụ).
+// Claude Code báo trạng thái thật trong system/init và result: fast_mode_state ("on" | "off" | "cooldown") và
+// fast_mode_disabled_reason. Đã bật mà không "on": báo MỘT lần mỗi lượt kèm lý do (không coi là lỗi).
+const LY_DO_NHANH = {
+  free: "gói hiện tại không có chế độ nhanh",
+  extra_usage_disabled: "tài khoản chưa bật dùng thêm (extra usage) — chế độ nhanh tính vào phần dùng thêm",
+  model_not_allowed: "model này không có chế độ nhanh (chọn Opus 5.5 hoặc Fable 5.2)",
+  sdk_opt_in_required: "Claude Code chưa cho bật chế độ nhanh khi app chạy nền",
+  preference: "cài đặt của Claude Code đang tắt chế độ nhanh",
+  not_first_party: "chế độ nhanh chỉ có khi Claude Code dùng tài khoản / API của Anthropic",
+  disabled_by_env: "biến môi trường trên máy đang tắt chế độ nhanh",
+  network_error: "Claude Code không kiểm tra được chế độ nhanh (lỗi mạng)",
+};
+function xetCheDoNhanh(tt, o, phat) {
+  if (!tt.nhanh || tt.daBaoNhanh) return;
+  const st = o?.fast_mode_state;
+  if (typeof st !== "string" || st === "on") return;
+  const lyDo = o.fast_mode_disabled_reason;
+  // "pending": Claude Code còn đang xét — chờ trạng thái ở result.
+  if (lyDo === "pending") return;
+  tt.daBaoNhanh = true;
+  const chu = st === "cooldown" ? "chế độ nhanh đang tạm nghỉ sau khi chạm giới hạn tốc độ" : LY_DO_NHANH[lyDo] || (lyDo ? `lý do: ${lyDo}` : "chưa rõ lý do");
+  phat({ loai: "ghi-chu", text: `⚡ Chế độ nhanh chưa bật được: ${chu}. Lượt này Claude trả lời ở tốc độ thường.` });
 }
 
 // Kết quả get_settings → { hoTro, lyDo, model, text } cho hộp Kết nối AI. dsModel = models của initialize: model có
@@ -1244,6 +1286,8 @@ const ENGINE = {
     caiDat: 'powershell -NoExit -ExecutionPolicy Bypass -Command "irm https://claude.ai/install.ps1 | iex"',
     dangNhap: "claude auth login",
     dangNhapTuBan: [2, 1, 41], // "claude auth login" có từ 2.1.41 (bản cũ hơn: mở claude rồi gõ /login)
+    // Nút Cập nhật: "<lệnh công cụ> update" (chính file app đang dùng, kể cả Lệnh tự đặt).
+    lenhCapNhat: "update",
     // Gói Pro / Max / Ultra (Max 20x đổi tên thành Ultra từ 30/10/2026). Fable 5.2 mạnh nhất nhưng Max/Ultra chỉ được dùng
     // Fable tới 50% hạn mức tuần, quá thì tính vào usage credits; Pro thì Fable luôn tính vào usage credits. Ở chế độ -p
     // (cách app chạy) Claude Code tính credits luôn, không hỏi lại → nhãn phải ghi rõ.
@@ -1260,15 +1304,17 @@ const ENGINE = {
       ["claude-opus-4-8", "Opus 4.8 — đời cũ"],
       ["claude-haiku-4-5", "Haiku 4.5 — đời cũ, rẻ"],
     ],
-    // "ultracode" không phải mức nỗ lực của CLI: app chạy --effort max và bật Ultracode (xem phần Ultracode ở trên).
-    efforts: ["", "low", "medium", "high", "xhigh", "max", "ultracode"],
+    // Ultracode là công tắc riêng (ctx.chonUltracode), không phải mức nỗ lực; dữ liệu cũ effort "ultracode" vẫn nhận (= max).
+    efforts: ["", "low", "medium", "high", "xhigh", "max"],
     xay(ctx) {
       const t = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
       if (ctx.model && ctx.model !== "default") t.push("--model", ctx.model);
-      const chonUltracode = ctx.effort === "ultracode";
-      // Chỉ trò chuyện = không công cụ nào (lời hứa an toàn), nên không có Workflow: giữ Ultracode tắt, chỉ dùng mức max.
+      const cuUltracode = ctx.effort === "ultracode";
+      const chonUltracode = ctx.chonUltracode === true || cuUltracode;
+      // Chỉ trò chuyện = không công cụ nào (lời hứa an toàn), nên không có Workflow: giữ Ultracode tắt.
       ctx.ultracode = chonUltracode && ctx.quyen !== "chat";
-      const effort = chonUltracode ? "max" : ctx.effort;
+      const effort = cuUltracode ? "max" : ctx.effort;
+      ctx.effortChay = effort || "";
       if (effort) t.push("--effort", effort);
       // Ultracode cần Workflow (và Agent) được phép — như khi bật "Chia agent".
       const chiaAgent = ctx.chiaAgent || ctx.ultracode;
@@ -1293,6 +1339,9 @@ const ENGINE = {
       const caiDat = {};
       // Ultracode — enableWorkflows: gói Pro mặc định tắt dynamic workflows. Chỉ trò chuyện: tắt hẳn.
       if (chonUltracode) Object.assign(caiDat, ctx.ultracode ? { ultracode: true, enableWorkflows: true } : { ultracode: false });
+      // Chế độ nhanh (mọi mức quyền — không phải công cụ). Claude Code báo trạng thái thật trong system/init / result.
+      ctx.nhanhBat = ctx.nhanh === true;
+      if (ctx.nhanhBat) caiDat.fastMode = true;
       // Số agent con chạy song song của phòng (xem phần "số agent con" ở trên). "Chia agent" còn bật từ lúc phòng ở mức
       // cao hơn thì ở Chỉ trò chuyện vẫn không truyền gì.
       const gh = ctx.quyen !== "chat" && chiaAgent ? ctx.gioiHanAgent : null;
@@ -1344,7 +1393,10 @@ const ENGINE = {
         if (Array.isArray(o.tools)) tt.congCuInit = o.tools;
         if (o.model) tt.model = o.model;
         xetUltracode(tt, phat);
-        phat({ loai: "thong-tin", model: o.model, effort: tt.ultracode && tt.ultracodeBat !== false ? "ultracode" : o.effort, quyen: o.permissionMode, mcp: o.mcp_servers });
+        xetCheDoNhanh(tt, o, phat);
+        // Nhãn mức nỗ lực: "<mức> · ultracode" khi Ultracode đang bật (mức nào cũng được).
+        const nhanEffort = tt.ultracode && tt.ultracodeBat !== false ? [o.effort, "ultracode"].filter(Boolean).join(" · ") : o.effort;
+        phat({ loai: "thong-tin", model: o.model, effort: nhanEffort, quyen: o.permissionMode, mcp: o.mcp_servers });
       } else if (o.type === "control_response" && o.response?.request_id === MA_HOI_ULTRACODE) {
         tt.ucApplied = o.response.subtype === "success" ? o.response.response?.applied || {} : { loi: true };
         xetUltracode(tt, phat);
@@ -1449,6 +1501,7 @@ const ENGINE = {
         tt.cuoi = ghepKetQua(tt.dsKetQua);
         tt.dongStdin?.();
         xetUltracode(tt, phat);
+        xetCheDoNhanh(tt, o, phat);
         if (tt.viecNen?.size) phat({ loai: "ghi-chu", text: "Workflow / agent con đang chạy nền — Claude sẽ trả lời tiếp khi chúng xong…" });
       }
     },
@@ -1461,6 +1514,7 @@ const ENGINE = {
     tenFileWindows: "codex.cmd hoặc codex.exe", // cài bằng npm (nút Cài đặt) là codex.cmd; bộ cài độc lập là codex.exe
     caiDat: "npm install -g @openai/codex",
     dangNhap: "codex login",
+    lenhCapNhat: "update", // "codex update": Codex CLI tự cập nhật theo cách nó được cài (npm / bộ cài độc lập)
     // Gói ChatGPT Plus / Pro: mặc định là GPT-6.2 Sol (từ Codex 0.171.0). GPT-6.3 Astra (11/12/2026) cần Codex 0.177.1 trở
     // lên khi đăng nhập bằng ChatGPT. Mức "ultra" (suy nghĩ tối đa + tự chia agent con) chỉ có ở gói Pro, model hỗ trợ;
     // Luna không có. GPT-5.5 đã bị gỡ khỏi Codex đăng nhập bằng ChatGPT (14/10/2026), chỉ còn chạy bằng API key.
@@ -1515,7 +1569,7 @@ const ENGINE = {
       if ((ctx.quyen === "chat" || datSoAgent) && ctx.phienBan && !banMoi) {
         const cu = `⚠️ Codex CLI trên máy là bản cũ (${ctx.phienBan.join(".")}) nên ${
           ctx.quyen === "chat" ? "app chưa tắt hẳn được agent con của nó ở 💬 Chỉ trò chuyện" : "chưa nhận số agent chạy song song của phòng"
-        } (cần bản 0.145 trở lên). Vào Kết nối AI, bấm Cài đặt để cập nhật.`;
+        } (cần bản 0.145 trở lên). Vào Kết nối AI, bấm Cập nhật.`;
         ctx.thongBao = ctx.thongBao ? `${ctx.thongBao}\n${cu}` : cu;
       }
       const cam = new Map(congCuMcpCam(ctx));
@@ -1535,7 +1589,7 @@ const ENGINE = {
       }
       if (boMayChu.length) {
         const ban = ctx.phienBan ? `là bản cũ (${ctx.phienBan.join(".")})` : "chưa rõ phiên bản";
-        const loi = `⚠️ Codex CLI trên máy ${ban} nên lượt này AI không có 🌐 Trình duyệt: bản cũ không chặn được công cụ chạy code tùy ý của trình duyệt ở mức 👁 Chỉ đọc / ✏️ Sửa file. Vào Kết nối AI, bấm Cài đặt để cập nhật Codex (cần bản 0.145 trở lên).`;
+        const loi = `⚠️ Codex CLI trên máy ${ban} nên lượt này AI không có 🌐 Trình duyệt: bản cũ không chặn được công cụ chạy code tùy ý của trình duyệt ở mức 👁 Chỉ đọc / ✏️ Sửa file. Vào Kết nối AI, bấm Cập nhật để lên bản mới của Codex (cần bản 0.145 trở lên).`;
         ctx.thongBao = ctx.thongBao ? `${ctx.thongBao}\n${loi}` : loi;
       }
       // Ảnh người dùng gửi kèm: --image=<file> (dạng có "=" để không nuốt tham số sau; đứng trước "resume" hay không đều
@@ -1602,7 +1656,13 @@ const ENGINE = {
       else if (o.type === "error") {
         // Có thể là lỗi tạm (vd. "Reconnecting... 1/5"): ghi chú, chỉ coi là lỗi nếu lượt không hoàn thành.
         tt.canhBao = o.message || "Lỗi";
-        phat({ loai: "ghi-chu", text: catNgan(o.message, 300) });
+        // Chạy bằng API key mà máy chủ API chỉ nhận app tương tác chính chủ (403): nói bằng tiếng Việt, một lần — không
+        // hiện nguyên văn lời báo (thường tiếng Trung) làm ghi chú.
+        const pl = tt.nccApi ? ketNoiApi.phanLoaiLoiCli(tt.nccApi, o.message, { baseURL: tt.diaChiApi }) : null;
+        if (pl?.ma === "chan-may-khach") {
+          if (!tt.daBaoChanMayKhach) phat({ loai: "ghi-chu", text: catNgan(pl.text, 400) });
+          tt.daBaoChanMayKhach = true;
+        } else phat({ loai: "ghi-chu", text: catNgan(o.message, 300) });
       } else if (o.type === "turn.completed") tt.xong = true;
     },
     ketThuc(ctx, tt) {
@@ -1626,6 +1686,7 @@ const ENGINE = {
     lenh: "gemini",
     tenFileWindows: "gemini.cmd", // chỉ cài bằng npm: không có gemini.exe
     caiDat: "npm install -g @google/gemini-cli",
+    capNhat: "npm install -g @google/gemini-cli@latest",
     baoKhiTrong: true, // như Antigravity CLI
     dangNhap: "gemini",
     models: [
@@ -1743,6 +1804,7 @@ const ENGINE = {
     lenh: "agy",
     tenFileWindows: "agy.exe",
     caiDat: 'powershell -NoExit -ExecutionPolicy Bypass -Command "irm https://antigravity.google/cli/install.ps1 | iex"',
+    // Không có capNhat: nút Cập nhật chạy lại bộ cài chính thức ở trên (cài đè bản mới nhất).
     dangNhap: "agy",
     gioiHanPrompt: 24000,
     xepHang: true,
@@ -1935,6 +1997,7 @@ ENGINE.deepseek = {
   lenh: "claude",
   tenFileWindows: "claude.exe",
   caiDat: ENGINE.claude.caiDat,
+  lenhCapNhat: ENGINE.claude.lenhCapNhat, // cập nhật Claude Code
   chiApi: true, // không có gói tháng / đăng nhập: chỉ API key
   models: [
     ["", "Mặc định (DeepSeek V4.1 Flash)"],
@@ -1952,7 +2015,8 @@ ENGINE.deepseek = {
     // Model / mức nỗ lực đi qua biến môi trường (Claude Code đổi tên model của Anthropic sang model DeepSeek); "Plugin &
     // kết nối" (chế độ auto cần model Claude để tự đánh giá) không áp cho DeepSeek.
     // Cổng Anthropic của DeepSeek không nhận ảnh: chỉ gửi chữ (đường dẫn ảnh vẫn nằm trong tin).
-    const r = ENGINE.claude.xay({ ...ctx, model: "", effort: "", dungKetNoi: false, khoaApi: null, anh: [] });
+    // Không Ultracode, không chế độ nhanh (fastMode là của Anthropic).
+    const r = ENGINE.claude.xay({ ...ctx, model: "", effort: "", chonUltracode: false, nhanh: false, dungKetNoi: false, khoaApi: null, anh: [] });
     const nha = path.join(ctx.thuMucApp, "deepseek-claude");
     fs.mkdirSync(nha, { recursive: true });
     r.env = {
@@ -2421,6 +2485,9 @@ function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp,
       dungKetNoi: !!phong.dungKetNoi,
       model: (cauHinh.model || "").trim(),
       effort: (cauHinh.effort || "").trim(),
+      // Công tắc riêng của Claude Code (engine claude): Ultracode (dùng kèm mọi mức nỗ lực) và chế độ nhanh.
+      chonUltracode: cauHinh.ultracode === true,
+      nhanh: cauHinh.nhanh === true,
       phien: motLan ? null : phien,
       motLan,
       phienMoi: crypto.randomUUID(),
@@ -2460,7 +2527,24 @@ function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp,
       return;
     }
 
-    const tt = { phien: null, nhap: "", daXong: "", sauCongCu: "", cuoi: null, loi: null, xong: false, model: null, dongStdin: null, ultracode: !!ctx.ultracode, thongBao: ctx.thongBao || null };
+    const tt = {
+      phien: null,
+      nhap: "",
+      daXong: "",
+      sauCongCu: "",
+      cuoi: null,
+      loi: null,
+      xong: false,
+      model: null,
+      dongStdin: null,
+      ultracode: !!ctx.ultracode,
+      effortChay: ctx.effortChay,
+      nhanh: !!ctx.nhanhBat,
+      // Lượt chạy bằng API key: nhà cung cấp + địa chỉ API (đọc lời báo lỗi của máy chủ API ngay trong luồng sự kiện).
+      nccApi: ctx.khoaApi?.ncc || null,
+      diaChiApi: ctx.khoaApi?.baseURL || undefined,
+      thongBao: ctx.thongBao || null,
+    };
     let stdoutThuan = "";
     let stderr = "";
     let dem = "";
@@ -2495,7 +2579,8 @@ function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp,
         // Chữ lỗi chung chung do app tự đặt (không phải lời của công cụ): coi như chưa có lỗi có cấu trúc.
         const chung = /^(?:Lỗi|Lượt làm việc thất bại|Antigravity CLI bị dừng giữa chừng\.|Antigravity CLI hết giờ mà chưa trả lời\.)$/;
         const xetStderr = !coCauTruc || chung.test(String(tt.loi || "").trim());
-        const loiApi = (coCauTruc && ketNoiApi.phanLoaiLoiCli(ctx.khoaApi.ncc, coCauTruc)) || (xetStderr ? ketNoiApi.phanLoaiLoiCli(ctx.khoaApi.ncc, duoiStderr) : null);
+        const tc = { baseURL: ctx.khoaApi.baseURL || undefined };
+        const loiApi = (coCauTruc && ketNoiApi.phanLoaiLoiCli(ctx.khoaApi.ncc, coCauTruc, tc)) || (xetStderr ? ketNoiApi.phanLoaiLoiCli(ctx.khoaApi.ncc, duoiStderr, tc) : null);
         if (loiApi) kq = { ...kq, loiApi, text: `${tenAi}: ${loiApi.text}` };
       }
       // Lượt đã dùng công cụ (đọc / sửa file, chạy lệnh…): dinh-tuyen.js không chạy lại cả lượt bằng gói tháng ở ✏️ / ⚡.
@@ -2859,6 +2944,10 @@ function moTaEngine() {
         ncc: ketNoiApi.NCC_CUA_ENGINE[k] || null,
         chiApi: !!e.chiApi,
         coDangNhap: !!e.dangNhap,
+        // Nút Cập nhật: lenhCapNhat = lệnh con của chính công cụ ("update"); không có thì capNhat là lệnh riêng (npm / bộ cài).
+        // "Cập nhật tất cả" gộp các AI dùng chung một công cụ (Claude + DeepSeek = Claude Code) thành một cửa sổ.
+        lenhCapNhat: e.lenhCapNhat || "",
+        capNhat: e.lenhCapNhat ? "" : e.capNhat || e.caiDat || "",
         // Tên máy chủ MCP 🌐 / 🖥 mà AI thấy (agy: app gắn tạm với tên riêng).
         tenMcp: e.mcpQuaLenh ? { ...TEN_MCP_AGY } : { "trinh-duyet": "trinh-duyet", "man-hinh": "man-hinh" },
         // Chạy với thư mục cấu hình riêng của app (không nạp plugin / MCP / kết nối của người dùng): DeepSeek luôn.

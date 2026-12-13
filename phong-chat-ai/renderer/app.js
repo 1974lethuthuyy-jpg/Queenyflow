@@ -26,6 +26,16 @@
       .catch(() => {});
   PCA.taiTrangThaiApi();
   d.caiDat.giaoDien = window.giaoDienChuan.chuanHoaGiaoDien(d.caiDat.giaoDien);
+  // Ultracode thành công tắc riêng (dùng kèm mọi mức nỗ lực): dữ liệu cũ lưu nó như một mức nỗ lực "ultracode" (= Tối đa
+  // + bật Ultracode) → đổi sang { effort: "max", ultracode: true } và lưu lại.
+  let daDoiDuLieu = false;
+  for (const c of Object.values(d.caiDat.ai || {})) {
+    if (c && typeof c === "object" && c.effort === "ultracode") {
+      c.effort = "max";
+      c.ultracode = true;
+      daDoiDuLieu = true;
+    }
+  }
   d.caiDat.dich ??= { nguon: "ollama", diaChi: "http://127.0.0.1:11434", model: "qwen3:8b", ai: "claude", dichTrongCode: false, tuDong: false };
   for (const p of d.phong) {
     p.loai ??= "chat";
@@ -43,6 +53,7 @@
   d.bocCuc = PCA.bocCuc;
 
   PCA.apDungGiaoDien();
+  if (daDoiDuLieu) PCA.luu();
   if (d.canhBaoDuLieu) setTimeout(() => PCA.bao(d.canhBaoDuLieu, "loi"), 800);
   delete d.canhBaoDuLieu;
   PCA.ganSuKien();

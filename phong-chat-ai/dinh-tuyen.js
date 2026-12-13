@@ -3,7 +3,7 @@
 //   "api"     — Chỉ API key: phòng 💬 Chỉ trò chuyện gọi API trực tiếp (ket-noi-api.js); phòng có công cụ chạy app CLI
 //               chính chủ bằng API key (cli.js, thamSo.khoaApi) — vẫn đủ công cụ, agent, trình duyệt.
 //   "tu-dong" — API trước; API hết tiền / key hỏng / lỗi thì lượt đó tự chuyển sang gói tháng (và tạm ngưng API một lúc
-//               nếu hết tiền hoặc key hỏng).
+//               nếu hết tiền, key hỏng, hoặc máy chủ API chỉ nhận app tương tác chính chủ của nó — "chan-may-khach").
 // DeepSeek không có gói tháng: luôn là "api" (phòng có công cụ chạy Claude Code trỏ tới cổng Anthropic của DeepSeek).
 // Mọi nơi hỏi AI (phòng chat, Dịch, Mô phỏng, Thử kết nối) đều đi qua hoi() ở đây.
 "use strict";
@@ -18,6 +18,9 @@ function biHuy(thamSo) {
   return daHuy.has(sach(thamSo.maYeuCau));
 }
 const DA_DUNG = { ok: false, text: "Đã dừng.", daDung: true };
+// Mã lỗi phía API làm tạm ngưng gọi API (chế độ Tự động đi thẳng gói tháng một lúc) và lý do nói với người dùng.
+const MA_TAM_NGUNG = ["het-tien", "khoa-sai", "chan-may-khach"];
+const LY_DO_TAM_NGUNG = { "het-tien": "hết tiền", "khoa-sai": "key không dùng được", "chan-may-khach": "máy chủ API chỉ nhận app chính chủ của nó" };
 let layKhoa = async () => null; // (ncc) → key; main.js đăng ký (khoa-api.js)
 let nguonApi = {}; // ncc → baseURL (chỉ khi chạy từ mã nguồn để kiểm thử)
 let layDiaChi = () => ""; // (ncc) → địa chỉ API tùy chỉnh người dùng lưu cùng key ("" = chính thức); main.js đăng ký
@@ -84,7 +87,7 @@ async function hoi(thamSo) {
   }
   if (biHuy(thamSo)) return DA_DUNG;
   const tn = api.layTamNgung(ncc);
-  if (tn && tuDong) return chayGoi(thamSo, `${api.NCC[ncc].ten} đang tạm ngưng (${tn.ma === "khoa-sai" ? "key không dùng được" : "hết tiền"})`);
+  if (tn && tuDong) return chayGoi(thamSo, `${api.NCC[ncc].ten} đang tạm ngưng (${LY_DO_TAM_NGUNG[tn.ma] || "lỗi API"})`);
 
   const quyen = thamSo.phong?.quyen || "chat";
   let kq;
@@ -97,6 +100,8 @@ async function hoi(thamSo) {
       khoa,
       model: cauHinh.model,
       effort: cauHinh.effort,
+      // Chế độ nhanh của Claude (chỉ Claude API dùng; nhà cung cấp khác bỏ qua).
+      nhanh: cauHinh.nhanh === true,
       promptApi: thamSo.promptApi,
       prompt: thamSo.promptDayDu || thamSo.prompt,
       // Gọi thẳng API không có phiên: ảnh gần nhất trong lịch sử (hỏi tiếp về ảnh lượt trước AI vẫn thấy).
@@ -116,7 +121,7 @@ async function hoi(thamSo) {
 
   // Lỗi phía API: đường gọi thẳng có maLoi; đường app CLI có loiApi (cli.js đọc chữ lỗi của công cụ).
   const ma = kq.maLoi || kq.loiApi?.ma || null;
-  if (ma === "het-tien" || ma === "khoa-sai") api.datTamNgung(ncc, ma, kq.text);
+  if (MA_TAM_NGUNG.includes(ma)) api.datTamNgung(ncc, ma, kq.text);
   const loiPhiaApi = quyen === "chat" ? kq.loaiLoi === "chuyen" : !!kq.loiApi;
   // Lượt có công cụ đã chạy công cụ rồi mới lỗi API (ở ✏️ / ⚡ có thể đã sửa file, chạy lệnh): KHÔNG chạy lại cả lượt bằng gói
   // tháng (làm hai lần) — báo lỗi, người dùng xem lại rồi bấm Thử lại. 👁 Chỉ đọc thì chạy lại được (chỉ tốn lượt).
@@ -124,7 +129,15 @@ async function hoi(thamSo) {
     return { ...kq, text: `${kq.text}\n\nℹ️ Lượt này đã dùng công cụ (có thể đã sửa file / chạy lệnh) trước khi API báo lỗi nên app không tự chạy lại bằng gói tháng — kiểm tra lại rồi bấm ↻ Thử lại.` };
   }
   if (tuDong && loiPhiaApi && !biHuy(thamSo)) {
-    const lyDo = { "het-tien": "hết tiền / chạm hạn mức", "khoa-sai": "API key không dùng được", "gioi-han": "đang giới hạn tốc độ", "qua-tai": "máy chủ quá tải", mang: "không kết nối được" }[ma] || "báo lỗi";
+    const lyDo =
+      {
+        "het-tien": "hết tiền / chạm hạn mức",
+        "khoa-sai": "API key không dùng được",
+        "chan-may-khach": "chỉ cho app chính chủ của máy chủ đó dùng key (từ chối cách app gọi)",
+        "gioi-han": "đang giới hạn tốc độ",
+        "qua-tai": "máy chủ quá tải",
+        mang: "không kết nối được",
+      }[ma] || "báo lỗi";
     return chayGoi(thamSo, `${api.NCC[ncc].ten} ${lyDo}`);
   }
   return kq;
