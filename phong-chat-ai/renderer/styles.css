@@ -3011,8 +3011,22 @@ label.hang-bat {
 
 .hang-model {
   display: grid;
-  grid-template-columns: 2fr 1fr;
+  /* minmax(0, …): tên model dài (vd. "Claude Opus 5.5 — chạy trong Antigravity…") không đẩy thẻ tràn ngang */
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: 8px;
+}
+
+.hang-model label,
+.hang-ket-noi,
+.hang-engine {
+  min-width: 0;
+}
+
+.hang-model select,
+.hang-ket-noi select,
+.hang-engine select {
+  width: 100%;
+  min-width: 0;
 }
 
 .the-ai-nut,
