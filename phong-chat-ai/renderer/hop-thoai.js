@@ -141,6 +141,7 @@
           <label class="hang-ket-noi">Kết nối <select class="che-do"><option value="goi">Gói tháng — qua app chính chủ</option><option value="api">API key — trả theo lượng dùng</option><option value="tu-dong">Tự động — API trước, hết tiền thì dùng gói tháng</option></select></label>
           <div class="khung-api" hidden>
             <div class="dong-khoa"><span class="tt-khoa chu-mo">Đang đọc…</span><button type="button" class="nut-lien-ket lay-khoa">Lấy API key ↗</button></div>
+            <label class="hang-dia-chi" hidden>Địa chỉ API <input class="o-dia-chi" autocomplete="off" spellcheck="false" placeholder="Để trống = OpenAI chính thức · dịch vụ trung gian: https://…/v1"></label>
             <div class="nhap-khoa"><input type="password" class="o-khoa" autocomplete="off" spellcheck="false" aria-label="API key"><button type="button" class="nut-phu luu-khoa">Lưu key</button><button type="button" class="nut-phu kiem-khoa" hidden>Kiểm tra key</button><button type="button" class="nut-phu xoa-khoa" hidden>Xóa key</button></div>
             <div class="ket-qua-khoa" role="status" hidden></div>
             <p class="ghi-api chu-mo"></p>
@@ -177,6 +178,14 @@
       const chiApi = () => !!PCA.engine[c.engine]?.chiApi;
       const cheDo = () => (chiApi() ? "api" : ["goi", "api", "tu-dong"].includes(c.ketNoi) ? c.ketNoi : "goi");
       let lanKhoa = 0;
+      let diaChiDaLuu = ""; // địa chỉ API đã lưu cùng key (chỉ OpenAI); ô địa chỉ khác giá trị này = đang sửa
+      const tenMay = (u) => {
+        try {
+          return new URL(u).host;
+        } catch {
+          return u;
+        }
+      };
       const veKhoa = async () => {
         const ncc = nccCua();
         if (!ncc || !window.api.khoaApi) return;
@@ -193,12 +202,17 @@
           }
         }
         const o = q(".tt-khoa");
+        const coDiaChi = ncc === "openai";
+        q(".hang-dia-chi").hidden = !coDiaChi;
+        const oDc = q(".o-dia-chi");
+        if (coDiaChi && (oDc.value.trim() === diaChiDaLuu || document.activeElement !== oDc)) oDc.value = k.diaChi || "";
+        diaChiDaLuu = k.diaChi || "";
         // Tạm ngưng chỉ có tác dụng ở chế độ Tự động (lượt đi thẳng gói tháng); ở "API key" app vẫn gọi API mỗi lượt.
         const tn = k.tamNgung && cheDo() === "tu-dong" ? ` · đang tạm ngưng tới ${new Date(k.tamNgung.den).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })} (${k.tamNgung.ma === "khoa-sai" ? "key không dùng được" : "hết tiền"})` : "";
         o.textContent = k.hong
           ? `⚠️ Không giải mã được key ${TEN_NCC[ncc]} …${k.cuoi || ""} đã lưu (đổi tài khoản / mật khẩu Windows, hoặc dữ liệu chép từ máy khác) — dán lại key`
           : k.co
-            ? `🔑 Đã lưu key ${TEN_NCC[ncc]} …${k.cuoi || ""}${tn}`
+            ? `🔑 Đã lưu key ${k.diaChi ? `API tương thích OpenAI (qua ${tenMay(k.diaChi)})` : TEN_NCC[ncc]} …${k.cuoi || ""}${tn}`
             : `Chưa có key ${TEN_NCC[ncc]}`;
         o.className = `tt-khoa ${k.co ? (tn || k.hong ? "loi" : "tot") : "chu-mo"}`;
         q(".kiem-khoa").hidden = !k.co;
@@ -242,22 +256,35 @@
       const luuKhoa = async () => {
         const o = q(".o-khoa");
         const khoa = o.value;
+        const ncc = nccCua();
+        const diaChi = ncc === "openai" ? q(".o-dia-chi").value.trim() : "";
+        if (!khoa.trim()) {
+          // Key chỉ được gửi tới địa chỉ lưu cùng nó: đổi địa chỉ thì dán lại key.
+          if (ncc === "openai" && diaChi !== diaChiDaLuu) return baoKhoa(false, "Đổi địa chỉ API thì dán lại key rồi bấm Lưu key (key chỉ được gửi tới địa chỉ lưu cùng nó).");
+          return baoKhoa(false, "Chưa dán API key.");
+        }
         o.value = "";
-        if (!khoa.trim()) return baoKhoa(false, "Chưa dán API key.");
         const nut = q(".luu-khoa");
         nut.disabled = true;
-        const kq = await window.api.khoaApi.dat({ ncc: nccCua(), khoa }).catch((e) => ({ ok: false, loi: String(e?.message || e) }));
+        const kq = await window.api.khoaApi.dat({ ncc, khoa, diaChi }).catch((e) => ({ ok: false, loi: String(e?.message || e) }));
         nut.disabled = false;
-        baoKhoa(kq.ok, kq.ok ? `Đã lưu key …${kq.cuoi} (mã hóa bằng tài khoản Windows của bạn). Bấm Kiểm tra key hoặc Thử kết nối.` : kq.loi);
+        baoKhoa(
+          kq.ok,
+          kq.ok
+            ? `Đã lưu key …${kq.cuoi}${kq.diaChi ? ` cho ${tenMay(kq.diaChi)}` : ""} (mã hóa bằng tài khoản Windows của bạn). Bấm Kiểm tra key hoặc Thử kết nối.`
+            : kq.loi,
+        );
+        if (kq.ok) q(".o-dia-chi").value = kq.diaChi || "";
         veKhoa();
       };
       q(".luu-khoa").addEventListener("click", luuKhoa);
-      q(".o-khoa").addEventListener("keydown", (e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          luuKhoa();
-        }
-      });
+      for (const s of [".o-khoa", ".o-dia-chi"])
+        q(s).addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            luuKhoa();
+          }
+        });
       q(".kiem-khoa").addEventListener("click", async () => {
         const nut = q(".kiem-khoa");
         nut.disabled = true;

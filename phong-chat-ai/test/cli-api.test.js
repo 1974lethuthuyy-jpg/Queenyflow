@@ -16,7 +16,7 @@ const taoGia = (ten, code) => {
   return `${node} ${JSON.stringify(f)}`;
 };
 const in1 = (o) => `process.stdout.write(JSON.stringify(${o})+"\\n");`;
-const ENV = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_EFFORT_LEVEL", "CODEX_API_KEY", "GEMINI_API_KEY", "GEMINI_CLI_HOME"];
+const ENV = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "ANTHROPIC_DEFAULT_HAIKU_MODEL", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_EFFORT_LEVEL", "CODEX_API_KEY", "XTA_OPENAI_API_KEY", "GEMINI_API_KEY", "GEMINI_CLI_HOME"];
 const inEnv = `const env=Object.fromEntries(${JSON.stringify(ENV)}.map(k=>[k,process.env[k]||null]));`;
 
 // Claude giả: trả về args + biến môi trường quan trọng; prompt "het-tien" → lỗi Credit balance is too low.
@@ -117,6 +117,25 @@ test("Codex + API key: CODEX_API_KEY (codex exec ưu tiên nó hơn đăng nhậ
   const kq = await hoi("codex", codexGia, { id: "gpt", quyen: "doc", khoaApi: { ncc: "openai", khoa: KHOA } });
   assert.equal(doc(kq).env.CODEX_API_KEY, KHOA);
   assert.equal(doc(await hoi("codex", codexGia, { id: "gpt", quyen: "doc" })).env.CODEX_API_KEY, null);
+});
+
+test("Codex + địa chỉ API tùy chỉnh: nhà cung cấp riêng (Responses API), key qua biến XTA_OPENAI_API_KEY, không ở tham số", async () => {
+  const kq = await hoi("codex", codexGia, { id: "gpt", quyen: "toan", model: "gpt-6.1-sol", khoaApi: { ncc: "openai", khoa: KHOA, baseURL: "https://api.trung-gian.com/v1" } });
+  assert.equal(kq.ok, true, kq.text);
+  const { a, env } = doc(kq);
+  assert.deepEqual([env.XTA_OPENAI_API_KEY, env.CODEX_API_KEY], [KHOA, null]);
+  const c = a.filter((x, i) => a[i - 1] === "-c");
+  for (const x of ['model_provider="ultraconnector"', 'model_providers.ultraconnector.base_url="https://api.trung-gian.com/v1"', 'model_providers.ultraconnector.env_key="XTA_OPENAI_API_KEY"', 'model_providers.ultraconnector.wire_api="responses"', 'shell_environment_policy.exclude=["XTA_OPENAI_API_KEY","CODEX_API_KEY"]'])
+    assert.ok(c.includes(x), x);
+  assert.ok(!a.some((x) => x.includes(KHOA)), "key không nằm trong tham số dòng lệnh");
+  assert.ok(a.indexOf("-o") < a.indexOf("-") && a.lastIndexOf("-c") < a.indexOf("-o"), "các -c đứng trước -o … -");
+  assert.equal(a[a.indexOf("-m") + 1], "gpt-6.1-sol");
+  // Không có địa chỉ: CODEX_API_KEY như cũ, vẫn chặn biến key xuống lệnh AI chạy; gói tháng: không đụng gì.
+  const cu = doc(await hoi("codex", codexGia, { id: "gpt", quyen: "toan", khoaApi: { ncc: "openai", khoa: KHOA } }));
+  assert.deepEqual([cu.env.CODEX_API_KEY, cu.env.XTA_OPENAI_API_KEY, cu.a.includes('model_provider="ultraconnector"')], [KHOA, null, false]);
+  assert.ok(cu.a.includes('shell_environment_policy.exclude=["XTA_OPENAI_API_KEY","CODEX_API_KEY"]'));
+  const goiThang = doc(await hoi("codex", codexGia, { id: "gpt", quyen: "toan" }));
+  assert.ok(!goiThang.a.some((x) => /shell_environment_policy|model_provider/.test(x)));
 });
 
 test("Gemini CLI + API key: thư mục nhà riêng mỗi phòng, settings chọn gemini-api-key + máy chủ MCP trình duyệt", async () => {

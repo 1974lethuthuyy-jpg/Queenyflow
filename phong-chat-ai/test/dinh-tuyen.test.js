@@ -294,3 +294,21 @@ test("Ảnh: gọi thẳng API (không phiên) nhận ảnh gần nhất trong l
     g.tra();
   }
 });
+
+test("Địa chỉ API tùy chỉnh: gọi thẳng API và app CLI chạy bằng key đều dùng địa chỉ lưu cùng key", async () => {
+  const g = gia();
+  dt.datNguonDiaChi((ncc) => (ncc === "openai" ? "https://api.trung-gian.com/v1" : ""));
+  try {
+    await dt.hoi(thamSo("api", "chat", "codex"));
+    assert.deepEqual([g.goi.api[0].baseURL, g.goi.api[0].tuyChinh], ["https://api.trung-gian.com/v1", true]);
+    await dt.hoi(thamSo("api", "toan", "codex"));
+    assert.equal(g.goi.cli[0].khoaApi.baseURL, "https://api.trung-gian.com/v1");
+    await dt.hoi(thamSo("api", "chat", "claude"));
+    assert.deepEqual([g.goi.api[1].baseURL, g.goi.api[1].tuyChinh], [undefined, false], "Claude: máy chủ chính thức");
+    await dt.hoi(thamSo("goi", "toan", "codex"));
+    assert.equal(g.goi.cli[1].khoaApi, null, "gói tháng: không key, không địa chỉ");
+  } finally {
+    dt.datNguonDiaChi(null);
+    g.tra();
+  }
+});

@@ -20,6 +20,7 @@ function biHuy(thamSo) {
 const DA_DUNG = { ok: false, text: "Đã dừng.", daDung: true };
 let layKhoa = async () => null; // (ncc) → key; main.js đăng ký (khoa-api.js)
 let nguonApi = {}; // ncc → baseURL (chỉ khi chạy từ mã nguồn để kiểm thử)
+let layDiaChi = () => ""; // (ncc) → địa chỉ API tùy chỉnh người dùng lưu cùng key ("" = chính thức); main.js đăng ký
 
 function datNguonKhoa(f) {
   layKhoa = typeof f === "function" ? f : async () => null;
@@ -27,6 +28,10 @@ function datNguonKhoa(f) {
 function datNguonApi(o) {
   nguonApi = o && typeof o === "object" ? o : {};
 }
+function datNguonDiaChi(f) {
+  layDiaChi = typeof f === "function" ? f : () => "";
+}
+const diaChiCua = (ncc) => nguonApi[ncc] || layDiaChi(ncc) || undefined;
 
 function nccCua(cauHinh) {
   return api.NCC_CUA_ENGINE[cauHinh?.engine] || null;
@@ -98,10 +103,11 @@ async function hoi(thamSo) {
       anh: thamSo.anhDayDu || thamSo.anh,
       maYeuCau: thamSo.maYeuCau,
       onSuKien: thamSo.onSuKien,
-      baseURL: nguonApi[ncc],
+      baseURL: diaChiCua(ncc),
+      tuyChinh: !!layDiaChi(ncc),
     });
   } else {
-    kq = await cli.hoi({ ...thamSo, khoaApi: { ncc, khoa, baseURL: nguonApi[ncc] || null } });
+    kq = await cli.hoi({ ...thamSo, khoaApi: { ncc, khoa, baseURL: diaChiCua(ncc) || null } });
     if (kq && typeof kq === "object") kq = { ...kq, duongKetNoi: "api", ...(kq.ok && kq.model && !/ · API$/.test(kq.model) ? { model: `${kq.model} · API` } : {}) };
   }
   // API trả lời được: bỏ tạm ngưng cũ (vd. đã nạp tiền) — ở "API key" app vẫn gọi API mỗi lượt, thẻ không được báo sai.
@@ -140,4 +146,4 @@ function dungTatCa() {
   cli.dungTatCa();
 }
 
-module.exports = { hoi, dung, dungTatCa, datNguonKhoa, datNguonApi, cheDoKetNoi, coGoiThang, nccCua, CHE_DO };
+module.exports = { hoi, dung, dungTatCa, datNguonKhoa, datNguonApi, datNguonDiaChi, cheDoKetNoi, coGoiThang, nccCua, CHE_DO };

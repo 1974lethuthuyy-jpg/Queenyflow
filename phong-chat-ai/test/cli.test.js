@@ -1035,7 +1035,7 @@ process.stdin.on("end",()=>process.exit(0));`,
 });
 
 test("Nhận ra phiên hỏng của Codex và Antigravity để mở phiên mới", () => {
-  for (const t of ['Error: thread/resume: no rollout found for thread id 019a-x', "session 019a is archived and cannot be resumed", 'conversation "c-1" not found', "No conversation found with session ID: x"]) {
+  for (const t of ['Error: thread/resume: no rollout found for thread id 019a-x', "session 019a is archived and cannot be resumed", 'conversation "c-1" not found', "No conversation found with session ID: x", "Error: thread/resume: thread/resume failed: failed to load configuration: Cannot change this thread's model provider from `openai` to `OpenAI` on resume. (code -32600)"]) {
     assert.ok(cli.LOI_PHIEN.test(t), t);
   }
   assert.ok(!cli.LOI_PHIEN.test("Rate limit reached"));

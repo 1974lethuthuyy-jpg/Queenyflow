@@ -904,6 +904,8 @@ dinhTuyen.datNguonKhoa((ncc) => khoKhoa().lay(ncc));
 const nguonApiThu = () =>
   app.isPackaged ? {} : Object.fromEntries(["anthropic", "openai", "google", "deepseek"].map((n) => [n, process.env[`XTA_API_NGUON_${n.toUpperCase()}`]]).filter(([, v]) => v));
 dinhTuyen.datNguonApi(nguonApiThu());
+// Địa chỉ API tùy chỉnh (dịch vụ trung gian tương thích OpenAI) người dùng lưu cùng key.
+dinhTuyen.datNguonDiaChi((ncc) => khoKhoa().diaChi(ncc));
 const hopLe = (e) => !!cuaSoChinh && !cuaSoChinh.isDestroyed() && e?.sender === cuaSoChinh.webContents;
 function trangThaiApi() {
   const tt = khoKhoa().trangThai();
@@ -916,7 +918,7 @@ function trangThaiApi() {
 ipcMain.handle("api:trang-thai", (e) => (hopLe(e) ? trangThaiApi() : null));
 ipcMain.handle("api:dat-khoa", async (e, yc) => {
   if (!hopLe(e)) return { ok: false, loi: "Không được phép." };
-  const kq = await khoKhoa().dat(String(yc?.ncc || ""), yc?.khoa);
+  const kq = await khoKhoa().dat(String(yc?.ncc || ""), yc?.khoa, yc?.diaChi);
   if (kq.ok) ketNoiApi.boTamNgung(yc.ncc);
   return kq;
 });
@@ -931,7 +933,7 @@ ipcMain.handle("api:kiem-tra", async (e, yc) => {
   if (!ketNoiApi.NCC[ncc]) return { ok: false, text: "Nhà cung cấp không hợp lệ." };
   const khoa = await khoKhoa().lay(ncc);
   if (!khoa && khoKhoa().laHong(ncc)) return { ok: false, text: "Không giải mã được key đã lưu (đổi tài khoản / mật khẩu Windows, hoặc dữ liệu chép từ máy khác) — dán lại key rồi bấm Lưu key." };
-  return ketNoiApi.kiemTraKhoa({ ncc, khoa, baseURL: nguonApiThu()[ncc] });
+  return ketNoiApi.kiemTraKhoa({ ncc, khoa, baseURL: nguonApiThu()[ncc] || khoKhoa().diaChi(ncc) || undefined, tuyChinh: !!khoKhoa().diaChi(ncc) });
 });
 ipcMain.handle("api:mo-trang-khoa", (e, ncc) => {
   if (!hopLe(e)) return false;

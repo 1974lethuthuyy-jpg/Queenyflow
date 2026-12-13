@@ -3094,6 +3094,25 @@ label.hang-bat {
   font-family: var(--font-ma, ui-monospace, monospace);
 }
 
+.hang-dia-chi {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--co-ui-sm);
+  color: var(--chu-phu);
+}
+
+.hang-dia-chi[hidden] {
+  display: none;
+}
+
+.hang-dia-chi .o-dia-chi {
+  width: 100%;
+  min-width: 0;
+  font-family: var(--font-ma, ui-monospace, monospace);
+}
+
 .nut-lien-ket {
   background: none;
   border: 0;

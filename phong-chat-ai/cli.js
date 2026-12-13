@@ -1546,7 +1546,29 @@ const ENGINE = {
       t.push("-o", fileRa, "-");
       // API key: CODEX_API_KEY thắng mọi cách đăng nhập khác (kể cả tài khoản ChatGPT) nhưng chỉ ở "codex exec", và không ghi
       // gì vào ~/.codex/auth.json. OPENAI_API_KEY không được Codex dùng để gọi model.
-      const env = ctx.khoaApi?.ncc === "openai" && ctx.khoaApi.khoa ? { CODEX_API_KEY: ctx.khoaApi.khoa } : {};
+      // Địa chỉ API tùy chỉnh (dịch vụ trung gian tương thích OpenAI): nhà cung cấp riêng của lượt này (-c model_providers…,
+      // Responses API), key đọc từ biến môi trường XTA_OPENAI_API_KEY — key không nằm trong tham số dòng lệnh hay file
+      // config.toml. Hai biến chứa key không được truyền xuống các lệnh AI chạy (mặc định Codex truyền hết biến môi trường).
+      const k = ctx.khoaApi?.ncc === "openai" && ctx.khoaApi.khoa ? ctx.khoaApi : null;
+      let env = {};
+      if (k) t.splice(t.indexOf("-o"), 0, "-c", 'shell_environment_policy.exclude=["XTA_OPENAI_API_KEY","CODEX_API_KEY"]');
+      if (k?.baseURL) {
+        t.splice(
+          t.indexOf("-o"),
+          0,
+          "-c",
+          'model_provider="ultraconnector"',
+          "-c",
+          'model_providers.ultraconnector.name="Ultraconnector"',
+          "-c",
+          `model_providers.ultraconnector.base_url=${tomlChuoi(k.baseURL)}`,
+          "-c",
+          'model_providers.ultraconnector.env_key="XTA_OPENAI_API_KEY"',
+          "-c",
+          'model_providers.ultraconnector.wire_api="responses"',
+        );
+        env = { XTA_OPENAI_API_KEY: k.khoa };
+      } else if (k) env = { CODEX_API_KEY: k.khoa };
       return { thamSo: t, stdin: ctx.prompt, giuStdin: false, env };
     },
     doc(o, tt, phat) {
@@ -2068,8 +2090,10 @@ function giaiThichLoi(tenAi, text, maThoat, tuyChon = {}) {
   return t.trim().slice(0, 1500) || `Lỗi không rõ (mã ${maThoat}).`;
 }
 
+// Codex: phiên cũ tạo bằng nhà cung cấp model khác (đổi model_provider trong config.toml, chuyển gói tháng ↔ API key /
+// địa chỉ API tùy chỉnh) không nối tiếp được — "Cannot change this thread's model provider from openai to … on resume".
 const LOI_PHIEN =
-  /no conversation found|invalid session|error resuming|no rollout found|is archived|(conversation|thread|session)\b.{0,60}\b(not found|archived)|no (saved )?session|already exists. use --resume|already in use/i;
+  /no conversation found|invalid session|error resuming|no rollout found|is archived|(conversation|thread|session)\b.{0,60}\b(not found|archived)|no (saved )?session|already exists. use --resume|already in use|cannot change (this|the) (thread|session|conversation)'?s? model provider/i;
 
 // ---------------------------------------------------------------- 🌐 / 🖥 cho Antigravity CLI (thử nghiệm)
 

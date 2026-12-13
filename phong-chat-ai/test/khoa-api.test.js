@@ -5,7 +5,7 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { taoKhoKhoa, chuanHoaKhoa, TEN_FILE } = require("../khoa-api");
+const { taoKhoKhoa, chuanHoaKhoa, chuanHoaDiaChi, TEN_FILE } = require("../khoa-api");
 
 const tam = () => fs.mkdtempSync(path.join(os.tmpdir(), "pca-khoa-"));
 // "Mã hóa" giả: đảo byte + tiền tố — đủ để chứng minh file không chứa chuỗi gốc.
@@ -133,4 +133,45 @@ test("key đã lưu nhưng không giải mã được: trạng thái báo hong (
   const kho2 = taoKhoKhoa({ thuMuc: d, safeStorage: safeGia() });
   await kho2.lay("google");
   assert.equal(kho2.trangThai().google.hong, undefined);
+});
+
+test("chuanHoaDiaChi: https (http chỉ máy này), bỏ / cuối; từ chối đăng nhập trong URL, ?query, #, giao thức lạ; địa chỉ chính thức = để trống", () => {
+  assert.deepEqual(chuanHoaDiaChi(""), { diaChi: "" });
+  assert.deepEqual(chuanHoaDiaChi("  https://api.trung-gian.com/v1/  "), { diaChi: "https://api.trung-gian.com/v1" });
+  assert.deepEqual(chuanHoaDiaChi("https://API.Trung-Gian.com/v1"), { diaChi: "https://api.trung-gian.com/v1" });
+  assert.deepEqual(chuanHoaDiaChi("http://127.0.0.1:4000/v1"), { diaChi: "http://127.0.0.1:4000/v1" });
+  assert.deepEqual(chuanHoaDiaChi("http://localhost:8080"), { diaChi: "http://localhost:8080" });
+  assert.deepEqual(chuanHoaDiaChi("https://api.openai.com/v1/"), { diaChi: "" });
+  assert.match(chuanHoaDiaChi("http://api.trung-gian.com/v1").loi, /https:\/\//);
+  assert.match(chuanHoaDiaChi("https://u:p@api.trung-gian.com/v1").loi, /đăng nhập/);
+  assert.match(chuanHoaDiaChi("https://api.trung-gian.com/v1?key=abc").loi, /\?/);
+  assert.match(chuanHoaDiaChi("file:///C:/a").loi, /https/);
+  assert.match(chuanHoaDiaChi("api.trung-gian.com/v1").loi, /không hợp lệ/);
+  assert.match(chuanHoaDiaChi("https://x.com/v1", "anthropic").loi, /không dùng địa chỉ/);
+});
+
+test("địa chỉ API lưu CÙNG key (OpenAI): trạng thái có địa chỉ; lưu key mới không kèm địa chỉ → về máy chủ chính thức", async () => {
+  const d = tam();
+  const kho = taoKhoKhoa({ thuMuc: d, safeStorage: safeGia() });
+  const kq = await kho.dat("openai", "sk-relay-0123456789abcd", "https://api.trung-gian.com/v1/");
+  assert.deepEqual(kq, { ok: true, cuoi: "abcd", diaChi: "https://api.trung-gian.com/v1" });
+  assert.equal(kho.diaChi("openai"), "https://api.trung-gian.com/v1");
+  assert.equal(kho.trangThai().openai.diaChi, "https://api.trung-gian.com/v1");
+  // Mở lại app: đọc từ file.
+  const kho2 = taoKhoKhoa({ thuMuc: d, safeStorage: safeGia() });
+  assert.equal(kho2.diaChi("openai"), "https://api.trung-gian.com/v1");
+  assert.equal(await kho2.lay("openai"), "sk-relay-0123456789abcd");
+  // Địa chỉ sai: không lưu gì (key cũ + địa chỉ cũ giữ nguyên).
+  assert.match((await kho2.dat("openai", "sk-khac-0123456789wxyz", "http://xa.com/v1")).loi, /https/);
+  assert.equal(await kho2.lay("openai"), "sk-relay-0123456789abcd");
+  await kho2.dat("openai", "sk-chinh-thuc-0123456789zz");
+  assert.equal(kho2.diaChi("openai"), "");
+  assert.equal(kho2.trangThai().openai.diaChi, undefined);
+  // Nhà cung cấp khác không nhận địa chỉ; file bị sửa tay thành địa chỉ không hợp lệ → bỏ qua.
+  assert.match((await kho2.dat("anthropic", "sk-ant-0123456789abcd", "https://x.com")).loi, /không dùng địa chỉ/);
+  const f = path.join(d, TEN_FILE);
+  const j = JSON.parse(fs.readFileSync(f, "utf8"));
+  j.khoa.openai.diaChi = "http://xa.com/v1";
+  fs.writeFileSync(f, JSON.stringify(j));
+  assert.equal(taoKhoKhoa({ thuMuc: d, safeStorage: safeGia() }).diaChi("openai"), "");
 });

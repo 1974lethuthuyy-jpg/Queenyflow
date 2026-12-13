@@ -1,7 +1,7 @@
 {
   "name": "xom-tro-ai",
   "productName": "Ultraconnector",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "description": "Phòng chat chung giữa bạn, Claude, Gemini, GPT và DeepSeek — dùng tài khoản gói tháng qua công cụ chính chủ, API key, hoặc tự động chuyển giữa hai cách.",
   "main": "main.js",
   "private": true,

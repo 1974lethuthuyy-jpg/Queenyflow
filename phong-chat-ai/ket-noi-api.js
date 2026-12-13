@@ -30,12 +30,14 @@ const BI_DANH = {
 const MAU_MODEL = { anthropic: /^claude-[a-z0-9.-]+$/, openai: /^(gpt|o\d|codex)[a-z0-9.-]*$/, google: /^gemini-[a-z0-9.-]+$/, deepseek: /^deepseek-[a-z0-9.-]+$/ };
 
 // → { model, ghiChu? } — ghiChu khi model đã chọn không có trên API và app dùng model khác.
-function modelApi(ncc, model) {
-  const m = String(model || "")
+// tuDo: máy chủ API tùy chỉnh (dịch vụ trung gian) — tên model gõ tay giữ nguyên (máy chủ đó tự đặt tên model).
+function modelApi(ncc, model, tuDo = false) {
+  const goc = String(model || "")
     .trim()
-    .replace(/\[1m\]$/i, "")
-    .toLowerCase();
+    .replace(/\[1m\]$/i, "");
+  const m = goc.toLowerCase();
   if (!m) return { model: MODEL_MAC_DINH[ncc] };
+  if (tuDo && !BI_DANH[ncc]?.[m] && /^[A-Za-z0-9][\w.:/@+-]{0,127}$/.test(goc)) return { model: goc };
   const bd = BI_DANH[ncc]?.[m];
   if (bd) return { model: bd };
   if (MAU_MODEL[ncc]?.test(m)) return { model: m };
@@ -460,13 +462,13 @@ async function goiDeepSeek(client, { model, effort, p, signal, bao }) {
 
 const GOI = { anthropic: goiAnthropic, openai: goiOpenAi, google: goiGoogle, deepseek: goiDeepSeek };
 
-async function hoiTrucTiep({ ncc, khoa, model, effort, promptApi, prompt, anh, maYeuCau, onSuKien, baseURL, taoClientGia }) {
+async function hoiTrucTiep({ ncc, khoa, model, effort, promptApi, prompt, anh, maYeuCau, onSuKien, baseURL, tuyChinh = false, taoClientGia }) {
   if (!GOI[ncc]) return { ok: false, text: "Nhà cung cấp API không hợp lệ.", loaiLoi: "loi" };
   if (!khoa) return { ok: false, text: `Chưa có API key cho ${NCC[ncc].ten} — nhập key trong Cài đặt → Kết nối AI.`, loaiLoi: "chuyen", maLoi: "chua-co-khoa" };
   const ma = String(maYeuCau || "").replace(/[^\w-]/g, "") || `api-${Date.now()}`;
   const ac = new AbortController();
   dangChay.set(ma, ac);
-  const m = modelApi(ncc, model);
+  const m = modelApi(ncc, model, tuyChinh);
   const ef = effortApi(ncc, effort);
   const bao = taoBoBao(onSuKien);
   try {
@@ -517,7 +519,7 @@ function dungTatCa() {
 }
 
 // Kiểm tra key (miễn phí, không tốn lượt): liệt kê model / xem số dư (DeepSeek). → { ok, text }
-async function kiemTraKhoa({ ncc, khoa, baseURL, taoClientGia, fetchFn = fetchMang || fetch }) {
+async function kiemTraKhoa({ ncc, khoa, baseURL, tuyChinh = false, taoClientGia, fetchFn = fetchMang || fetch }) {
   if (!NCC[ncc]) return { ok: false, text: "Nhà cung cấp không hợp lệ." };
   if (!khoa) return { ok: false, text: "Chưa có API key." };
   try {
@@ -535,8 +537,30 @@ async function kiemTraKhoa({ ncc, khoa, baseURL, taoClientGia, fetchFn = fetchMa
     }
     const client = taoClientGia ? taoClientGia(ncc) : taoClient(ncc, khoa, baseURL);
     if (ncc === "anthropic") await client.models.list({ limit: 1 });
-    else if (ncc === "openai") await client.models.list();
-    else if (ncc === "google") await client.models.list({ config: { pageSize: 1 } });
+    else if (ncc === "openai") {
+      const ds = await client.models.list();
+      // Dịch vụ trung gian: liệt kê model máy chủ đó có — chọn "Khác… (tự gõ)" ở ô Model rồi gõ đúng tên.
+      if (tuyChinh) {
+        const ten = [];
+        for await (const x of ds) {
+          if (typeof x?.id === "string") ten.push(x.id);
+          if (ten.length >= 200) break;
+        }
+        boTamNgung(ncc);
+        const host = (() => {
+          try {
+            return new URL(baseURL).host;
+          } catch {
+            return "máy chủ tùy chỉnh";
+          }
+        })();
+        return {
+          ok: true,
+          text: `Key hợp lệ với ${host}.${ten.length ? ` Máy chủ có ${ten.length} model: ${ten.slice(0, 15).join(", ")}${ten.length > 15 ? ", …" : ""} — ở ô Model chọn "Khác… (tự gõ)" rồi gõ đúng tên.` : ""}`,
+          models: ten,
+        };
+      }
+    } else if (ncc === "google") await client.models.list({ config: { pageSize: 1 } });
     boTamNgung(ncc);
     return { ok: true, text: "Key hợp lệ. (Số dư chỉ biết khi dùng — bấm Thử kết nối để hỏi thử một câu.)" };
   } catch (e) {

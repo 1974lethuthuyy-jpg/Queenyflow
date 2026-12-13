@@ -54,6 +54,11 @@ function moMayChu() {
         }
         return sse(res, ev);
       }
+      // ---------- OpenAI / dịch vụ trung gian tương thích OpenAI: danh sách model
+      if (req.url.startsWith("/v1/models") && !req.headers["anthropic-version"] && /^Bearer /.test(req.headers.authorization || "")) {
+        if (/sai/.test(req.headers.authorization)) return json(res, 401, { error: { message: "Incorrect API key provided", type: "invalid_request_error", code: "invalid_api_key" } });
+        return json(res, 200, { object: "list", data: [{ id: "gpt-6.1-sol", object: "model" }, { id: "gpt-6.2-astra", object: "model" }, { id: "Qwen/Qwen3-Max", object: "model" }] });
+      }
       if (req.url.startsWith("/v1/models") && req.headers["anthropic-version"]) {
         if (/sai/.test(req.headers.authorization || "")) return json(res, 401, { type: "error", error: { type: "authentication_error", message: "invalid x-api-key" } });
         return json(res, 200, { data: [{ id: "claude-opus-5-5", type: "model" }], has_more: false, first_id: "a", last_id: "a" });
@@ -292,6 +297,24 @@ test("kiemTraKhoa: liệt kê model (Claude / Gemini), số dư DeepSeek, key sa
   assert.match(ds.text, /12\.34 USD/);
   const het = await api.kiemTraKhoa({ ncc: "deepseek", khoa: "sk-het-0123456789abcdef", baseURL: MC.url });
   assert.deepEqual([het.ok, het.maLoi], [false, "het-tien"]);
+});
+
+test("Địa chỉ API tùy chỉnh (dịch vụ trung gian tương thích OpenAI): kiểm tra key liệt kê model; tên model gõ tay giữ nguyên", async () => {
+  const kt = await api.kiemTraKhoa({ ncc: "openai", khoa: KHOA, baseURL: `${MC.url}/v1`, tuyChinh: true });
+  assert.equal(kt.ok, true, kt.text);
+  assert.deepEqual(kt.models, ["gpt-6.1-sol", "gpt-6.2-astra", "Qwen/Qwen3-Max"]);
+  assert.match(kt.text, /Key hợp lệ với 127\.0\.0\.1:\d+\. Máy chủ có 3 model: gpt-6\.1-sol, gpt-6\.2-astra, Qwen\/Qwen3-Max/);
+  const sai = await api.kiemTraKhoa({ ncc: "openai", khoa: "sk-sai-0123456789abcdef", baseURL: `${MC.url}/v1`, tuyChinh: true });
+  assert.deepEqual([sai.ok, sai.maLoi], [false, "khoa-sai"]);
+  // Tên model của máy chủ trung gian: giữ nguyên (kể cả chữ hoa, "/"); máy chủ chính thức thì vẫn kiểm như cũ.
+  assert.deepEqual(api.modelApi("openai", "Qwen/Qwen3-Max", true), { model: "Qwen/Qwen3-Max" });
+  assert.equal(api.modelApi("openai", "Qwen/Qwen3-Max").model, "gpt-6.2-sol");
+  assert.deepEqual(api.modelApi("openai", "gpt-6.1-sol", true), { model: "gpt-6.1-sol" });
+  assert.equal(api.modelApi("openai", "co dau cach", true).model, "gpt-6.2-sol");
+  const { kq } = await goi("openai", { model: "Qwen/Qwen3-Max", tuyChinh: true, prompt: "chào" });
+  assert.equal(kq.ok, true, kq.text);
+  const r = MC.nhatKy.filter((x) => x.url.startsWith("/v1/responses")).at(-1);
+  assert.deepEqual([r.body.model, r.headers.authorization], ["Qwen/Qwen3-Max", `Bearer ${KHOA}`]);
 });
 
 test("phanLoaiLoi: mã lỗi chuẩn của từng hãng; phanLoaiLoiCli: chữ lỗi của app CLI chạy bằng key", () => {

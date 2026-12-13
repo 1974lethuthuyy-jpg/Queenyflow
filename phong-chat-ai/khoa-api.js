@@ -3,7 +3,10 @@
 // được) và ghi vào file riêng <thư mục dữ liệu app>/khoa-api.json, KHÔNG nằm trong du-lieu.json (giao diện đọc file đó).
 // Giao diện chỉ nhận trạng thái { co, cuoi } (4 ký tự cuối để nhận ra key), không bao giờ nhận key.
 //
-// taoKhoKhoa({ thuMuc, safeStorage }) → { dat(ncc, khoa), xoa(ncc), lay(ncc), trangThai() }
+// Địa chỉ API tùy chỉnh (chỉ OpenAI: dịch vụ trung gian tương thích OpenAI) lưu CÙNG key, đặt cùng một lần: key chỉ được
+// gửi tới đúng địa chỉ người dùng nhập kèm nó — đổi địa chỉ phải dán lại key.
+//
+// taoKhoKhoa({ thuMuc, safeStorage }) → { dat(ncc, khoa, diaChi), xoa(ncc), lay(ncc), diaChi(ncc), trangThai() }
 "use strict";
 const fs = require("node:fs");
 const path = require("node:path");
@@ -11,6 +14,31 @@ const path = require("node:path");
 const NHA_CUNG_CAP = ["anthropic", "openai", "google", "deepseek"];
 const TEN_FILE = "khoa-api.json";
 const DAI_TOI_DA = 400;
+const CO_DIA_CHI = ["openai"];
+// Địa chỉ chính thức nhập vào ô địa chỉ: coi như để trống.
+const CHINH_THUC = { openai: ["https://api.openai.com/v1", "https://api.openai.com"] };
+
+// Địa chỉ API tùy chỉnh → { diaChi } ("" = máy chủ chính thức) hoặc { loi }. Chỉ https (http chỉ cho máy này: proxy
+// chạy trên máy), không tên đăng nhập / mật khẩu, không ?query / #.
+function chuanHoaDiaChi(s, ncc = "openai") {
+  const v = String(s ?? "").trim();
+  if (!v) return { diaChi: "" };
+  if (!CO_DIA_CHI.includes(ncc)) return { loi: "Nhà cung cấp này không dùng địa chỉ API tùy chỉnh." };
+  if (v.length > 300) return { loi: "Địa chỉ API dài quá." };
+  let u;
+  try {
+    u = new URL(v);
+  } catch {
+    return { loi: "Địa chỉ API không hợp lệ — dạng https://ten-mien/v1." };
+  }
+  const mayNay = ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+  if (!(u.protocol === "https:" || (u.protocol === "http:" && mayNay))) return { loi: "Địa chỉ API phải bắt đầu bằng https:// (http:// chỉ dùng cho máy này)." };
+  if (u.username || u.password) return { loi: "Không ghi tên đăng nhập / mật khẩu trong địa chỉ API — key nhập ở ô riêng." };
+  if (u.search || u.hash) return { loi: "Địa chỉ API không được có phần ?… hoặc #…" };
+  const diaChi = `${u.origin}${u.pathname.replace(/\/+$/, "")}`;
+  if ((CHINH_THUC[ncc] || []).includes(diaChi)) return { diaChi: "" };
+  return { diaChi };
+}
 
 // Dạng key hợp lệ (chặn dán nhầm cả đoạn văn / khoảng trắng / ký tự lạ). Không kiểm tiền tố riêng từng hãng: hãng đổi
 // dạng key thì app vẫn nhận; "Kiểm tra key" mới là chỗ xác nhận.
@@ -79,20 +107,22 @@ function taoKhoKhoa({ thuMuc, safeStorage }) {
 
   return {
     NHA_CUNG_CAP,
-    async dat(ncc, khoa) {
+    async dat(ncc, khoa, diaChi = "") {
       if (!NHA_CUNG_CAP.includes(ncc)) return { ok: false, loi: "Nhà cung cấp không hợp lệ." };
       const c = chuanHoaKhoa(khoa);
       if (c.loi) return { ok: false, loi: c.loi };
+      const dc = chuanHoaDiaChi(diaChi, ncc);
+      if (dc.loi) return { ok: false, loi: dc.loi };
       if (!(await coMaHoa())) return { ok: false, loi: "Máy này không có kho mã hóa của hệ điều hành — app không lưu API key ở dạng đọc được." };
       return xepHang(async () => {
         const buf = await safeStorage.encryptStringAsync(c.khoa);
         try {
-          await ghi({ ...doc(), [ncc]: { maHoa: Buffer.from(buf).toString("base64"), cuoi: c.khoa.slice(-4), luc: Date.now() } });
+          await ghi({ ...doc(), [ncc]: { maHoa: Buffer.from(buf).toString("base64"), cuoi: c.khoa.slice(-4), luc: Date.now(), ...(dc.diaChi ? { diaChi: dc.diaChi } : {}) } });
         } catch (e) {
           return loiGhi(e);
         }
         hong.delete(ncc);
-        return { ok: true, cuoi: c.khoa.slice(-4) };
+        return { ok: true, cuoi: c.khoa.slice(-4), ...(dc.diaChi ? { diaChi: dc.diaChi } : {}) };
       });
     },
     xoa(ncc) {
@@ -136,15 +166,24 @@ function taoKhoKhoa({ thuMuc, safeStorage }) {
         return null;
       }
     },
+    // Địa chỉ API đã lưu cùng key ("" = máy chủ chính thức). Kiểm lại khi đọc (file bị sửa tay).
+    diaChi(ncc) {
+      const d = doc()[ncc]?.diaChi;
+      return (typeof d === "string" && chuanHoaDiaChi(d, ncc).diaChi) || "";
+    },
     // co: đã lưu; hong: đã lưu nhưng không giải mã được (biết sau lần dùng / kiểm tra đầu tiên).
     trangThai() {
       const d = doc();
       return Object.fromEntries(
-        NHA_CUNG_CAP.map((k) => [k, d[k] ? { co: true, cuoi: String(d[k].cuoi || "").slice(-4), luc: d[k].luc || 0, ...(hong.has(k) ? { hong: true } : {}) } : { co: false }]),
+        NHA_CUNG_CAP.map((k) => {
+          if (!d[k]) return [k, { co: false }];
+          const dc = typeof d[k].diaChi === "string" ? chuanHoaDiaChi(d[k].diaChi, k).diaChi || "" : "";
+          return [k, { co: true, cuoi: String(d[k].cuoi || "").slice(-4), luc: d[k].luc || 0, ...(dc ? { diaChi: dc } : {}), ...(hong.has(k) ? { hong: true } : {}) }];
+        }),
       );
     },
     laHong: (ncc) => hong.has(ncc),
   };
 }
 
-module.exports = { taoKhoKhoa, chuanHoaKhoa, NHA_CUNG_CAP, TEN_FILE };
+module.exports = { taoKhoKhoa, chuanHoaKhoa, chuanHoaDiaChi, NHA_CUNG_CAP, CO_DIA_CHI, TEN_FILE };

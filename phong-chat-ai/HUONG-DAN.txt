@@ -14,7 +14,7 @@ Kết nối AI, xem mục 2b):
 
 1. CÀI ĐẶT & MỞ APP
 -------------------
-- Nhấp đúp "Ultraconnector-Setup-2.5.0.exe": app tự cài (không cần quyền quản trị), tạo biểu tượng "Ultraconnector"
+- Nhấp đúp "Ultraconnector-Setup-2.5.1.exe": app tự cài (không cần quyền quản trị), tạo biểu tượng "Ultraconnector"
   ngoài Desktop và trong menu Start, cài xong tự mở. Lần sau mở bằng biểu tượng đó.
 - Windows báo "Windows protected your PC": bấm "More info" -> "Run anyway" (app chưa có chữ ký số).
 - App cài vào %LOCALAPPDATA%\Programs\xom-tro-ai\. Thư mục "kich-ban-mau" trong đó có sẵn các file kịch bản
@@ -101,6 +101,15 @@ Trên thẻ của mỗi AI trong Kết nối AI có ô "Kết nối":
 - GPT qua API: model mặc định GPT-6.2 Sol; GPT-5.5 chỉ dùng được bằng API key. Gemini qua API: mặc định Gemini 4 Neon;
   Orchestrator và model Claude-trong-Antigravity không có trên Gemini API: ở 💬 Chỉ trò chuyện app dùng Gemini 4 Carbon
   thay Orchestrator, Gemini 4 Neon thay model Claude (và báo một dòng).
+- GPT QUA DỊCH VỤ TRUNG GIAN (key của trang khác, tương thích OpenAI — trang đó thường đưa đoạn config.toml có
+  base_url = "https://…/v1"): Cài đặt → Kết nối AI → GPT → Kết nối "API key" (hoặc Tự động) → ô "Địa chỉ API" dán
+  đúng base_url đó (ví dụ https://api.xxx.com/v1), ô key dán key của trang đó → Lưu key → Kiểm tra key (app liệt kê
+  model trang đó có) → ô Model chọn "Khác… (tự gõ)" rồi gõ đúng tên model (ví dụ gpt-6.1-sol). Dùng được ở cả 💬 Chỉ
+  trò chuyện lẫn phòng có công cụ (app tự cấu hình Codex cho lượt đó — KHÔNG cần sửa %userprofile%\.codex\config.toml).
+  Key chỉ được gửi tới đúng địa chỉ lưu cùng nó: đổi địa chỉ thì dán lại key. Để trống ô địa chỉ = OpenAI chính thức.
+  Nếu đã lỡ sửa config.toml theo hướng dẫn của trang đó: nên trả config.toml về như cũ (nếu không, Codex ở chế độ Gói
+  tháng cũng đi qua trang đó). Phòng đang có phiên Codex cũ thì lượt đầu app tự mở phiên mới (Codex không cho đổi nhà
+  cung cấp model giữa một phiên) — không cần làm gì.
 - DeepSeek: model DeepSeek V4.1 Flash (mặc định, rẻ) hoặc DeepSeek V4 Pro; mức nỗ lực Mặc định / Cao / Tối đa.
   Hết số dư (lỗi 402) thì nạp thêm ở platform.deepseek.com → Top up — DeepSeek không có gói tháng để tự chuyển sang.
 
