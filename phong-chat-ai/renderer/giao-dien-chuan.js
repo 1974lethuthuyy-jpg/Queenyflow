@@ -14,11 +14,12 @@
     matDo: "thoang",
     kieuTin: "bong-bong",
     thanhBen: true,
-    chatLieu: "dac", // "kinh" = chất liệu Kính (trong suốt mờ) cho lớp điều hướng nổi
+    chatLieu: "kinh", // "kinh" = chất liệu Kính kiểu Liquid Glass (mặc định từ 2.5) | "dac" = Đặc
     kinhTo: "trong", // "mau" = kính tô màu đặc hơn (dễ đọc hơn)
     kinhTuTat: true, // tự tắt kính khi máy không tăng tốc đồ họa / dùng pin / bật giảm trong suốt / tương phản cao
     phongTinAi: "co-chan", // chữ tin AI: "co-chan" (Source Serif 4) | "khong-chan" (phông giao diện)
     banMau: BAN_MAU,
+    daChuyenKinh25: true, // đã chuyển sang Kính một lần khi lên 2.5 (sau đó người dùng chọn Đặc thì giữ Đặc)
   };
   // Mẫu nền: [màu, tên]. Mẫu đầu = mặc định của chủ đề. Giữ màu của bản cũ để ai thích chọn lại được.
   const NEN_TOI = [
@@ -76,6 +77,9 @@
     const co2 = Number(g.coChu);
     g.coChu = Number.isFinite(co2) ? Math.min(19, Math.max(12, Math.round(co2 * 2) / 2)) : MAC_DINH.coChu; // thanh trượt bước 0,5
     for (const k of ["thanhBen", "kinhTuTat"]) g[k] = typeof g[k] === "boolean" ? g[k] : MAC_DINH[k];
+    // 2.5 Ultraconnector: giao diện Liquid Glass thành mặc định — dữ liệu cũ (chưa có dấu) chuyển sang Kính MỘT lần.
+    if (co && co.daChuyenKinh25 !== true) g.chatLieu = "kinh";
+    g.daChuyenKinh25 = true;
     g.banMau = BAN_MAU;
     return g;
   }

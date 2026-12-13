@@ -59,7 +59,7 @@
     const goc = el(
       "div",
       "cd-gioi-thieu",
-      `<div class="gt-dau"><span class="gt-logo" aria-hidden="true"></span><div><div class="gt-ten">Xóm Trọ AI</div><div class="gt-ban chu-mo">Phiên bản …</div></div></div>
+      `<div class="gt-dau"><span class="gt-logo" aria-hidden="true"></span><div><div class="gt-ten">Ultraconnector</div><div class="gt-ban chu-mo">Phiên bản …</div></div></div>
       <p>Chat nhóm với Claude, Gemini, GPT và DeepSeek bằng tài khoản gói tháng (qua công cụ chính chủ của từng hãng) hoặc API key của bạn; gửi và xem ảnh, video ngay trong khung chat.</p>
       <p class="chu-mo">Không liên kết với Anthropic, Google, OpenAI hay DeepSeek. Claude, Gemini, GPT, DeepSeek là tên sản phẩm của các hãng tương ứng.</p>
       <h3>Mã nguồn mở dùng trong app</h3>

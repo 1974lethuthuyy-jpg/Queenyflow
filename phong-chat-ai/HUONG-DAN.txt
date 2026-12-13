@@ -1,5 +1,5 @@
-XÓM TRỌ AI 2.5 · ULTRACONNECTOR — HƯỚNG DẪN
-===========================================
+ULTRACONNECTOR 2.5 — HƯỚNG DẪN (trước đây là Xóm Trọ AI)
+========================================================
 
 Bạn, Claude, Gemini, GPT và DeepSeek trong cùng một app. Mỗi AI kết nối theo một trong ba cách (chọn trong
 Kết nối AI, xem mục 2b):
@@ -14,17 +14,20 @@ Kết nối AI, xem mục 2b):
 
 1. CÀI ĐẶT & MỞ APP
 -------------------
-- Nhấp đúp "Xom-Tro-AI-Setup-2.5.0.exe": app tự cài (không cần quyền quản trị), tạo biểu tượng "Xóm Trọ AI"
+- Nhấp đúp "Ultraconnector-Setup-2.5.0.exe": app tự cài (không cần quyền quản trị), tạo biểu tượng "Ultraconnector"
   ngoài Desktop và trong menu Start, cài xong tự mở. Lần sau mở bằng biểu tượng đó.
 - Windows báo "Windows protected your PC": bấm "More info" -> "Run anyway" (app chưa có chữ ký số).
 - App cài vào %LOCALAPPDATA%\Programs\xom-tro-ai\. Thư mục "kich-ban-mau" trong đó có sẵn các file kịch bản
   mô phỏng mẫu + HUONG-DAN-KICH-BAN.txt (nút "💾 Lưu bộ file mẫu + hướng dẫn ra máy" chép chúng ra chỗ dễ tìm).
 - Cài bản mới: chạy file Setup mới (app đang chạy ngầm cũng được bộ cài tự đóng), app tự cập nhật, giữ nguyên dữ liệu.
-- Gỡ app: Settings -> Apps -> "Xóm Trọ AI" -> Uninstall. Phòng chat và cài đặt vẫn được giữ lại trên máy (cả API key
+- Từ 2.5 app đổi tên "Xóm Trọ AI" thành "Ultraconnector": cài đè lên bản cũ là xong — phòng chat, cài đặt, API key, model
+  giọng nói vẫn còn (app dùng tiếp thư mục %APPDATA%\Xóm Trọ AI). Biểu tượng cũ trên Desktop / Start được thay bằng
+  "Ultraconnector"; ai đã ghim app vào thanh tác vụ thì ghim lại.
+- Gỡ app: Settings -> Apps -> "Ultraconnector" -> Uninstall. Phòng chat và cài đặt vẫn được giữ lại trên máy (cả API key
   đã lưu — bấm "Xóa key" trong Kết nối AI trước khi gỡ nếu muốn xóa hẳn).
 - CHẠY NGẦM: bấm ✕ chỉ ẨN cửa sổ, app vẫn chạy ở khay hệ thống (góc phải dưới thanh tác vụ, cạnh đồng hồ; có thể
   nằm trong mũi tên ^). AI đang trả lời, mô phỏng, dịch, tải model vẫn chạy tiếp — lỡ tay đóng cũng không mất gì.
-  Mở lại: bấm biểu tượng Xóm Trọ AI ở khay (hoặc mở app lại từ Desktop / Start). Tắt hẳn: chuột phải biểu tượng ->
+  Mở lại: bấm biểu tượng Ultraconnector ở khay (hoặc mở app lại từ Desktop / Start). Tắt hẳn: chuột phải biểu tượng ->
   "Thoát hẳn" (đang có việc chạy thì app hỏi lại). AI trả lời lúc app đang ẩn thì Windows hiện thông báo, bấm vào là
   mở đúng phòng. Đổi trong Cài đặt -> Ứng dụng -> "⚙ Chạy ngầm": tắt "Bấm ✕ thì chạy ngầm" thì ✕ là thoát app (đang có AI
   chạy thì app hỏi trước: Chạy ngầm / Thoát hẳn / Hủy); tắt thông báo; hoặc bật "Mở cùng Windows" (bật máy là app tự
@@ -75,7 +78,7 @@ Trên thẻ của mỗi AI trong Kết nối AI có ô "Kết nối":
   Dán key vào ô rồi bấm "Lưu key" (hoặc Enter). "Kiểm tra key" hỏi thử hãng xem key dùng được không (không tốn tiền
   với Claude / OpenAI / Gemini; DeepSeek thì báo luôn số dư). "Xóa key" xóa khỏi máy (AI khác dùng chung hãng đó —
   vd. Gemini CLI và Antigravity cùng dùng key Gemini — cũng mất key).
-- Key được MÃ HÓA bằng tài khoản Windows của bạn (DPAPI) và lưu riêng trong %APPDATA%\Xóm Trọ AI\khoa-api.json — không
+- Key được MÃ HÓA bằng tài khoản Windows của bạn (DPAPI) và lưu riêng trong khoa-api.json ở thư mục dữ liệu của app (xem mục 12) — không
   nằm trong du-lieu.json, không hiện lại trên giao diện (chỉ 4 ký tự cuối). Máy không mã hóa được (hiếm) thì app
   từ chối lưu chứ không lưu dạng chữ thường. Chép dữ liệu app sang máy khác thì phải nhập lại key.
 - Cách chạy bằng API key:
@@ -143,7 +146,7 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
   mọi thứ trên máy); chỉ ⚡ Toàn quyền mới có. Codex bản cũ (dưới 0.145) không chặn được công cụ đó nên ở hai mức
   này app tạm tắt 🌐 cho Codex — cập nhật Codex để dùng lại.
   Ở hai mức đó, ảnh chụp và mọi file AI lưu từ trình duyệt chỉ nằm trong thư mục dữ liệu của app
-  (%APPDATA%\Xóm Trọ AI\trinh-duyet\<mã phòng>-ra; ảnh tự đặt tên trong thư mục con "tep", quá 200 MB thì ảnh cũ
+  (<thư mục dữ liệu>\trinh-duyet\<mã phòng>-ra; ảnh tự đặt tên trong thư mục con "tep", quá 200 MB thì ảnh cũ
   nhất tự xóa), không ghi vào thư mục làm việc. Muốn AI lưu thẳng vào thư mục làm việc thì dùng ⚡ Toàn quyền.
   Ở ✏️ Sửa file, nếu thư mục làm việc là thư mục cha của dữ liệu app (vd. cả thư mục C:\Users\<tên>), lượt đó AI
   không có 🌐 (AI sửa được file trong đó nên có thể cài lệnh chạy lúc mở trình duyệt) — hãy chọn một thư mục con.
@@ -299,7 +302,7 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
     Whisper large-v3 turbo (~760 MB) — chính xác nhất, có viết hoa / chấm phẩy, nghe được cả tiếng Anh lẫn trong
     câu (chọn Ngôn ngữ "Tự nhận ngôn ngữ" để nói tiếng khác: app nghe 30 giây đầu để đoán thứ tiếng rồi ghi đúng thứ
     tiếng đó); cần máy mạnh, chậm gần gấp đôi bản small.
-  Model lưu ở %LOCALAPPDATA%\Xóm Trọ AI\giong-noi\ (riêng từng máy; máy dùng tiếp thư mục của bản cũ "Phòng chat AI"
+  Model lưu ở %LOCALAPPDATA%\<tên thư mục dữ liệu>\giong-noi\ (riêng từng máy; máy dùng tiếp thư mục của bản cũ "Phòng chat AI"
   thì là %LOCALAPPDATA%\Phòng chat AI\giong-noi\); nút "Xóa" để lấy lại chỗ trống. Gỡ app không tự xóa thư mục này —
   muốn dọn hết thì bấm "Xóa" từng model trước khi gỡ, hoặc xóa thư mục đó.
 - "Thử nói" trong Cài đặt -> Giọng nói: nói thử và xem chữ ngay ở đó. Chọn micro khác ở ô "Micro" (tai nghe, webcam…).
@@ -319,7 +322,7 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
   cách ![chú thích](C:\đường\dẫn\anh.png); đường dẫn file ảnh / video AI nhắc trần trong chữ cũng tự hiện thành dải
   ảnh ở cuối tin (chỉ file CÓ THẬT trên máy mới hiện). Ảnh trên mạng (http…) không tự tải, chỉ hiện thành liên kết.
 - BẠN GỬI ẢNH / VIDEO: bấm nút 📎 cạnh ô soạn tin (chọn nhiều file), kéo thả file vào khung chat, hoặc dán ảnh bằng
-  Ctrl+V (ảnh chụp màn hình được lưu vào %APPDATA%\Xóm Trọ AI\anh-dan). Tệp hiện thành ô nhỏ trên ô soạn tin, bấm ✕ để
+  Ctrl+V (ảnh chụp màn hình được lưu vào <thư mục dữ liệu>\anh-dan). Tệp hiện thành ô nhỏ trên ô soạn tin, bấm ✕ để
   bỏ; gửi được cả tin chỉ có ảnh. Tối đa 10 tệp mỗi tin. File không phải ảnh / video / âm thanh thì app chèn đường dẫn
   vào ô soạn như trước.
 - AI XEM ĐƯỢC ẢNH BẠN GỬI: Claude (Claude Code hoặc Claude API), GPT (Codex hoặc OpenAI API) và Gemini qua API nhận
@@ -338,7 +341,8 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
 - Lượt dùng tính vào hạn mức gói tháng của từng hãng (hoặc tiền API nếu AI kết nối bằng API key). Phòng dài + mức
   nỗ lực cao = tốn lượt / tốn tiền nhanh. App dùng "nối phiên": mỗi lượt chỉ gửi tin MỚI cho AI, đỡ tốn hơn gửi lại cả
   lịch sử (riêng 💬 Chỉ trò chuyện bằng API key gửi lại lịch sử mỗi lượt — xem mục 2b).
-- Dữ liệu lưu trên máy: %APPDATA%\Xóm Trọ AI\ (du-lieu.json, thư mục mo-phong\).
+- Dữ liệu lưu trên máy: %APPDATA%\Xóm Trọ AI\ nếu đã dùng bản trước 2.5, máy mới là %APPDATA%\Ultraconnector\
+  (du-lieu.json, khoa-api.json, thư mục mo-phong\, anh-dan\).
   Máy đã dùng bản cũ "Phòng chat AI": app tự dùng tiếp %APPDATA%\Phòng chat AI\, phòng chat và cài đặt vẫn còn.
 - Lỗi "chưa cài" -> Kết nối AI -> Cài đặt, xong bấm Thử kết nối. "chưa đăng nhập" -> bấm Đăng nhập.
   "hết lượt" -> chờ hạn mức reset.

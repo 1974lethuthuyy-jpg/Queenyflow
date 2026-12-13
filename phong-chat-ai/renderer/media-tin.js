@@ -123,17 +123,29 @@
     const dsDuong = [...cho.map((o) => o.dataset.duong.trim().replace(/^<|>$/g, "")), ...tran.map((x) => x.duong), ...dinhKem.map((x) => x.duong)];
     const info = await giai(dsDuong);
     if (!noiDung.isConnected) return;
+    // Đang ở cuối luồng tin khi vẽ: ảnh / video tải xong làm tin dài ra — kéo lại xuống cuối (trừ khi người dùng đã tự
+    // cuộn lên trong lúc chờ).
+    const luong = noiDung.closest(".luong-tin");
+    const oDay = !!luong && luong.scrollHeight - luong.scrollTop - luong.clientHeight < 48;
+    const viTri = luong?.scrollTop ?? 0;
+    const giuDay = () => {
+      if (oDay && luong.isConnected && luong.scrollTop >= viTri - 4) luong.scrollTop = luong.scrollHeight;
+    };
+    const ganTai = (fig) => {
+      fig.querySelector("img, video, audio")?.addEventListener(fig.classList.contains("media-anh") ? "load" : "loadedmetadata", giuDay, { once: true });
+      return fig;
+    };
     for (const o of cho) {
       const d = o.dataset.duong.trim().replace(/^<|>$/g, "");
       const i = info.get(d);
-      o.replaceWith(i?.ve ? taoMedia(i, o.dataset.alt) : taoThieu(d, o.dataset.alt));
+      o.replaceWith(i?.ve ? ganTai(taoMedia(i, o.dataset.alt)) : taoThieu(d, o.dataset.alt));
     }
     // Đường dẫn trần: chỉ hiện file có thật (không báo "không thấy" — chữ có thể chỉ nhắc tới đường dẫn).
     const coTran = tran.map((x) => info.get(x.duong)).filter((i) => i?.ve);
     if (coTran.length) {
       const dai = document.createElement("div");
       dai.className = "media-dai";
-      for (const i of coTran) dai.appendChild(taoMedia(i));
+      for (const i of coTran) dai.appendChild(ganTai(taoMedia(i)));
       noiDung.appendChild(dai);
     }
     if (dinhKem.length) {
@@ -141,7 +153,7 @@
       dai.className = "media-dai media-dinh-kem";
       for (const x of dinhKem) {
         const i = info.get(x.duong);
-        dai.appendChild(i?.ve ? taoMedia(i) : taoThieu(x.duong, x.ten));
+        dai.appendChild(i?.ve ? ganTai(taoMedia(i)) : taoThieu(x.duong, x.ten));
       }
       noiDung.prepend(dai);
     }

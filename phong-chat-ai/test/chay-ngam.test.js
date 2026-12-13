@@ -64,8 +64,8 @@ test("Đếm việc: dòng trạng thái trong menu khay và chú thích khi rê
   assert.equal(cn.dongTrangThai({ luotAi: 1 }), "Đang chạy: 1 lượt AI");
   assert.equal(cn.dongTrangThai({ moPhong: 2, dich: 1 }), "Đang chạy: 2 mô phỏng, 1 việc dịch");
   assert.equal(cn.dongTrangThai({}), "Không có việc nào đang chạy");
-  assert.equal(cn.chuChuThich({}), "Xóm Trọ AI");
-  assert.equal(cn.chuChuThich({ luotAi: 2, moPhong: 1 }), "Xóm Trọ AI — 3 việc đang chạy");
+  assert.equal(cn.chuChuThich({}), "Ultraconnector");
+  assert.equal(cn.chuChuThich({ luotAi: 2, moPhong: 1 }), "Ultraconnector — 3 việc đang chạy");
   assert.ok(cn.chuChuThich({ luotAi: 1e15 }).length <= cn.TOI_DA_CHU_THICH);
 });
 
@@ -97,7 +97,7 @@ test("Hộp thoại khi bấm ✕ lúc tắt chạy ngầm và khi Thoát hẳn 
 
 test("Lần đầu ẩn xuống khay: báo app vẫn chạy, chỗ mở lại, cách thoát hẳn (vừa giới hạn của Windows)", () => {
   const w = cn.thongBaoLanDau("win32");
-  assert.equal(w.title, "Xóm Trọ AI vẫn đang chạy ngầm");
+  assert.equal(w.title, "Ultraconnector vẫn đang chạy ngầm");
   assert.match(w.body, /khay hệ thống/);
   assert.match(w.body, /góc phải dưới thanh tác vụ/);
   assert.match(w.body, /Bấm biểu tượng để mở lại/);
@@ -290,6 +290,14 @@ test("Gỡ app: bộ gỡ cài đặt xóa mục Mở cùng Windows (khóa Run, 
     'DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "${APP_ID}"',
     'DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run" "${APP_ID}"',
     "${endIf}",
+    "!macroend",
+    // 2.5: bản cũ tên "Xom Tro AI.exe" đang chạy (kể cả chạy ngầm) được đóng trước khi cài đè: WM_CLOSE trước, sót thì buộc dừng.
+    "!macro customInit",
+    `nsExec::Exec 'taskkill /IM "Xom Tro AI.exe"'`,
+    "Pop $0",
+    "Sleep 1500",
+    `nsExec::Exec 'taskkill /F /T /IM "Xom Tro AI.exe"'`,
+    "Pop $0",
     "!macroend",
   ]);
   // Electron đặt tên giá trị trong khóa Run = AppUserModelId (app.setLoginItemSettings, mặc định name), ${APP_ID} của

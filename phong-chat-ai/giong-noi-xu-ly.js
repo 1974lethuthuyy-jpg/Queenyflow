@@ -23,7 +23,7 @@ Module._load = function (yeuCau, ...conLai) {
   return mod;
 };
 function sharpGia() {
-  throw new Error("Xóm Trọ AI không đóng gói thư viện ảnh sharp");
+  throw new Error("Ultraconnector không đóng gói thư viện ảnh sharp");
 }
 
 // Bản Node của Transformers.js đưa ĐƯỜNG DẪN file .onnx cho onnxruntime. Trên Windows đường dẫn có thể có chữ ngoài ASCII

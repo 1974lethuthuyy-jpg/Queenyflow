@@ -3,12 +3,12 @@ const test = require("node:test");
 const assert = require("node:assert");
 const gd = require("../renderer/giao-dien-chuan");
 
-test("Mặc định bản 2.3: nền ấm, chất liệu đặc, chữ tin AI có chân, banMau 3", () => {
+test("Mặc định: nền ấm, chất liệu Kính (Liquid Glass, từ 2.5), chữ tin AI có chân, banMau 3", () => {
   const g = gd.chuanHoaGiaoDien(undefined);
   assert.deepEqual(g, gd.MAC_DINH);
   assert.equal(g.nenToi, "#141413");
   assert.equal(g.nenSang, "#f7f7f4");
-  assert.equal(g.chatLieu, "dac");
+  assert.equal(g.chatLieu, "kinh");
   assert.equal(g.banMau, 3);
   // Mẫu đầu của danh sách = mặc định của chủ đề (giao diện dựa vào điều này để không ghi --nen inline).
   assert.equal(gd.NEN_TOI[0][0], g.nenToi);
@@ -95,4 +95,14 @@ test("Phép tính màu", () => {
   assert.ok(Math.abs(gd.tuongPhan("#000000", "#ffffff") - 21) < 1e-9);
   assert.equal(gd.tuongPhan("#777777", "#777777"), 1);
   assert.ok(gd.doSangMau("#ffffff") > 0.99 && gd.doSangMau("#000000") === 0);
+});
+
+test("2.5: dữ liệu cũ chuyển sang Kính MỘT lần; sau đó chọn Đặc thì giữ Đặc", () => {
+  const cu = gd.chuanHoaGiaoDien({ chuDe: "toi", chatLieu: "dac", banMau: 3 });
+  assert.equal(cu.chatLieu, "kinh", "lên 2.5: đổi sang Kính");
+  assert.equal(cu.daChuyenKinh25, true);
+  const chonLai = gd.chuanHoaGiaoDien({ ...cu, chatLieu: "dac" });
+  assert.equal(chonLai.chatLieu, "dac", "người dùng chọn lại Đặc: giữ nguyên");
+  assert.equal(gd.chuanHoaGiaoDien(JSON.parse(JSON.stringify(chonLai))).chatLieu, "dac", "mở lại app: vẫn Đặc");
+  assert.equal(gd.chuanHoaGiaoDien({ chatLieu: "la", daChuyenKinh25: true }).chatLieu, "kinh", "giá trị lạ → mặc định Kính");
 });

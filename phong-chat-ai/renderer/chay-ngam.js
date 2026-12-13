@@ -4,7 +4,7 @@
 // file này) và giao diện (window.chayNgam). Nằm trong renderer/ để bộ cài đóng gói theo (bộ cài chỉ chép renderer/**
 // và vài file ở thư mục gốc).
 (function () {
-  const TEN_APP = "Xóm Trọ AI";
+  const TEN_APP = "Ultraconnector";
   // Trùng build.appId trong package.json: lối tắt Start/Desktop do bộ cài tạo mang đúng mã này, nên thông báo Windows
   // (toast) hiện đúng tên + biểu tượng app và app đang chạy gộp chung nút với lối tắt đã ghim trên thanh tác vụ.
   const APP_USER_MODEL_ID = "vn.queenyflow.xomtroai";
@@ -143,7 +143,7 @@
   function thongBaoLanDau(nenTang = "win32") {
     const body =
       nenTang === "darwin"
-        ? "App vẫn chạy ở thanh menu (góc trên bên phải màn hình). Bấm biểu tượng → “Mở Xóm Trọ AI” để mở lại; “Thoát hẳn” để tắt hẳn."
+        ? "App vẫn chạy ở thanh menu (góc trên bên phải màn hình). Bấm biểu tượng → “Mở Ultraconnector” để mở lại; “Thoát hẳn” để tắt hẳn."
         : `App vẫn chạy ở ${viTriKhay(nenTang)}. Bấm biểu tượng để mở lại; chuột phải → “Thoát hẳn” để tắt hẳn.`;
     return { title: catKyTu(`${TEN_APP} vẫn đang chạy ngầm`, TOI_DA_TIEU_DE), body: catKyTu(body, TOI_DA_NOI_DUNG) };
   }
@@ -229,7 +229,7 @@
   }
 
   // ------------------------------------------------ mở cùng Windows
-  // Bản cài: "Xom Tro AI.exe --an". Chạy từ mã nguồn (electron.exe): cần thêm đường dẫn app, đặt trong ngoặc kép.
+  // Bản cài: "Ultraconnector.exe --an". Chạy từ mã nguồn (electron.exe): cần thêm đường dẫn app, đặt trong ngoặc kép.
   function thamSoMoCungMay({ daDongGoi = true, duongDanApp = "" } = {}) {
     return daDongGoi || !duongDanApp ? [CO_AN] : [`"${duongDanApp}"`, CO_AN];
   }

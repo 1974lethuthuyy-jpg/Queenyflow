@@ -9,22 +9,30 @@ const gdChuan = require("./renderer/giao-dien-chuan"); // mặc định + chuẩ
 // trước khi có cửa sổ / thông báo nào.
 if (process.platform === "win32") app.setAppUserModelId(chayNgam.APP_USER_MODEL_ID);
 
-// App đổi tên "Phòng chat AI" → "Xóm Trọ AI": thư mục dữ liệu mặc định đi theo tên app (%APPDATA%\Xóm Trọ AI).
-// Máy đã dùng bản cũ thì dùng tiếp thư mục cũ để giữ phòng chat, cài đặt, mô phỏng. Phải chạy trước mọi
-// app.getPath("userData") và trước requestSingleInstanceLock (khóa một bản app nằm trong thư mục này).
+// App đổi tên "Phòng chat AI" → "Xóm Trọ AI" → "Ultraconnector" (2.5): thư mục dữ liệu mặc định đi theo tên app
+// (%APPDATA%\Ultraconnector). Máy đã dùng bản cũ thì dùng tiếp thư mục cũ để giữ phòng chat, cài đặt, API key, mô phỏng,
+// model giọng nói. Phải chạy trước mọi app.getPath("userData") và trước requestSingleInstanceLock (khóa một bản app nằm
+// trong thư mục này).
 (() => {
   try {
     const moi = app.getPath("userData");
     if (fs.existsSync(path.join(moi, "du-lieu.json"))) return;
-    for (const ten of ["Phòng chat AI", "Phong chat AI"]) {
+    for (const ten of ["Xóm Trọ AI", "Xom Tro AI", "Phòng chat AI", "Phong chat AI"]) {
       const cu = path.join(app.getPath("appData"), ten);
       if (path.resolve(cu) !== path.resolve(moi) && fs.existsSync(path.join(cu, "du-lieu.json"))) {
         app.setPath("userData", cu);
+        // Chromium tạo sẵn thư mục mặc định theo tên mới trước khi main.js chạy: còn rỗng thì dọn (rmdir không xóa
+        // thư mục có file).
+        try {
+          fs.rmdirSync(moi);
+        } catch {
+          // không rỗng / không có: để yên
+        }
         return;
       }
     }
     // Linux với bảng mã "C" bỏ mất tên có dấu → userData thành chính thư mục cấu hình gốc: dùng tên không dấu.
-    if (path.resolve(moi) === path.resolve(app.getPath("appData"))) app.setPath("userData", path.join(app.getPath("appData"), "Xom Tro AI"));
+    if (path.resolve(moi) === path.resolve(app.getPath("appData"))) app.setPath("userData", path.join(app.getPath("appData"), "Ultraconnector"));
   } catch {
     // không đọc được đường dẫn: dùng thư mục mặc định
   }
@@ -214,7 +222,7 @@ function taoCuaSo({ an = false, giaoDien = null } = {}) {
     minWidth: 860,
     minHeight: 580,
     show: !an,
-    title: "Xóm Trọ AI",
+    title: "Ultraconnector",
     icon: path.join(__dirname, "renderer", "icon.png"),
     backgroundColor: toi ? gd.nenToi : gd.nenSang,
     titleBarStyle: "hidden",
@@ -622,7 +630,7 @@ function datCaiDatCN(moi = {}) {
   return trangThaiChayNgam();
 }
 
-// Mở cùng Windows (chỉ Windows): khóa Run của người dùng chạy "Xom Tro AI.exe --an".
+// Mở cùng Windows (chỉ Windows): khóa Run của người dùng chạy "Ultraconnector.exe --an".
 const thamSoMoCung = () => chayNgam.thamSoMoCungMay({ daDongGoi: app.isPackaged, duongDanApp: app.getAppPath() });
 function apDungMoCungMay() {
   if (process.platform !== "win32") return;
@@ -1136,7 +1144,7 @@ moPhong.dangKy({
   },
 });
 
-// File .bat chạy nhanh: "Xom Tro AI.exe" --mo-phong "<kịch bản>" [--chay] … — chỉ một bản app chạy.
+// File .bat chạy nhanh: "Ultraconnector.exe" --mo-phong "<kịch bản>" [--chay] … — chỉ một bản app chạy.
 let thamSoCho = moPhong.thamSoKhoiDong(process.argv, process.cwd());
 let giaoDienSanSang = false;
 ipcMain.handle("khoi-dong:tham-so", () => {

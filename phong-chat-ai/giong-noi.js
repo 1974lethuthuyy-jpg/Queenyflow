@@ -494,7 +494,7 @@ function dangKy(ngCanh, tuyChon = {}) {
     tuyChon.fork ??
     ((duongDan) =>
       electron.utilityProcess.fork(duongDan, [], {
-        serviceName: "Xom Tro AI - Giong noi",
+        serviceName: "Ultraconnector - Giong noi",
         stdio: "ignore",
       }));
   const goc = () => thuMucDuLieuModel(ngCanh.thuMucApp());

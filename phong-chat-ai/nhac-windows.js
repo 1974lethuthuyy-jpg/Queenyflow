@@ -56,7 +56,7 @@ const DAU_HIEU_CHINH_SACH = /UnauthorizedAccess|PSSecurityException|Authorizatio
 function phanLoaiNguon(aumid) {
   const id = String(aumid ?? "");
   if (!id) return { loai: "khac", ten: "?" };
-  if (id.toLowerCase() === APP_AUMID) return { loai: "app-nay", ten: "Xóm Trọ AI" };
+  if (id.toLowerCase() === APP_AUMID) return { loai: "app-nay", ten: "Ultraconnector" };
   const goc = id.split(/[\\/]/).pop();
   if (/_crx_/i.test(id)) return { loai: "pwa", ten: /^chrome/i.test(id) ? "Ứng dụng web (Chrome)" : "Ứng dụng web" };
   if (/^chrome(beta|dev|canary)?(\.|$)/i.test(id) || /^chrome\.exe$/i.test(goc)) return { loai: "chrome", ten: "Google Chrome" };

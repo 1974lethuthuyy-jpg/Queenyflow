@@ -10,3 +10,14 @@
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "${APP_ID}"
   ${endIf}
 !macroend
+
+; 2.5: app đổi tên "Xom Tro AI.exe" → "Ultraconnector.exe". Bộ cài chỉ tự đóng app theo tên MỚI, nên bản cũ đang chạy (kể
+; cả chạy ngầm ở khay) phải được đóng ở đây, không thì file bị khóa khi gỡ bản cũ. taskkill không /F gửi WM_CLOSE: app
+; tự thoát gọn (WM_CLOSE từ chương trình khác = thoát thật, xem main.js); còn sót thì buộc dừng.
+!macro customInit
+  nsExec::Exec 'taskkill /IM "Xom Tro AI.exe"'
+  Pop $0
+  Sleep 1500
+  nsExec::Exec 'taskkill /F /T /IM "Xom Tro AI.exe"'
+  Pop $0
+!macroend

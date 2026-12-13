@@ -1,6 +1,6 @@
 {
   "name": "xom-tro-ai",
-  "productName": "Xóm Trọ AI",
+  "productName": "Ultraconnector",
   "version": "2.5.0",
   "description": "Phòng chat chung giữa bạn, Claude, Gemini, GPT và DeepSeek — dùng tài khoản gói tháng qua công cụ chính chủ, API key, hoặc tự động chuyển giữa hai cách.",
   "main": "main.js",
@@ -18,8 +18,8 @@
   },
   "build": {
     "appId": "vn.queenyflow.xomtroai",
-    "productName": "Xom Tro AI",
-    "executableName": "Xom Tro AI",
+    "productName": "Ultraconnector",
+    "executableName": "Ultraconnector",
     "directories": {
       "output": "dist"
     },
@@ -120,15 +120,15 @@
       "perMachine": false,
       "createDesktopShortcut": "always",
       "createStartMenuShortcut": true,
-      "shortcutName": "Xóm Trọ AI",
-      "uninstallDisplayName": "Xóm Trọ AI",
+      "shortcutName": "Ultraconnector",
+      "uninstallDisplayName": "Ultraconnector",
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
       "language": "1066",
       "installerLanguages": [
         "vi_VN"
       ],
-      "artifactName": "Xom-Tro-AI-Setup-${version}.${ext}"
+      "artifactName": "Ultraconnector-Setup-${version}.${ext}"
     },
     "publish": null
   },
