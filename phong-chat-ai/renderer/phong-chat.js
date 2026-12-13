@@ -881,7 +881,7 @@
         <label>Mức nỗ lực (suy nghĩ)<select class="pm-effort">${(eng.efforts || [""]).map((v) => `<option value="${v}">${TEN_EFFORT[v] || v}${v && v !== "ultracode" ? ` (${v})` : ""}</option>`).join("")}</select></label>
         <p class="pm-ghi pm-ultracode" hidden>🧩 ${maHoa(PCA.GHI_ULTRACODE)}</p>
         ${p && !p.rieng ? `<label class="hang-bat"><input type="checkbox" class="pm-co-mat" ${p.thanhVien?.[id] === false ? "" : "checked"}> Có mặt trong phòng này</label>` : ""}
-        <p class="pm-ghi">${id === "claude" ? "Fable 5.2 tính vào usage credits (tốn thêm tiền)." : id === "gemini" && cd.engine === "agy" ? "Gemini chạy lần lượt từng lượt (tránh lỗi của Antigravity)." : ""}</p>
+        <p class="pm-ghi">${id === "claude" ? "Fable 5.2 (mạnh nhất): gói Max/Ultra được dùng tới 50% hạn mức tuần, quá thì tính vào usage credits; gói Pro luôn tính vào usage credits (tốn thêm tiền)." : id === "gemini" && cd.engine === "agy" ? "Gemini chạy lần lượt từng lượt (tránh lỗi của Antigravity)." : ""}</p>
         <button type="button" class="nut-phu pm-nang-cao">Kết nối & cài đặt nâng cao…</button>`;
       const chonModel = hop.querySelector(".pm-model");
       const oKhac = hop.querySelector(".pm-model-khac");

@@ -680,8 +680,8 @@ o({event:"result",result:{conversation_id:"c-e",status:"SUCCESS",response:""}});
   assert.deepEqual([kq2.ok, kq2.effortBoQua], [true, true]);
   assert.deepEqual(lanChay().map(coEffort), ["high", null, null]);
   // Model khác vẫn nhận mức nỗ lực; không chọn mức nỗ lực thì không có gì để báo.
-  const argon = await hoi("agy", agy, { id: "gemini", model: "gemini-4-argon", effort: "high" });
-  assert.deepEqual([argon.ok, argon.text, argon.effortBoQua, argon.thongBao], [true, "Trả lời có nỗ lực high", undefined, undefined]);
+  const hydrogen = await hoi("agy", agy, { id: "gemini", model: "gemini-4-hydrogen", effort: "high" });
+  assert.deepEqual([hydrogen.ok, hydrogen.text, hydrogen.effortBoQua, hydrogen.thongBao], [true, "Trả lời có nỗ lực high", undefined, undefined]);
   const macDinh = await hoi("agy", agy, { id: "gemini", model: "gemini-4-neon", effort: "" });
   assert.deepEqual([macDinh.ok, macDinh.effortBoQua, macDinh.thongBao], [true, undefined, undefined]);
   // Lỗi KHÁC mà dòng lỗi có nhắc lại --effort trong tham số (model không có trong gói): không chạy lại, báo nguyên lỗi.

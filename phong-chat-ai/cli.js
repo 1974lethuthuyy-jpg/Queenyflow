@@ -1233,13 +1233,21 @@ const ENGINE = {
     caiDat: 'powershell -NoExit -ExecutionPolicy Bypass -Command "irm https://claude.ai/install.ps1 | iex"',
     dangNhap: "claude auth login",
     dangNhapTuBan: [2, 1, 41], // "claude auth login" có từ 2.1.41 (bản cũ hơn: mở claude rồi gõ /login)
+    // Gói Pro / Max / Ultra (Max 20x đổi tên thành Ultra từ 30/10/2026). Fable 5.2 mạnh nhất nhưng Max/Ultra chỉ được dùng
+    // Fable tới 50% hạn mức tuần, quá thì tính vào usage credits; Pro thì Fable luôn tính vào usage credits. Ở chế độ -p
+    // (cách app chạy) Claude Code tính credits luôn, không hỏi lại → nhãn phải ghi rõ.
     models: [
-      ["", "Mặc định của gói"],
-      ["opus", "Opus 5.5 — mạnh nhất"],
-      ["sonnet", "Sonnet 5.5 — cân bằng"],
+      ["", "Mặc định của gói (Opus 5.5)"],
+      ["opus", "Opus 5.5 — khuyên dùng, giỏi code"],
+      ["sonnet", "Sonnet 5.5 — cân bằng, nhanh"],
       ["haiku", "Haiku 5.5 — nhanh, tiết kiệm"],
-      ["fable", "Fable 5.2 — tính vào usage credits"],
+      ["fable", "Fable 5.2 — mạnh nhất, việc khó và dài (Max/Ultra: tới 50% hạn mức tuần rồi tính usage credits; Pro: chỉ usage credits)"],
       ["opusplan", "Opus lập kế hoạch + Sonnet làm"],
+      ["claude-fable-5-1", "Fable 5.1 — đời trước (tính như Fable 5.2)"],
+      ["claude-opus-5", "Opus 5 — đời trước"],
+      ["claude-sonnet-5", "Sonnet 5 — đời trước"],
+      ["claude-opus-4-8", "Opus 4.8 — đời cũ"],
+      ["claude-haiku-4-5", "Haiku 4.5 — đời cũ, rẻ"],
     ],
     // "ultracode" không phải mức nỗ lực của CLI: app chạy --effort max và bật Ultracode (xem phần Ultracode ở trên).
     efforts: ["", "low", "medium", "high", "xhigh", "max", "ultracode"],
@@ -1432,13 +1440,17 @@ const ENGINE = {
     tenFileWindows: "codex.cmd hoặc codex.exe", // cài bằng npm (nút Cài đặt) là codex.cmd; bộ cài độc lập là codex.exe
     caiDat: "npm install -g @openai/codex",
     dangNhap: "codex login",
+    // Gói ChatGPT Plus / Pro: mặc định là GPT-6.2 Sol (từ Codex 0.171.0). GPT-6.3 Astra (11/12/2026) cần Codex 0.177.1 trở
+    // lên khi đăng nhập bằng ChatGPT. Mức "ultra" (suy nghĩ tối đa + tự chia agent con) chỉ có ở gói Pro, model hỗ trợ;
+    // Luna không có. GPT-5.5 đã bị gỡ khỏi Codex đăng nhập bằng ChatGPT (14/10/2026), chỉ còn chạy bằng API key.
     models: [
-      ["", "Mặc định của gói"],
+      ["", "Mặc định của gói (GPT-6.2 Sol)"],
+      ["gpt-6.3-astra", "GPT-6.3 Astra — mạnh nhất (mới, cần Codex 0.177.1 trở lên)"],
       ["gpt-6.2-sol", "GPT-6.2 Sol — nhanh, dùng hằng ngày"],
-      ["gpt-6.2-astra", "GPT-6.2 Astra — mạnh nhất"],
-      ["gpt-6.1-terra", "GPT-6.1 Terra — giỏi hình ảnh"],
-      ["gpt-6-luna", "GPT-6 Luna — nhanh, tiết kiệm"],
-      ["gpt-5.5", "GPT-5.5 — đời cũ"],
+      ["gpt-6.2-astra", "GPT-6.2 Astra — Astra đời trước"],
+      ["gpt-6.1-terra", "GPT-6.1 Terra — rẻ, giỏi hình ảnh và điều khiển máy tính"],
+      ["gpt-6-luna", "GPT-6 Luna — nhanh, tiết kiệm (không có mức Siêu cao)"],
+      ["gpt-5.5", "GPT-5.5 — đời cũ, chỉ chạy bằng API key (gói ChatGPT không còn)"],
     ],
     efforts: ["", "low", "medium", "high", "xhigh", "max", "ultra"],
     // Cần biết bản Codex trên máy trước khi dựng lệnh: Chỉ trò chuyện (agents.enabled), phòng đã đặt số agent con, và
@@ -1555,7 +1567,11 @@ const ENGINE = {
     },
   },
 
-  // ------------------------------------------------------------ Gemini CLI (tài khoản Code Assist / doanh nghiệp)
+  // ------------------------------------------------------------ Gemini CLI (API key / Vertex / Code Assist)
+  // Từ 18/06/2026 Gemini CLI KHÔNG còn nhận đăng nhập tài khoản Google cá nhân (Free, Google AI Pro, Google AI Ultra):
+  // gói cá nhân (kể cả Ultra) dùng Antigravity CLI (engine agy). Gemini CLI chỉ còn cho API key Gemini trả phí, Vertex AI /
+  // Agent Platform, hoặc giấy phép Gemini Code Assist Standard/Enterprise. Gemini CLI chưa tối ưu cho Gemini 4: tên model
+  // Gemini 4 được truyền nguyên văn (-m), chỉ chạy với API key / Vertex.
   "gemini-cli": {
     ten: "Gemini CLI",
     lenh: "gemini",
@@ -1568,8 +1584,12 @@ const ENGINE = {
       ["pro", "Pro"],
       ["flash", "Flash — nhanh"],
       ["flash-lite", "Flash-Lite — tiết kiệm"],
-      ["gemini-3.1-pro-preview", "gemini-3.1-pro-preview"],
-      ["gemini-3.5-flash", "gemini-3.5-flash"],
+      ["gemini-3.1-pro-preview", "Gemini 3.1 Pro — bản xem trước"],
+      ["gemini-3.8-flash", "Gemini 3.8 Flash — nhanh"],
+      ["gemini-3.5-flash", "Gemini 3.5 Flash — đời trước"],
+      ["gemini-4-neon", "Gemini 4 Neon — mạnh, cần API key trả phí (Gemini CLI chưa tối ưu cho Gemini 4)"],
+      ["gemini-4-carbon", "Gemini 4 Carbon — suy luận sâu, cần API key / Vertex"],
+      ["gemini-4-hydrogen", "Gemini 4 Hydrogen — đa dụng, cần API key / Vertex"],
     ],
     efforts: ["", "low", "high"],
     xay(ctx) {
@@ -1670,33 +1690,53 @@ const ENGINE = {
     baoKhiTrong: true,
     // Model không có biến thể mức nỗ lực với tài khoản này (vd. Gemini 4 Neon ở gói cá nhân): agy từ chối ngay lúc khởi động
     // — 'invalid model selection (--model "gemini-4-neon" --effort "high"): --effort is not supported for model …' — chưa
-    // tốn lượt. Nhớ model đó (tới khi app mở lại) và xin chạy lại ngay không kèm --effort.
+    // tốn lượt. Nhớ model + mức đó (tới khi app mở lại) và xin chạy lại ngay không kèm --effort. Nhớ theo cả mức: model chỉ
+    // thiếu biến thể Max (vd. Gemini 4 Hydrogen, tới "xhigh") từ chối "max" nhưng vẫn phải nhận "high".
     thuLaiKhongEffort(kq, cauHinh) {
       const model = (cauHinh?.model || "").trim();
-      if (!(cauHinh?.effort || "").trim() || effortBiTuChoi.has(model)) return false;
+      const effort = (cauHinh?.effort || "").trim();
+      // Orchestrator: lần chạy đầu đã không kèm --effort (xem khongEffort) → chạy lại cũng vô ích.
+      if (!effort || ENGINE.agy.boEffort(model, effort)) return false;
       // Chỉ khi LÝ DO là --effort (phần sau "): "), không phải khi --effort chỉ nằm trong phần nhắc lại tham số của một lỗi
       // khác (vd. model không có trong gói).
       if (!/\):\s*--effort\b[^\n]*\bnot (?:supported|available)|--effort is not supported for model|\beffort "?[\w-]+"? is not (?:supported|available) for model/i.test(`${kq?.chiTietLoi || ""}\n${kq?.text || ""}`))
         return false;
-      effortBiTuChoi.add(model);
+      effortBiTuChoi.add(`${model}\n${effort}`);
       return true;
     },
-    daBoEffort: (cauHinh) => !!(cauHinh?.effort || "").trim() && effortBiTuChoi.has((cauHinh?.model || "").trim()),
+    // Lượt chạy không kèm mức nỗ lực đã chọn (model đã từ chối --effort, hoặc Orchestrator): nhãn tin không ghi mức đó và
+    // app báo một dòng.
+    daBoEffort: (cauHinh) => {
+      const effort = (cauHinh?.effort || "").trim();
+      return !!effort && ENGINE.agy.boEffort((cauHinh?.model || "").trim(), effort);
+    },
+    // Lượt này có bỏ --effort không: Orchestrator luôn bỏ; model khác bỏ khi agy đã từ chối đúng mức đó.
+    boEffort: (model, effort) => ENGINE.agy.khongEffort(model) || effortBiTuChoi.has(`${model}\n${effort}`),
+    // Orchestrator (Carbon lập kế hoạch, Hydrogen làm) là cấu hình cố định, không có mức nỗ lực: agy chạy không đầu sẽ
+    // thoát lỗi nếu nhận --effort, nên app không bao giờ gửi. Nhận cả mã "gemini-pro-orchestrator" lẫn tên ở bảng chọn
+    // của agy "Orchestrator (Carbon)" (người dùng tự gõ ở "Khác…").
+    khongEffort: (model) => /orchestrator/i.test(String(model || "")),
+    // Gói Google AI Pro / Ultra. Khoảng 30/11/2026 Gemini 4 Argon, Gemini 3.8 Flash và các model Claude 4.6 bị gỡ khỏi
+    // Antigravity (Argon trên API chuyển sang Carbon từ 15/12/2026). Mặc định của gói là Gemini 4 Neon. Claude trong
+    // Antigravity chỉ có ở gói Pro trả phí (không phải dùng thử) và Ultra. Danh sách thật theo từng tài khoản: "agy models".
     models: [
-      ["", "Mặc định của gói"],
-      ["gemini-4-argon", "Gemini 4 Argon — mạnh nhất"],
-      ["gemini-4-neon", "Gemini 4 Neon"],
-      ["gemini-4-hydrogen", "Gemini 4 Hydrogen"],
-      ["gemini-4-carbon", "Gemini 4 Carbon"],
-      ["gemini-3.8-flash", "Gemini 3.8 Flash — nhanh"],
+      ["", "Mặc định của gói (Gemini 4 Neon)"],
+      ["gemini-4-neon", "Gemini 4 Neon — mặc định của gói, model chủ lực"],
+      ["gemini-4-carbon", "Gemini 4 Carbon — suy luận sâu (thay Gemini 4 Argon)"],
+      ["gemini-4-hydrogen", "Gemini 4 Hydrogen — nhanh, đa dụng, có ở mọi gói"],
+      ["claude-opus-5-5", "Claude Opus 5.5 — chạy trong Antigravity (gói Pro trả phí / Ultra)"],
+      ["claude-sonnet-5-5", "Claude Sonnet 5.5 — chạy trong Antigravity (gói Pro trả phí / Ultra)"],
+      ["gemini-pro-orchestrator", "Orchestrator — Carbon lập kế hoạch, Hydrogen làm (không chọn được mức nỗ lực)"],
     ],
-    efforts: ["", "low", "medium", "high", "xhigh"],
+    // "max" chỉ model có biến thể Max mới nhận (vd. model Claude Opus trong Antigravity); model nào agy từ chối mức đã chọn
+    // thì app tự chạy lại không kèm --effort (thuLaiKhongEffort).
+    efforts: ["", "low", "medium", "high", "xhigh", "max"],
     xay(ctx) {
       // Câu hỏi đi qua tham số -p (agy không đọc stdin khi đã có -p); stdin đóng ngay.
       // Các cờ hạn chế đặt TRƯỚC câu hỏi, để không bao giờ bị mất.
       const t = ["--output-format", "stream-json"];
       if (ctx.model) t.push("--model", ctx.model);
-      if (ctx.effort && !effortBiTuChoi.has(ctx.model)) t.push("--effort", ctx.effort);
+      if (ctx.effort && !ENGINE.agy.boEffort(ctx.model, ctx.effort)) t.push("--effort", ctx.effort);
       if (ctx.quyen === "toan") t.push("--dangerously-skip-permissions");
       else t.push("--mode", { chat: "plan", doc: "plan", sua: "accept-edits" }[ctx.quyen] || "plan");
       if (ctx.phien && !ctx.motLan) t.push("--conversation", ctx.phien);
@@ -1809,7 +1849,8 @@ const ENGINE = {
   },
 };
 
-// agy: model đã từ chối --effort trong lần chạy này của app (khóa: tên model như trong cấu hình, "" = model mặc định).
+// agy: model + mức nỗ lực đã bị từ chối trong lần chạy này của app (khóa: "<tên model như trong cấu hình>\n<mức>", tên
+// model "" = model mặc định).
 const effortBiTuChoi = new Set();
 const TEN_NO_LUC = { low: "Thấp", medium: "Vừa", high: "Cao", xhigh: "Rất cao", max: "Tối đa" };
 

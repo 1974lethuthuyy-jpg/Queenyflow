@@ -583,7 +583,7 @@
   PCA.moHopGiaoDien = () => PCA.moHop({ tieuDe: "Giao diện", noiDung: PCA.taoMucGiaoDien(), rong: 620 });
 
   // ---------------------------------------------------------------- Dịch & tóm tắt
-  const GOI_Y_MODEL_DICH = { claude: "haiku", gemini: "gemini-3.8-flash", gpt: "gpt-6-luna" };
+  const GOI_Y_MODEL_DICH = { claude: "haiku", gemini: "gemini-4-hydrogen", gpt: "gpt-6-luna" };
   PCA.taoMucDich = () => {
     const d = PCA.duLieu.caiDat.dich;
     const nd = el("div", "hop-dich");
