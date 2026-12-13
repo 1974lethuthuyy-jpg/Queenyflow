@@ -1095,6 +1095,12 @@ app.whenReady().then(() => {
   // Không có khay: không bao giờ ẩn vào hư không — mở cửa sổ ở dạng thu nhỏ.
   if (moAn && !taoAn) cuaSoChinh?.minimize();
   dongBoMoCungMay();
+  // Lần trước app tắt ngang giữa lượt Gemini (Antigravity CLI) ⚡ có 🌐 / 🖥: gỡ máy chủ MCP app đã gắn tạm vào cấu hình agy.
+  setTimeout(() => {
+    const cd = docDuLieu().caiDat.ai;
+    const cauHinh = Object.values(cd || {}).find((c) => c?.engine === "agy") || { engine: "agy", lenh: "" };
+    cli.donMcpAgySot(thuMucApp(), cauHinh).catch(() => {});
+  }, 3000).unref?.();
   // Linux / macOS tắt máy: thoát thật, không hỏi, không chặn (Windows: "session-end" của cửa sổ).
   try {
     require("electron").powerMonitor.on("shutdown", () => {

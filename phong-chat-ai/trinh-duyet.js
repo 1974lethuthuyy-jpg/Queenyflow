@@ -130,7 +130,7 @@ const QUYEN_CONG_CU = ["doc", "sua", "toan"];
 // Lượt này có cần trình duyệt của phòng không: 🌐 bật, mức quyền trên Chỉ trò chuyện, engine nhận công cụ máy tính.
 function canTrinhDuyet(phong, cauHinh) {
   if (!phong?.mayTinh?.trinhDuyet || !QUYEN_CONG_CU.includes(phong.quyen) || !laPhongId(phong.id)) return false;
-  return !cli.engineCua(cauHinh).khongMayTinh;
+  return !cli.khongMayTinhO(cli.engineCua(cauHinh), phong.quyen);
 }
 
 // Mở trình duyệt từ bảng (nút "Mở"): kiểm lại bằng dữ liệu ĐÃ LƯU, không tin giao diện. null = được mở.
@@ -140,7 +140,8 @@ function lyDoKhongMo(p, caiDat) {
   if (!QUYEN_CONG_CU.includes(p.quyen)) return "Phòng đang ở mức 💬 Chỉ trò chuyện — chọn 👁 Chỉ đọc trở lên để AI dùng trình duyệt.";
   const ai = caiDat?.ai && typeof caiDat.ai === "object" ? caiDat.ai : {};
   const ds = p.rieng ? (ai[p.rieng]?.batDau ? [p.rieng] : []) : Object.keys(ai).filter((id) => ai[id]?.batDau && p.thanhVien?.[id] !== false);
-  if (!ds.some((id) => !cli.engineCua(ai[id]).khongMayTinh)) return "AI trong phòng chưa hỗ trợ điều khiển trình duyệt.";
+  if (!ds.some((id) => !cli.khongMayTinhO(cli.engineCua(ai[id]), p.quyen)))
+    return ds.some((id) => cli.engineCua(ai[id]).mayTinhChiToan) ? "Gemini (Antigravity CLI) chỉ điều khiển được trình duyệt ở mức ⚡ Toàn quyền." : "AI trong phòng chưa hỗ trợ điều khiển trình duyệt.";
   return null;
 }
 

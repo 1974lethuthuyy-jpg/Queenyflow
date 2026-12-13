@@ -173,7 +173,9 @@ test("canTrinhDuyet / lyDoKhongMo: 🌐 bật, quyền trên Chỉ trò chuyện
   const p = { id: "p1", loai: "chat", quyen: "doc", mayTinh: { trinhDuyet: true }, thanhVien: {} };
   assert.equal(td.canTrinhDuyet(p, { engine: "claude" }), true);
   assert.equal(td.canTrinhDuyet(p, { engine: "codex" }), true);
-  assert.equal(td.canTrinhDuyet(p, { engine: "agy" }), false, "Antigravity không có công cụ máy tính");
+  assert.equal(td.canTrinhDuyet(p, { engine: "agy" }), false, "Antigravity: chỉ ở ⚡ Toàn quyền");
+  assert.equal(td.canTrinhDuyet({ ...p, quyen: "sua" }, { engine: "agy" }), false);
+  assert.equal(td.canTrinhDuyet({ ...p, quyen: "toan" }, { engine: "agy" }), true, "⚡ Toàn quyền: agy được gắn trình duyệt (thử nghiệm)");
   assert.equal(td.canTrinhDuyet({ ...p, quyen: "chat" }, { engine: "claude" }), false);
   assert.equal(td.canTrinhDuyet({ ...p, quyen: "la" }, { engine: "claude" }), false);
   assert.equal(td.canTrinhDuyet({ ...p, mayTinh: {} }, { engine: "claude" }), false);
@@ -184,8 +186,9 @@ test("canTrinhDuyet / lyDoKhongMo: 🌐 bật, quyền trên Chỉ trò chuyện
   assert.match(td.lyDoKhongMo({ ...p, loai: "mo-phong" }, caiDat), /Không tìm thấy/);
   assert.match(td.lyDoKhongMo({ ...p, mayTinh: { trinhDuyet: false } }, caiDat), /chưa bật/);
   assert.match(td.lyDoKhongMo({ ...p, quyen: "chat" }, caiDat), /Chỉ trò chuyện/);
-  assert.match(td.lyDoKhongMo({ ...p, thanhVien: { claude: false } }, caiDat), /chưa hỗ trợ/, "chỉ còn Gemini qua agy");
-  assert.match(td.lyDoKhongMo({ ...p, rieng: "gemini" }, caiDat), /chưa hỗ trợ/);
+  assert.match(td.lyDoKhongMo({ ...p, thanhVien: { claude: false } }, caiDat), /chỉ điều khiển được trình duyệt ở mức ⚡ Toàn quyền/, "chỉ còn Gemini qua agy");
+  assert.match(td.lyDoKhongMo({ ...p, rieng: "gemini" }, caiDat), /⚡ Toàn quyền/);
+  assert.equal(td.lyDoKhongMo({ ...p, quyen: "toan", rieng: "gemini" }, caiDat), null);
   assert.equal(td.lyDoKhongMo({ ...p, rieng: "claude" }, caiDat), null);
 });
 

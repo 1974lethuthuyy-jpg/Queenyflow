@@ -1708,7 +1708,11 @@ const ENGINE = {
     dangNhap: "agy",
     gioiHanPrompt: 24000,
     xepHang: true,
-    khongMayTinh: true,
+    // agy không có cờ nạp MCP cho riêng một lần chạy: app gắn 🌐 / 🖥 vào cấu hình MCP của người dùng bằng "agy mcp add"
+    // ngay trước lượt và gỡ ngay sau (voiMcpAgy). Chỉ ở ⚡ Toàn quyền: chỉ ở đó agy -p tự cho gọi công cụ MCP
+    // (--dangerously-skip-permissions); ở mức khác agy từ chối công cụ MCP chưa có luật cho phép. Thử nghiệm.
+    mayTinhChiToan: true,
+    mcpQuaLenh: true,
     // Không đọc được chữ trả lời nào: báo rõ (stdout thuần / lời báo ở stderr / vài dòng cuối), không nói "xong".
     baoKhiTrong: true,
     // Model không có biến thể mức nỗ lực với tài khoản này (vd. Gemini 4 Neon ở gói cá nhân): agy từ chối ngay lúc khởi động
@@ -2045,6 +2049,157 @@ function giaiThichLoi(tenAi, text, maThoat, tuyChon = {}) {
 const LOI_PHIEN =
   /no conversation found|invalid session|error resuming|no rollout found|is archived|(conversation|thread|session)\b.{0,60}\b(not found|archived)|no (saved )?session|already exists. use --resume|already in use/i;
 
+// ---------------------------------------------------------------- 🌐 / 🖥 cho Antigravity CLI (thử nghiệm)
+
+// Engine này có dùng được công cụ điều khiển máy tính (🌐 Trình duyệt, 🖥 Màn hình) ở mức quyền này không.
+function khongMayTinhO(eng, quyen) {
+  return !!eng?.khongMayTinh || (!!eng?.mayTinhChiToan && quyen !== "toan");
+}
+
+// Chạy một lệnh ngắn của công cụ (vd. "agy mcp add …") tới khi xong, quá giờ thì dừng. → { ma, ra, loi } (ma < 0: không
+// chạy được / quá giờ).
+function chayLenhCho(giai, thamSo, { cwd, thoiGian = 20_000 } = {}) {
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = chayTienTrinh(giai, thamSo, { cwd, env: moiTruongSach() });
+    } catch (e) {
+      resolve({ ma: -1, ra: "", loi: String(e?.message || e) });
+      return;
+    }
+    let ra = "";
+    let loi = "";
+    let xong = false;
+    const ket = (ma) => {
+      if (xong) return;
+      xong = true;
+      clearTimeout(hen);
+      if (child.exitCode === null && child.signalCode === null) dungTienTrinh(child);
+      resolve({ ma, ra: ra.slice(0, 4000), loi: loi.slice(0, 4000) });
+    };
+    const hen = setTimeout(() => ket(-2), thoiGian);
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (d) => (ra += d));
+    child.stderr?.setEncoding("utf8");
+    child.stderr?.on("data", (d) => (loi += d));
+    child.on("error", (e) => {
+      loi += String(e?.message || e);
+      ket(-1);
+    });
+    child.on("close", (c) => ket(typeof c === "number" ? c : -1));
+    child.stdin?.on("error", () => {});
+    child.stdin?.end();
+  });
+}
+
+// Tên máy chủ MCP app gắn tạm vào cấu hình của agy (cố định để lần mở app sau dọn được nếu app tắt ngang giữa lượt).
+const TEN_MCP_AGY = { "trinh-duyet": "xtai-trinh-duyet", "man-hinh": "xtai-man-hinh" };
+const FILE_DAU_MCP_AGY = "agy-mcp-dang-gan.json";
+const QUA_GIO_MCP_AGY_MS = 20_000;
+
+function ghiDauMcpAgy(thuMucApp, ds) {
+  const f = path.join(thuMucApp, FILE_DAU_MCP_AGY);
+  try {
+    if (ds.length) fs.writeFileSync(f, JSON.stringify({ ten: ds, luc: Date.now() }));
+    else fs.rmSync(f, { force: true });
+  } catch {
+    // không ghi được dấu: lần sau không tự dọn được, không sao
+  }
+}
+
+async function goMcpAgy(giai, thuMucApp, dsTen) {
+  const conLai = [];
+  for (const ten of dsTen) {
+    const kq = await chayLenhCho(giai, ["mcp", "remove", ten], { cwd: thuMucApp, thoiGian: QUA_GIO_MCP_AGY_MS });
+    // Đã không còn (gỡ rồi / chưa từng gắn): coi như xong. Lỗi khác (agy không chạy được…): giữ dấu để lần sau thử lại.
+    if (kq.ma !== 0 && !/not found|no such|does not exist|unknown server|không tìm thấy/i.test(`${kq.ra}\n${kq.loi}`)) conLai.push(ten);
+  }
+  return conLai;
+}
+
+// Lần mở app: lượt trước bị tắt ngang (mất điện, tắt app khi đang chạy) còn để lại máy chủ app gắn tạm → gỡ.
+async function donMcpAgySot(thuMucApp, cauHinh) {
+  const f = path.join(thuMucApp, FILE_DAU_MCP_AGY);
+  let dau = null;
+  try {
+    dau = JSON.parse(fs.readFileSync(f, "utf8"));
+  } catch {
+    return false;
+  }
+  const dsTen = (Array.isArray(dau?.ten) ? dau.ten : []).filter((t) => Object.values(TEN_MCP_AGY).includes(t));
+  const eng = engineCua(cauHinh);
+  let giai = null;
+  try {
+    giai = eng.mcpQuaLenh ? giaiLenh(lenhCua(cauHinh)) : null;
+  } catch {
+    giai = null;
+  }
+  if (!dsTen.length || !giai || giai.khongThay) {
+    if (!dsTen.length) ghiDauMcpAgy(thuMucApp, []);
+    return false;
+  }
+  const conLai = await xepHangEngine(eng, () => goMcpAgy(giai, thuMucApp, dsTen));
+  ghiDauMcpAgy(thuMucApp, conLai);
+  return !conLai.length;
+}
+
+// Bọc một lượt agy: phòng ⚡ Toàn quyền bật 🌐 / 🖥 → "agy mcp add" các máy chủ của phòng (giống hệt máy chủ các AI khác
+// dùng, gắn vào trình duyệt riêng của phòng qua CDP), chạy lượt, rồi "agy mcp remove" (cả khi lỗi / bị dừng). Gắn không
+// được thì lượt vẫn chạy, không có công cụ đó, kèm một dòng thông báo. Chạy trong hàng chờ của agy (một lượt một lúc).
+async function voiMcpAgy(thamSo, chay) {
+  const eng = engineCua(thamSo.cauHinh);
+  const phong = thamSo.phong || {};
+  if (!eng.mcpQuaLenh || phong.quyen !== "toan" || !(phong.mayTinh?.trinhDuyet || phong.mayTinh?.manHinh) || !thamSo.thuMucApp) return chay();
+  const ma = String(thamSo.maYeuCau || "").replace(/[^\w-]/g, "");
+  if (ma && huyTruoc.has(ma)) return chay();
+  let giai = null;
+  try {
+    giai = giaiLenh(lenhCua(thamSo.cauHinh));
+  } catch {
+    giai = null;
+  }
+  if (!giai || giai.khongThay) return chay();
+  const ctx = { phongId: phong.id, quyen: "toan", cwd: phong.thuMuc || null, thuMucThem: phong.thuMucThem || [], mayTinh: phong.mayTinh || {}, trinhDuyetCdp: phong.trinhDuyetCdp };
+  let ds = {};
+  try {
+    ds = mayChuMcp(ctx, thamSo.thuMucApp);
+  } catch {
+    ds = {};
+  }
+  const bao = (text) => {
+    try {
+      thamSo.onSuKien?.({ loai: "ghi-chu", text });
+    } catch {
+      // giao diện đóng
+    }
+  };
+  const daGan = [];
+  const loi = [];
+  for (const [ten, v] of Object.entries(ds)) {
+    const tenAgy = TEN_MCP_AGY[ten];
+    if (!tenAgy || !v?.command) continue;
+    ghiDauMcpAgy(thamSo.thuMucApp, [...daGan, tenAgy]);
+    // Còn sót từ lần trước (app tắt ngang): gỡ trước, không thì "add" báo trùng tên.
+    await chayLenhCho(giai, ["mcp", "remove", tenAgy], { cwd: thamSo.thuMucApp, thoiGian: QUA_GIO_MCP_AGY_MS });
+    const thamSoAdd = ["mcp", "add", ...Object.entries(v.env || {}).flatMap(([k, x]) => ["--env", `${k}=${x}`]), tenAgy, "--", v.command, ...(v.args || [])];
+    const kq = await chayLenhCho(giai, thamSoAdd, { cwd: thamSo.thuMucApp, thoiGian: QUA_GIO_MCP_AGY_MS });
+    if (kq.ma === 0) daGan.push(tenAgy);
+    else loi.push(`${ten === "trinh-duyet" ? "🌐 Trình duyệt" : "🖥 Màn hình"}: ${catNgan((kq.loi || kq.ra || `mã ${kq.ma}`).trim().split("\n")[0], 200)}`);
+  }
+  ghiDauMcpAgy(thamSo.thuMucApp, daGan);
+  if (daGan.length) bao(`Đã gắn tạm ${daGan.length === 2 ? "🌐 Trình duyệt và 🖥 Màn hình" : daGan[0] === TEN_MCP_AGY["trinh-duyet"] ? "🌐 Trình duyệt" : "🖥 Màn hình"} cho Antigravity CLI (thử nghiệm) — gỡ ngay sau lượt này.`);
+  try {
+    const kq = await chay();
+    if (loi.length && kq && typeof kq === "object" && !kq.daDung) {
+      const ghi = `⚠️ Antigravity CLI chưa nhận công cụ máy tính (thử nghiệm) — ${loi.join("; ")}. Lượt này chạy không có công cụ đó.`;
+      return { ...kq, thongBao: kq.thongBao ? `${kq.thongBao}\n${ghi}` : ghi };
+    }
+    return kq;
+  } finally {
+    if (daGan.length) ghiDauMcpAgy(thamSo.thuMucApp, await goMcpAgy(giai, thamSo.thuMucApp, daGan));
+  }
+}
+
 // ---------------------------------------------------------------- hỏi một AI
 
 const dangChay = new Map();
@@ -2063,7 +2218,7 @@ const choTrongHang = new Map(); // maYeuCau -> { huy, traLoi } của yêu cầu 
 
 function hoi(thamSo) {
   const eng = engineCua(thamSo.cauHinh);
-  if (!eng.xepHang) return hoiVaThuLai(thamSo);
+  if (!eng.xepHang) return voiMcpAgy(thamSo, () => hoiVaThuLai(thamSo));
   const ma = String(thamSo.maYeuCau || "").replace(/[^\w-]/g, "");
   const truoc = hangCho.get(eng) || Promise.resolve();
   if (hangCho.has(eng)) {
@@ -2080,7 +2235,7 @@ function hoi(thamSo) {
   const viec = truoc.then(async () => {
     if (ma && choTrongHang.get(ma) === muc) choTrongHang.delete(ma);
     if (muc.huy) return; // đã bị Dừng khi còn trong hàng chờ
-    traLoi(await hoiVaThuLai(thamSo));
+    traLoi(await voiMcpAgy(thamSo, () => hoiVaThuLai(thamSo)));
   });
   const sau = viec.catch(() => traLoi({ ok: false, text: "Lỗi hàng chờ." }));
   hangCho.set(eng, sau);
@@ -2612,6 +2767,7 @@ function moTaEngine() {
         efforts: e.efforts,
         gioiHanPrompt: e.gioiHanPrompt || 0,
         khongMayTinh: !!e.khongMayTinh,
+        mayTinhChiToan: !!e.mayTinhChiToan,
         // Ultraconnector: nhà cung cấp API của công cụ (key nào dùng được), công cụ chỉ chạy bằng API key (DeepSeek).
         ncc: ketNoiApi.NCC_CUA_ENGINE[k] || null,
         chiApi: !!e.chiApi,
@@ -2649,6 +2805,10 @@ module.exports = {
   lenhTuFileChon,
   thoiDiemMs,
   xepHangEngine,
+  khongMayTinhO,
+  donMcpAgySot,
+  TEN_MCP_AGY,
+  FILE_DAU_MCP_AGY,
   // tìm lệnh trên Windows (xuất ra để kiểm thử)
   phanTichRegQuery,
   phanTichFileReg,

@@ -986,7 +986,12 @@ test("moTaEngine có đủ 4 engine với model và mức nỗ lực", () => {
     assert.ok(m[k].models.length >= 1, k);
     assert.ok(Array.isArray(m[k].efforts), k);
   }
-  assert.equal(m.agy.khongMayTinh, true);
+  // Antigravity CLI: 🌐 / 🖥 chỉ ở ⚡ Toàn quyền (gắn tạm bằng "agy mcp add"), không còn "không hỗ trợ".
+  assert.equal(m.agy.khongMayTinh, false);
+  assert.equal(m.agy.mayTinhChiToan, true);
+  assert.equal(cli.khongMayTinhO(cli.ENGINE.agy, "toan"), false);
+  assert.equal(cli.khongMayTinhO(cli.ENGINE.agy, "sua"), true);
+  assert.equal(cli.khongMayTinhO(cli.ENGINE.claude, "doc"), false);
 });
 
 test("Gợi ý file chạy trên Windows (nút Chọn file…) đúng với cách cài từng công cụ", () => {

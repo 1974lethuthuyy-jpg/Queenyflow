@@ -92,6 +92,12 @@
     return ds.length > 1 ? `${ds.slice(0, -1).join(", ")} or ${ds.at(-1)}` : ds.join("");
   }
 
+  // AI này có công cụ điều khiển máy tính (🌐 / 🖥) ở mức quyền này không (Antigravity CLI: chỉ ở ⚡ Toàn quyền).
+  function khongMayTinh(id, quyen) {
+    const e = PCA.engine[PCA.duLieu.caiDat.ai[id]?.engine];
+    return !!e?.khongMayTinh || (!!e?.mayTinhChiToan && quyen !== "toan");
+  }
+
   function boiCanh(p, id) {
     const cd = PCA.duLieu.caiDat;
     const tenNguoi = cd.tenNguoiDung || "User";
@@ -104,8 +110,9 @@
     if (quyen !== "chat") {
       if (p.thuMuc) dong.push(`Working folder: ${p.thuMuc}${p.thuMucThem?.length ? ` (extra folders: ${p.thuMucThem.join(", ")})` : ""}`);
       else dong.push("No working folder was chosen; you start in an empty scratch folder.");
-      if (p.mayTinh?.trinhDuyet) dong.push('You also have browser-control tools (MCP server "trinh-duyet", Playwright): open pages, click, type, read content.');
-      if (p.mayTinh?.manHinh) dong.push('You also have Windows desktop-control tools (MCP server "man-hinh", Windows-MCP): screenshots, mouse, keyboard, launching apps.');
+      const coMayTinh = !khongMayTinh(id, quyen);
+      if (p.mayTinh?.trinhDuyet && coMayTinh) dong.push('You also have browser-control tools (MCP server "trinh-duyet", Playwright): open pages, click, type, read content.');
+      if (p.mayTinh?.manHinh && coMayTinh) dong.push('You also have Windows desktop-control tools (MCP server "man-hinh", Windows-MCP): screenshots, mouse, keyboard, launching apps.');
       if (quyen === "toan" || (quyen === "sua" && p.dungKetNoi) || quyen === "doc")
         dong.push(
           quyen === "doc"
@@ -1015,11 +1022,16 @@
             ? "Chế độ chỉ trò chuyện: không dùng công cụ nào"
             : "Chỉ đọc: skill dùng được; plugin/kết nối cần mức Sửa file hoặc Toàn quyền";
       const canhBao = this.e["canh-bao-quyen"];
-      const khongHoTro = PCA.aiTrongPhong(p).filter((id) => PCA.engine[PCA.duLieu.caiDat.ai[id]?.engine]?.khongMayTinh);
+      const khongHoTro = PCA.aiTrongPhong(p).filter((id) => khongMayTinh(id, p.quyen));
       const ds = [];
       if (p.quyen === "toan") ds.push("⚡ Toàn quyền: AI có thể làm mọi thứ trên máy này.");
       if (ucClaude && chat) ds.push("🧩 Ultracode cần mức quyền 👁 Chỉ đọc trở lên — ở mức Chỉ trò chuyện, Claude trả lời ở nỗ lực Tối đa, không chia agent.");
-      if ((p.mayTinh?.trinhDuyet || p.mayTinh?.manHinh) && !chat && khongHoTro.length) ds.push(`${khongHoTro.map((x) => AI[x].ten).join(", ")} chưa hỗ trợ điều khiển máy tính.`);
+      if ((p.mayTinh?.trinhDuyet || p.mayTinh?.manHinh) && !chat && khongHoTro.length) {
+        const chiToan = khongHoTro.filter((x) => PCA.engine[PCA.duLieu.caiDat.ai[x]?.engine]?.mayTinhChiToan);
+        const khong = khongHoTro.filter((x) => !chiToan.includes(x));
+        if (khong.length) ds.push(`${khong.map((x) => AI[x].ten).join(", ")} chưa hỗ trợ điều khiển máy tính.`);
+        if (chiToan.length) ds.push(`${chiToan.map((x) => AI[x].ten).join(", ")} (Antigravity CLI) chỉ điều khiển máy tính ở ⚡ Toàn quyền (thử nghiệm).`);
+      }
       canhBao.textContent = ds.join(" ");
       canhBao.hidden = !ds.length;
       this.veCaiDatAgent(); // ghi chú trong ngăn Tác vụ nền phụ thuộc mức quyền, Chia agent, Ultracode
