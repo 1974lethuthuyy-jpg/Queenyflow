@@ -212,3 +212,59 @@ test("Bấm Dừng trước khi kịp gọi: không gọi API / app; dừng lúc
     g2.tra();
   }
 });
+
+test("Tự động: lượt có công cụ đã chạy công cụ ở ✏️/⚡ rồi mới lỗi API → KHÔNG chạy lại bằng gói tháng; 👁 thì vẫn chuyển", async () => {
+  const loiCli = { ok: false, text: "Claude: Claude API hết tiền", loiApi: { ma: "het-tien", text: "hết tiền" }, daChayCongCu: true };
+  for (const quyen of ["sua", "toan"]) {
+    const g = gia({ cliKq: (t) => (t.khoaApi ? loiCli : { ok: true, text: "từ gói" }) });
+    try {
+      const kq = await dt.hoi(thamSo("tu-dong", quyen));
+      assert.equal(kq.ok, false, quyen);
+      assert.match(kq.text, /không tự chạy lại bằng gói tháng/);
+      assert.equal(g.goi.cli.length, 1, `${quyen}: chỉ một lần chạy`);
+    } finally {
+      g.tra();
+    }
+  }
+  const g = gia({ cliKq: (t) => (t.khoaApi ? loiCli : { ok: true, text: "từ gói" }) });
+  try {
+    const kq = await dt.hoi(thamSo("tu-dong", "doc"));
+    assert.deepEqual([kq.ok, kq.text, g.goi.cli.length], [true, "từ gói", 2]);
+  } finally {
+    g.tra();
+  }
+  // Chưa chạy công cụ nào (lỗi ngay từ đầu): vẫn chuyển sang gói tháng ở ⚡
+  const g2 = gia({ cliKq: (t) => (t.khoaApi ? { ...loiCli, daChayCongCu: false } : { ok: true, text: "từ gói" }) });
+  try {
+    assert.equal((await dt.hoi(thamSo("tu-dong", "toan"))).text, "từ gói");
+  } finally {
+    g2.tra();
+  }
+});
+
+test("Mô phỏng nối phiên (chỉ gửi phần mới, không promptDayDu) ở phòng 💬 bằng API → loiPhien để người gọi gửi lại đầy đủ", async () => {
+  const g = gia();
+  try {
+    const kq = await dt.hoi(thamSo("api", "chat", "claude", { phien: "s-cu", promptDayDu: undefined, promptApi: undefined }));
+    assert.deepEqual([kq.ok, kq.loiPhien], [false, true]);
+    assert.equal(g.goi.api.length, 0);
+    // Có promptDayDu (phòng chat thường): không ảnh hưởng
+    assert.equal((await dt.hoi(thamSo("api", "chat", "claude", { phien: "s-cu" }))).ok, true);
+  } finally {
+    g.tra();
+  }
+});
+
+test("API trả lời được thì bỏ tạm ngưng cũ (ở 'API key' app vẫn gọi API mỗi lượt); ảnh gửi kèm tới API", async () => {
+  const g = gia();
+  try {
+    api.datTamNgung("anthropic", "het-tien", "x");
+    const anh = [{ mime: "image/png", base64: "eA==", duong: "/a.png" }];
+    const kq = await dt.hoi(thamSo("api", "chat", "claude", { anh }));
+    assert.equal(kq.ok, true);
+    assert.equal(api.layTamNgung("anthropic"), null);
+    assert.deepEqual(g.goi.api[0].anh, anh);
+  } finally {
+    g.tra();
+  }
+});

@@ -84,3 +84,53 @@ test("ghi đồng thời nhiều key: không mất key nào", async () => {
     ["sk-ant-0123456789abcd1", "sk-oai-0123456789abcd2", "AIza0123456789abcdef3", "sk-ds-0123456789abcd4"],
   );
 });
+
+test("ghi file lỗi (ổ đầy / file bị khóa): bộ nhớ không đổi, báo lỗi — key 'đã xóa' không quay lại sau khi mở lại app", async () => {
+  const d = tam();
+  const kho = taoKhoKhoa({ thuMuc: d, safeStorage: safeGia() });
+  await kho.dat("openai", "sk-proj-THU-0123456789abcd");
+  const goc = fs.renameSync;
+  let lan = 0;
+  fs.renameSync = () => {
+    lan++;
+    throw Object.assign(new Error("EIO: i/o error"), { code: "EIO" });
+  };
+  try {
+    const x = await kho.xoa("openai");
+    assert.deepEqual([x.ok, /Không ghi được file key \(EIO\)/.test(x.loi)], [false, true]);
+    assert.equal(kho.trangThai().openai.co, true, "xóa không thành: vẫn còn key (khớp với file)");
+    const y = await kho.dat("openai", "sk-proj-MOI-0123456789efgh");
+    assert.equal(y.ok, false);
+    assert.equal(kho.trangThai().openai.cuoi, "abcd", "lưu không thành: giữ key cũ");
+    assert.equal(lan, 2, "lỗi không phải EPERM / EBUSY: không thử lại");
+  } finally {
+    fs.renameSync = goc;
+  }
+  assert.equal(fs.existsSync(path.join(d, `${TEN_FILE}.tmp`)), false, "dọn file tạm");
+  // Windows: file đích bị giữ tạm (EBUSY) rồi nhả → thử lại được.
+  let lanBan = 0;
+  fs.renameSync = (...a) => {
+    if (lanBan++ < 2) throw Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+    return goc(...a);
+  };
+  try {
+    assert.deepEqual(await kho.xoa("openai"), { ok: true });
+  } finally {
+    fs.renameSync = goc;
+  }
+  assert.equal(kho.trangThai().openai.co, false);
+  assert.equal(taoKhoKhoa({ thuMuc: d, safeStorage: safeGia() }).trangThai().openai.co, false, "mở lại app: đã xóa thật");
+});
+
+test("key đã lưu nhưng không giải mã được: trạng thái báo hong (để giao diện bảo dán lại); lưu key mới thì hết", async () => {
+  const d = tam();
+  await taoKhoKhoa({ thuMuc: d, safeStorage: safeGia() }).dat("google", "AIzaTHU-0123456789abcdef");
+  const kho = taoKhoKhoa({ thuMuc: d, safeStorage: { ...safeGia(), decryptStringAsync: async () => { throw new Error("DPAPI"); } } });
+  assert.deepEqual(kho.trangThai().google.hong, undefined, "chưa thử giải mã thì chưa biết");
+  assert.equal(await kho.lay("google"), null);
+  assert.equal(kho.trangThai().google.hong, true);
+  assert.equal(kho.laHong("google"), true);
+  const kho2 = taoKhoKhoa({ thuMuc: d, safeStorage: safeGia() });
+  await kho2.lay("google");
+  assert.equal(kho2.trangThai().google.hong, undefined);
+});

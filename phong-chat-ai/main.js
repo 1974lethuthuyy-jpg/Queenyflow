@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell, nativeTheme, dialog, Menu, Tray, Notification, nativeImage, powerMonitor, session, safeStorage } = require("electron");
+const { app, BrowserWindow, ipcMain, shell, nativeTheme, dialog, Menu, Tray, Notification, nativeImage, powerMonitor, session, safeStorage, protocol, clipboard, ClipboardItem } = require("electron");
 const { exec, execFile } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -35,6 +35,10 @@ const cli = require("./cli");
 const dinhTuyen = require("./dinh-tuyen");
 const ketNoiApi = require("./ket-noi-api");
 const { taoKhoKhoa } = require("./khoa-api");
+const tepMedia = require("./tep-media"); // ảnh / video trong khung chat (vé xta-tep://), ảnh dán, ảnh gửi kèm cho AI
+// Phải khai báo trước khi app sẵn sàng: stream (tua video), fetch, secure (không bị coi là nội dung hỗn hợp).
+protocol.registerSchemesAsPrivileged([{ scheme: tepMedia.SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
+const khoTep = tepMedia.taoKhoTep();
 const moPhong = require("./main-mo-phong");
 const trinhDuyet = require("./trinh-duyet"); // trình duyệt riêng của phòng (🌐): mở, xem trong app, giành quyền
 
@@ -775,7 +779,7 @@ ipcMain.handle("ai:hoi", (_e, yeuCau) =>
     return kq;
   }),
 );
-async function hoiAi({ id, maYeuCau, phong, promptDayDu, promptTiep, promptApi }) {
+async function hoiAi({ id, maYeuCau, phong, promptDayDu, promptTiep, promptApi, anh: anhGui }) {
   const cauHinh = docDuLieu().caiDat.ai[id];
   if (!cauHinh) return { ok: false, text: `Không biết AI "${id}".` };
   const onSuKien = (ev) => {
@@ -789,7 +793,9 @@ async function hoiAi({ id, maYeuCau, phong, promptDayDu, promptTiep, promptApi }
     // Người dùng vừa bấm Thoát hẳn trong lúc chờ trình duyệt mở: không chạy CLI sau lần dọn dẹp cuối.
     if (dangThoat) return { ok: false, text: "Đã dừng.", daDung: true };
     // promptDayDu / promptApi: đường API không có phiên — luôn gửi toàn bộ lịch sử phòng (promptApi tách khối để cache).
-    const chung = { id, cauHinh, phong: luotTd.phong, thuMucApp: thuMucApp(), maYeuCau, onSuKien, promptDayDu, promptApi };
+    // Ảnh người dùng vừa gửi (đường dẫn do giao diện chọn từ tin của người dùng): đọc ở đây, gửi kèm cho AI xem được.
+    const { anh } = tepMedia.docAnhGuiAi(Array.isArray(anhGui) ? anhGui.slice(0, 8) : [], { gioiHan: 4, thuNho: thuNhoAnh });
+    const chung = { id, cauHinh, phong: luotTd.phong, thuMucApp: thuMucApp(), maYeuCau, onSuKien, promptDayDu, promptApi, anh };
     const phien = phong?.phien || null;
     let kq = await dinhTuyen.hoi({ ...chung, phien, prompt: phien && promptTiep ? promptTiep : promptDayDu });
     if (!kq.ok && kq.loiPhien && !kq.daDung) {
@@ -903,7 +909,9 @@ ipcMain.handle("api:kiem-tra", async (e, yc) => {
   if (!hopLe(e)) return { ok: false, text: "Không được phép." };
   const ncc = String(yc?.ncc || "");
   if (!ketNoiApi.NCC[ncc]) return { ok: false, text: "Nhà cung cấp không hợp lệ." };
-  return ketNoiApi.kiemTraKhoa({ ncc, khoa: await khoKhoa().lay(ncc), baseURL: nguonApiThu()[ncc] });
+  const khoa = await khoKhoa().lay(ncc);
+  if (!khoa && khoKhoa().laHong(ncc)) return { ok: false, text: "Không giải mã được key đã lưu (đổi tài khoản / mật khẩu Windows, hoặc dữ liệu chép từ máy khác) — dán lại key rồi bấm Lưu key." };
+  return ketNoiApi.kiemTraKhoa({ ncc, khoa, baseURL: nguonApiThu()[ncc] });
 });
 ipcMain.handle("api:mo-trang-khoa", (e, ncc) => {
   if (!hopLe(e)) return false;
@@ -937,9 +945,90 @@ ipcMain.handle("may-tinh:cai", (_e, loai) => {
 });
 
 // ---------------------------------------------------------------- giao diện
+// ---------------------------------------------------------------- ảnh / video trong khung chat
+// Giao diện chỉ nhận vé (xta-tep://tep/<vé>) cho file media có thật trên ổ máy này; hành động trên file (hiện trong thư
+// mục, mở, sao chép, lưu) đều đi qua vé — giao diện không đưa đường dẫn tùy ý cho tiến trình chính mở.
+const tenHienThuMuc = () => (process.platform === "win32" ? "Hiện trong thư mục (Show in Explorer)" : process.platform === "darwin" ? "Hiện trong Finder" : "Mở thư mục chứa file");
+ipcMain.handle("tep:dang-ky", (e, ds) => {
+  if (!hopLe(e) || !Array.isArray(ds)) return [];
+  return ds.slice(0, 64).map((d) => (typeof d === "string" ? khoTep.dangKy(d) : { loi: "duong-dan" }));
+});
+const DUOI_MEDIA = Object.keys(tepMedia.LOAI);
+ipcMain.handle("tep:chon", async (e) => {
+  if (!hopLe(e)) return [];
+  const kq = await dialog.showOpenDialog(cuaSoChinh, {
+    title: "Gửi ảnh / video / file vào chat",
+    properties: ["openFile", "multiSelections"],
+    filters: [
+      { name: "Ảnh, video, âm thanh", extensions: DUOI_MEDIA },
+      { name: "Mọi file", extensions: ["*"] },
+    ],
+  });
+  if (kq.canceled) return [];
+  return kq.filePaths.slice(0, 20).map((d) => ({ ...khoTep.dangKy(d), duong: d }));
+});
+ipcMain.handle("tep:luu-dan", (e, yc) => {
+  if (!hopLe(e)) return { loi: "Không được phép." };
+  try {
+    const kq = tepMedia.luuAnhDan(path.join(thuMucApp(), "anh-dan"), yc?.duLieu, String(yc?.mime || ""));
+    return kq.loi ? kq : khoTep.dangKy(kq.duong);
+  } catch (er) {
+    return { loi: `Không lưu được ảnh: ${er.message}` };
+  }
+});
+// Electron 45: khay nhớ tạm là API bất đồng bộ kiểu W3C (writeText / write([ClipboardItem])), không còn writeImage.
+async function hanhDongTep(ve, hd) {
+  const duong = khoTep.duongCuaVe(ve);
+  if (!duong) return { loi: "File không còn trong danh sách." };
+  if (!fs.existsSync(duong)) return { loi: "File không còn trên máy (đã xóa hoặc đổi tên)." };
+  if (hd === "thu-muc") shell.showItemInFolder(duong);
+  else if (hd === "mo") shell.openPath(duong).then((loi) => loi && dialog.showErrorBox("Không mở được file", loi));
+  else if (hd === "chep-duong") await clipboard.writeText(duong);
+  else if (hd === "chep-anh") {
+    const anh = nativeImage.createFromPath(duong);
+    if (anh.isEmpty()) return { loi: "Không sao chép được ảnh định dạng này." };
+    await clipboard.write([new ClipboardItem({ "image/png": new Blob([anh.toPNG()], { type: "image/png" }) })]);
+  } else if (hd === "luu") {
+    dialog.showSaveDialog(cuaSoChinh, { title: "Lưu một bản sao", defaultPath: path.join(app.getPath("downloads"), path.basename(duong)) }).then((kq) => {
+      if (!kq.canceled && kq.filePath && path.resolve(kq.filePath) !== path.resolve(duong))
+        fs.copyFile(duong, kq.filePath, (loi) => loi && dialog.showErrorBox("Không lưu được", loi.message));
+    });
+  } else return { loi: "Hành động không hợp lệ." };
+  return { ok: true };
+}
+ipcMain.handle("tep:hanh-dong", (e, yc) => (hopLe(e) ? hanhDongTep(String(yc?.ve || ""), String(yc?.hd || "")) : { loi: "Không được phép." }));
+ipcMain.handle("tep:menu", (e, ve) => {
+  if (!hopLe(e)) return false;
+  const duong = khoTep.duongCuaVe(String(ve || ""));
+  if (!duong) return false;
+  const laAnh = tepMedia.loaiCua(duong)?.loai === "anh";
+  const lam = (hd) => () =>
+    hanhDongTep(String(ve), hd)
+      .then((kq) => kq?.loi && dialog.showErrorBox("Không làm được", kq.loi))
+      .catch((er) => dialog.showErrorBox("Không làm được", er.message));
+  Menu.buildFromTemplate([
+    { label: tenHienThuMuc(), click: lam("thu-muc") },
+    { label: "Mở bằng ứng dụng mặc định", click: lam("mo") },
+    { type: "separator" },
+    ...(laAnh ? [{ label: "Sao chép ảnh", click: lam("chep-anh") }] : []),
+    { label: "Sao chép đường dẫn", click: lam("chep-duong") },
+    { label: "Lưu một bản sao…", click: lam("luu") },
+  ]).popup({ window: cuaSoChinh });
+  return true;
+});
+// Ảnh gửi kèm lượt hỏi cho AI: ảnh lớn (ảnh chụp điện thoại…) thu nhỏ về cạnh dài 1568 px, JPEG.
+function thuNhoAnh(duong) {
+  const anh = nativeImage.createFromPath(duong);
+  if (anh.isEmpty()) return null;
+  const { width, height } = anh.getSize();
+  const tiLe = Math.min(1, 1568 / Math.max(width, height, 1));
+  const nho = tiLe < 1 ? anh.resize({ width: Math.round(width * tiLe), height: Math.round(height * tiLe), quality: "good" }) : anh;
+  return { mime: "image/jpeg", buffer: nho.toJPEG(85) };
+}
+
 // Tên của bản phát hành (hiện ở Cài đặt → Giới thiệu).
 const TEN_BAN = "Ultraconnector";
-ipcMain.handle("app:thong-tin", () => ({ phienBan: app.getVersion(), tenBan: TEN_BAN, electron: process.versions.electron, chrome: process.versions.chrome }));
+ipcMain.handle("app:thong-tin", () => ({ phienBan: app.getVersion(), tenBan: TEN_BAN, tenHienThuMuc: tenHienThuMuc(), electron: process.versions.electron, chrome: process.versions.chrome }));
 ipcMain.handle("giao-dien:chu-de", (e, { chuDe, nen, kinh } = {}) => {
   const toi = apChuDeHeThong(chuDe);
   const win = BrowserWindow.fromWebContents(e.sender);
@@ -1073,6 +1162,25 @@ app.whenReady().then(() => {
   if (!coKhoa) return;
   // Bỏ menu mặc định của Electron: Ctrl+W không đóng app, Ctrl+R không tải lại giữa lúc AI đang chạy.
   Menu.setApplicationMenu(null);
+  protocol.handle(tepMedia.SCHEME, (req) => khoTep.xuLy(req));
+  // Kết nối API (SDK chạy trên fetch của Node): tin cả chứng chỉ gốc của Windows — máy có phần mềm diệt virus quét HTTPS
+  // (Kaspersky, ESET, Avast, Bkav…) hay mạng công ty kiểm tra TLS cài chứng chỉ riêng vào kho của Windows.
+  try {
+    const tls = require("node:tls");
+    if (tls.setDefaultCACertificates && tls.getCACertificates)
+      tls.setDefaultCACertificates([...new Set([...tls.getCACertificates("default"), ...tls.getCACertificates("system")])]);
+  } catch {
+    // Node cũ / không đọc được kho hệ thống: giữ mặc định
+  }
+  // Máy đi Internet qua proxy hệ thống: gọi API bằng fetch của Electron (theo proxy, PAC, kho chứng chỉ của Windows).
+  session.defaultSession
+    .resolveProxy("https://api.anthropic.com")
+    .then((p) => {
+      // XTA_DUNG_NET_FETCH=1 (chỉ khi chạy từ mã nguồn): ép đường này để kiểm thử.
+      const ep = !app.isPackaged && process.env.XTA_DUNG_NET_FETCH === "1";
+      if (ep || (p && !/^DIRECT$/i.test(p.trim()))) ketNoiApi.datFetch((url, init) => require("electron").net.fetch(url, init));
+    })
+    .catch(() => {});
   // Micro (nói thay gõ): chỉ cửa sổ chính, chỉ âm thanh — không bao giờ camera / chia sẻ màn hình. Các quyền khác giữ như
   // mặc định của Electron.
   session.defaultSession.setPermissionRequestHandler((wc, quyen, xong, chiTiet) => {

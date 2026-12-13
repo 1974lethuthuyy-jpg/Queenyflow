@@ -84,6 +84,9 @@ async function hoi(thamSo) {
   const quyen = thamSo.phong?.quyen || "chat";
   let kq;
   if (quyen === "chat") {
+    // Người gọi tưởng đang nối phiên app (Mô phỏng: chỉ gửi phần mới, không kèm lời giới thiệu): API không có phiên —
+    // báo "phiên lỗi" để người gọi gửi lại đầy đủ (mo-phong/phien.js làm vậy khi gặp loiPhien).
+    if (thamSo.phien && !thamSo.promptDayDu && !thamSo.promptApi) return { ok: false, loiPhien: true, text: "Phiên app không dùng được qua API — gửi lại đầy đủ.", duongKetNoi: "api" };
     kq = await api.hoiTrucTiep({
       ncc,
       khoa,
@@ -91,6 +94,7 @@ async function hoi(thamSo) {
       effort: cauHinh.effort,
       promptApi: thamSo.promptApi,
       prompt: thamSo.promptDayDu || thamSo.prompt,
+      anh: thamSo.anh,
       maYeuCau: thamSo.maYeuCau,
       onSuKien: thamSo.onSuKien,
       baseURL: nguonApi[ncc],
@@ -99,12 +103,19 @@ async function hoi(thamSo) {
     kq = await cli.hoi({ ...thamSo, khoaApi: { ncc, khoa, baseURL: nguonApi[ncc] || null } });
     if (kq && typeof kq === "object") kq = { ...kq, duongKetNoi: "api", ...(kq.ok && kq.model && !/ · API$/.test(kq.model) ? { model: `${kq.model} · API` } : {}) };
   }
+  // API trả lời được: bỏ tạm ngưng cũ (vd. đã nạp tiền) — ở "API key" app vẫn gọi API mỗi lượt, thẻ không được báo sai.
+  if (kq?.ok) api.boTamNgung(ncc);
   if (!kq || kq.ok || kq.daDung) return kq;
 
   // Lỗi phía API: đường gọi thẳng có maLoi; đường app CLI có loiApi (cli.js đọc chữ lỗi của công cụ).
   const ma = kq.maLoi || kq.loiApi?.ma || null;
   if (ma === "het-tien" || ma === "khoa-sai") api.datTamNgung(ncc, ma, kq.text);
   const loiPhiaApi = quyen === "chat" ? kq.loaiLoi === "chuyen" : !!kq.loiApi;
+  // Lượt có công cụ đã chạy công cụ rồi mới lỗi API (ở ✏️ / ⚡ có thể đã sửa file, chạy lệnh): KHÔNG chạy lại cả lượt bằng gói
+  // tháng (làm hai lần) — báo lỗi, người dùng xem lại rồi bấm Thử lại. 👁 Chỉ đọc thì chạy lại được (chỉ tốn lượt).
+  if (tuDong && loiPhiaApi && kq.daChayCongCu && (quyen === "sua" || quyen === "toan")) {
+    return { ...kq, text: `${kq.text}\n\nℹ️ Lượt này đã dùng công cụ (có thể đã sửa file / chạy lệnh) trước khi API báo lỗi nên app không tự chạy lại bằng gói tháng — kiểm tra lại rồi bấm ↻ Thử lại.` };
+  }
   if (tuDong && loiPhiaApi && !biHuy(thamSo)) {
     const lyDo = { "het-tien": "hết tiền / chạm hạn mức", "khoa-sai": "API key không dùng được", "gioi-han": "đang giới hạn tốc độ", "qua-tai": "máy chủ quá tải", mang: "không kết nối được" }[ma] || "báo lỗi";
     return chayGoi(thamSo, `${api.NCC[ncc].ten} ${lyDo}`);

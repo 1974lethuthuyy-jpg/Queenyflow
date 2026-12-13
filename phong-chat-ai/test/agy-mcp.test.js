@@ -164,4 +164,32 @@ test("Bấm Dừng trước lượt: không gắn gì", async () => {
   assert.deepEqual(docNhatKy(), []);
 });
 
+test("Dấu là tập hợp: gỡ lỗi ở lượt trước, lượt sau đổi 🖥 → 🌐 vẫn gỡ nốt máy chủ cũ; lượt không ⚡ cũng dọn trước khi chạy", async () => {
+  datLai();
+  process.env.XTA_GIA_REMOVE_LOI = "1";
+  await hoi({ quyen: "toan", mayTinh: { manHinh: true } });
+  assert.deepEqual(mayChuCon(), ["xtai-man-hinh"], "lượt 1: gỡ không được");
+  delete process.env.XTA_GIA_REMOVE_LOI;
+  const { kq } = await hoi({ quyen: "toan", mayTinh: { trinhDuyet: true }, trinhDuyetCdp: CDP });
+  assert.equal(kq.text, `OK ${JSON.stringify(["xtai-trinh-duyet"])}`, "lượt 2 chỉ có 🌐 — 🖥 cũ đã được gỡ TRƯỚC khi chạy");
+  assert.deepEqual(mayChuCon(), []);
+  assert.equal(fs.existsSync(path.join(thuMucApp, cli.FILE_DAU_MCP_AGY)), false);
+  // Sót lại rồi người dùng hạ về 👁: lượt đó vẫn dọn trước khi chạy agy
+  process.env.XTA_GIA_REMOVE_LOI = "1";
+  await hoi({ quyen: "toan", mayTinh: { manHinh: true } });
+  delete process.env.XTA_GIA_REMOVE_LOI;
+  const { kq: kq3 } = await hoi({ quyen: "doc", mayTinh: {} });
+  assert.equal(kq3.text, "OK []", "lượt 👁 không thấy công cụ máy tính của lượt ⚡ trước");
+  assert.deepEqual(mayChuCon(), []);
+});
+
+test("Gắn lỗi / quá giờ vẫn được gỡ sau lượt (add có thể đã ghi vào cấu hình)", async () => {
+  datLai();
+  process.env.XTA_GIA_ADD_LOI = "1";
+  await hoi({ quyen: "toan", mayTinh: { trinhDuyet: true }, trinhDuyetCdp: CDP });
+  delete process.env.XTA_GIA_ADD_LOI;
+  const nk = docNhatKy().filter((a) => a[0] === "mcp").map((a) => a[1]);
+  assert.deepEqual(nk, ["remove", "add", "remove"], "vẫn gỡ sau lượt dù add báo lỗi");
+});
+
 test.after(() => fs.rmSync(tam, { recursive: true, force: true }));

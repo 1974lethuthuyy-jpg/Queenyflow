@@ -184,10 +184,23 @@
         const tt = await window.api.khoaApi.trangThai().catch(() => null);
         if (so !== lanKhoa || !the.isConnected) return;
         const k = tt?.[ncc] || { co: false };
+        if (PCA.coKhoa) {
+          const truoc = !!PCA.coKhoa[ncc];
+          PCA.coKhoa[ncc] = !!k.co && !k.hong;
+          if (truoc !== PCA.coKhoa[ncc]) {
+            PCA.capNhatChamTong?.();
+            kiemTra();
+          }
+        }
         const o = q(".tt-khoa");
-        const tn = k.tamNgung ? ` · đang tạm ngưng tới ${new Date(k.tamNgung.den).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })} (${k.tamNgung.ma === "khoa-sai" ? "key không dùng được" : "hết tiền"})` : "";
-        o.textContent = k.co ? `🔑 Đã lưu key ${TEN_NCC[ncc]} …${k.cuoi || ""}${tn}` : `Chưa có key ${TEN_NCC[ncc]}`;
-        o.className = `tt-khoa ${k.co ? (k.tamNgung ? "loi" : "tot") : "chu-mo"}`;
+        // Tạm ngưng chỉ có tác dụng ở chế độ Tự động (lượt đi thẳng gói tháng); ở "API key" app vẫn gọi API mỗi lượt.
+        const tn = k.tamNgung && cheDo() === "tu-dong" ? ` · đang tạm ngưng tới ${new Date(k.tamNgung.den).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })} (${k.tamNgung.ma === "khoa-sai" ? "key không dùng được" : "hết tiền"})` : "";
+        o.textContent = k.hong
+          ? `⚠️ Không giải mã được key ${TEN_NCC[ncc]} …${k.cuoi || ""} đã lưu (đổi tài khoản / mật khẩu Windows, hoặc dữ liệu chép từ máy khác) — dán lại key`
+          : k.co
+            ? `🔑 Đã lưu key ${TEN_NCC[ncc]} …${k.cuoi || ""}${tn}`
+            : `Chưa có key ${TEN_NCC[ncc]}`;
+        o.className = `tt-khoa ${k.co ? (tn || k.hong ? "loi" : "tot") : "chu-mo"}`;
         q(".kiem-khoa").hidden = !k.co;
         q(".xoa-khoa").hidden = !k.co;
         q(".o-khoa").placeholder = k.co ? "Dán key mới để thay" : `Dán API key (${MAU_KHOA[ncc]}) rồi bấm Lưu key`;
@@ -219,11 +232,12 @@
         veKetNoi();
         kiemTra();
       });
+      // ok: true / false / "dang" (đang chờ kết quả — chưa nói tốt hay xấu)
       const baoKhoa = (ok, chu) => {
         const o = q(".ket-qua-khoa");
         o.hidden = false;
-        o.className = `ket-qua-khoa ${ok ? "tot" : "loi"}`;
-        o.textContent = `${ok ? "✅" : "⚠️"} ${chu}`;
+        o.className = `ket-qua-khoa ${ok === "dang" ? "chu-mo" : ok ? "tot" : "loi"}`;
+        o.textContent = `${ok === "dang" ? "⏳" : ok ? "✅" : "⚠️"} ${chu}`;
       };
       const luuKhoa = async () => {
         const o = q(".o-khoa");
@@ -247,7 +261,7 @@
       q(".kiem-khoa").addEventListener("click", async () => {
         const nut = q(".kiem-khoa");
         nut.disabled = true;
-        baoKhoa(true, "Đang kiểm tra key…");
+        baoKhoa("dang", "Đang kiểm tra key…");
         const kq = await window.api.khoaApi.kiemTra({ ncc: nccCua() }).catch((e) => ({ ok: false, text: String(e?.message || e) }));
         nut.disabled = false;
         baoKhoa(kq.ok, kq.text);
@@ -255,8 +269,8 @@
       });
       q(".xoa-khoa").addEventListener("click", async () => {
         if (!confirm(`Xóa key ${TEN_NCC[nccCua()]} khỏi máy này? (AI khác dùng chung nhà cung cấp này cũng mất key)`)) return;
-        await window.api.khoaApi.xoa({ ncc: nccCua() });
-        baoKhoa(true, "Đã xóa key.");
+        const kq = await window.api.khoaApi.xoa({ ncc: nccCua() }).catch((e) => ({ ok: false, loi: String(e?.message || e) }));
+        baoKhoa(!!kq?.ok, kq?.ok ? "Đã xóa key." : kq?.loi || "Không xóa được key.");
         veKhoa();
       });
       q(".lay-khoa").addEventListener("click", () => window.api.khoaApi.moTrangKhoa(nccCua()));
@@ -321,7 +335,8 @@
         tt.className = `trang-thai ${kq.daCai ? "tot" : "loi"}`;
         // Chỉ API key / DeepSeek: chưa cài app chỉ ảnh hưởng phòng có công cụ — 💬 Chỉ trò chuyện vẫn chạy bằng API.
         if (!kq.daCai && cheDo() === "api") {
-          tt.textContent = `${chiApi() ? "Claude Code" : tenCc}: chưa có trên máy — chỉ cần cho phòng có công cụ (bấm Cài đặt). 💬 Chỉ trò chuyện chạy bằng API ngay.`;
+          const coKey = !!PCA.coKhoa?.[nccCua()];
+          tt.textContent = `${chiApi() ? "Claude Code" : tenCc}: chưa có trên máy — chỉ cần cho phòng có công cụ (bấm Cài đặt). 💬 Chỉ trò chuyện chạy bằng API ${coKey ? "ngay" : "sau khi nhập API key bên dưới"}.`;
           tt.className = "trang-thai chu-mo";
         } else if (kq.daCai && chiApi()) tt.textContent = `Claude Code ${kq.phienBan} — dùng cho phòng có công cụ`;
         q(".chon-file").hidden = !!kq.daCai;

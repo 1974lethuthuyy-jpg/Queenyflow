@@ -8,6 +8,15 @@
       ma.push(`<code>${c}</code>`);
       return `\u0000${ma.length - 1}\u0000`;
     });
+    // ![chú thích](đường dẫn) — file trên máy: chỗ chờ, media-tin.js thay bằng ảnh / video thật (chỉ khi file có thật).
+    // Ảnh trên mạng: không tải (riêng tư) — thành liên kết. Cất riêng như code để _ * trong đường dẫn không thành in nghiêng.
+    s = s.replace(/!\[([^\]\n]*)\]\(\s*(&lt;[^\n]+?&gt;|[^)\n]+?)\s*\)/g, (m, alt, dich) => {
+      const d = dich.replace(/^&lt;|&gt;$/g, "").trim();
+      if (/^https?:\/\//i.test(d)) ma.push(`<a href="${d}" target="_blank" rel="noreferrer">${alt || d}</a>`);
+      else if (/^(?:[A-Za-z]:[\\/]|\/(?!\/)|file:\/\/\/)/.test(d)) ma.push(`<span class="media-cho" data-duong="${d}" data-alt="${alt}"></span>`);
+      else return m;
+      return `\u0000${ma.length - 1}\u0000`;
+    });
     s = s
       .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
       .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")

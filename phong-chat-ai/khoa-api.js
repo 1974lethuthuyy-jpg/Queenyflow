@@ -26,6 +26,7 @@ function taoKhoKhoa({ thuMuc, safeStorage }) {
   const file = path.join(thuMuc, TEN_FILE);
   let boNho = null; // { ncc: { maHoa: base64, cuoi, luc } }
   let hang = Promise.resolve(); // ghi lần lượt
+  const hong = new Set(); // ncc có key đã lưu nhưng không giải mã được (đổi tài khoản / mật khẩu Windows, chép từ máy khác)
 
   function doc() {
     if (boNho) return boNho;
@@ -39,12 +40,28 @@ function taoKhoKhoa({ thuMuc, safeStorage }) {
     return boNho;
   }
 
-  function ghi() {
+  // Ghi bản MỚI ra đĩa trước, thành công mới nhận vào bộ nhớ: ghi lỗi (ổ đầy, phần mềm diệt virus đang giữ file…) thì
+  // bộ nhớ và file vẫn khớp nhau — key "đã xóa" không quay lại sau khi mở lại app.
+  async function ghi(moi) {
     const tam = `${file}.tmp`;
     fs.mkdirSync(thuMuc, { recursive: true });
-    fs.writeFileSync(tam, JSON.stringify({ phienBan: 1, khoa: boNho }, null, 1), { mode: 0o600 });
-    fs.renameSync(tam, file);
+    fs.writeFileSync(tam, JSON.stringify({ phienBan: 1, khoa: moi }, null, 1), { mode: 0o600 });
+    for (let lan = 0; ; lan++) {
+      try {
+        fs.renameSync(tam, file);
+        break;
+      } catch (e) {
+        // Windows: file đích đang bị chương trình khác mở (diệt virus, đồng bộ đám mây) — thử lại vài lần.
+        if (lan >= 4 || !["EPERM", "EACCES", "EBUSY"].includes(e?.code)) {
+          fs.rmSync(tam, { force: true });
+          throw e;
+        }
+        await new Promise((r) => setTimeout(r, 120 * (lan + 1)));
+      }
+    }
+    boNho = moi;
   }
+  const loiGhi = (e) => ({ ok: false, loi: `Không ghi được file key (${e?.code || e?.message || e}) — thử lại.` });
 
   const xepHang = (viec) => {
     const p = hang.then(viec);
@@ -69,17 +86,27 @@ function taoKhoKhoa({ thuMuc, safeStorage }) {
       if (!(await coMaHoa())) return { ok: false, loi: "Máy này không có kho mã hóa của hệ điều hành — app không lưu API key ở dạng đọc được." };
       return xepHang(async () => {
         const buf = await safeStorage.encryptStringAsync(c.khoa);
-        doc()[ncc] = { maHoa: Buffer.from(buf).toString("base64"), cuoi: c.khoa.slice(-4), luc: Date.now() };
-        ghi();
+        try {
+          await ghi({ ...doc(), [ncc]: { maHoa: Buffer.from(buf).toString("base64"), cuoi: c.khoa.slice(-4), luc: Date.now() } });
+        } catch (e) {
+          return loiGhi(e);
+        }
+        hong.delete(ncc);
         return { ok: true, cuoi: c.khoa.slice(-4) };
       });
     },
     xoa(ncc) {
       return xepHang(async () => {
         if (doc()[ncc]) {
-          delete boNho[ncc];
-          ghi();
+          const moi = { ...doc() };
+          delete moi[ncc];
+          try {
+            await ghi(moi);
+          } catch (e) {
+            return loiGhi(e);
+          }
         }
+        hong.delete(ncc);
         return { ok: true };
       });
     },
@@ -91,23 +118,32 @@ function taoKhoKhoa({ thuMuc, safeStorage }) {
         const kq = await safeStorage.decryptStringAsync(Buffer.from(m.maHoa, "base64"));
         const khoa = typeof kq === "string" ? kq : kq?.result;
         if (kq?.shouldReEncrypt && khoa) {
+          const cu = m.maHoa;
           xepHang(async () => {
             const buf = await safeStorage.encryptStringAsync(khoa);
-            if (doc()[ncc]) {
-              boNho[ncc].maHoa = Buffer.from(buf).toString("base64");
-              ghi();
-            }
+            // Chỉ thay khi key chưa bị đổi / xóa trong lúc chờ.
+            if (doc()[ncc]?.maHoa === cu) await ghi({ ...doc(), [ncc]: { ...doc()[ncc], maHoa: Buffer.from(buf).toString("base64") } });
           }).catch(() => {});
         }
-        return chuanHoaKhoa(khoa).khoa || null;
+        const k = chuanHoaKhoa(khoa).khoa || null;
+        if (k) hong.delete(ncc);
+        else hong.add(ncc);
+        return k;
       } catch {
-        return null; // không giải mã được (đổi tài khoản Windows, chép file sang máy khác…): coi như chưa có key
+        // Không giải mã được (đổi tài khoản / mật khẩu Windows, chép file sang máy khác…): coi như chưa có key, và báo
+        // cho giao diện biết để người dùng dán lại.
+        hong.add(ncc);
+        return null;
       }
     },
+    // co: đã lưu; hong: đã lưu nhưng không giải mã được (biết sau lần dùng / kiểm tra đầu tiên).
     trangThai() {
       const d = doc();
-      return Object.fromEntries(NHA_CUNG_CAP.map((k) => [k, d[k] ? { co: true, cuoi: String(d[k].cuoi || "").slice(-4), luc: d[k].luc || 0 } : { co: false }]));
+      return Object.fromEntries(
+        NHA_CUNG_CAP.map((k) => [k, d[k] ? { co: true, cuoi: String(d[k].cuoi || "").slice(-4), luc: d[k].luc || 0, ...(hong.has(k) ? { hong: true } : {}) } : { co: false }]),
+      );
     },
+    laHong: (ncc) => hong.has(ncc),
   };
 }
 

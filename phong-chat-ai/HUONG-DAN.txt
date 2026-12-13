@@ -20,7 +20,8 @@ Kết nối AI, xem mục 2b):
 - App cài vào %LOCALAPPDATA%\Programs\xom-tro-ai\. Thư mục "kich-ban-mau" trong đó có sẵn các file kịch bản
   mô phỏng mẫu + HUONG-DAN-KICH-BAN.txt (nút "💾 Lưu bộ file mẫu + hướng dẫn ra máy" chép chúng ra chỗ dễ tìm).
 - Cài bản mới: chạy file Setup mới (app đang chạy ngầm cũng được bộ cài tự đóng), app tự cập nhật, giữ nguyên dữ liệu.
-- Gỡ app: Settings -> Apps -> "Xóm Trọ AI" -> Uninstall. Phòng chat và cài đặt vẫn được giữ lại trên máy.
+- Gỡ app: Settings -> Apps -> "Xóm Trọ AI" -> Uninstall. Phòng chat và cài đặt vẫn được giữ lại trên máy (cả API key
+  đã lưu — bấm "Xóa key" trong Kết nối AI trước khi gỡ nếu muốn xóa hẳn).
 - CHẠY NGẦM: bấm ✕ chỉ ẨN cửa sổ, app vẫn chạy ở khay hệ thống (góc phải dưới thanh tác vụ, cạnh đồng hồ; có thể
   nằm trong mũi tên ^). AI đang trả lời, mô phỏng, dịch, tải model vẫn chạy tiếp — lỡ tay đóng cũng không mất gì.
   Mở lại: bấm biểu tượng Xóm Trọ AI ở khay (hoặc mở app lại từ Desktop / Start). Tắt hẳn: chuột phải biểu tượng ->
@@ -79,7 +80,8 @@ Trên thẻ của mỗi AI trong Kết nối AI có ô "Kết nối":
   từ chối lưu chứ không lưu dạng chữ thường. Chép dữ liệu app sang máy khác thì phải nhập lại key.
 - Cách chạy bằng API key:
     💬 Chỉ trò chuyện — app gọi API của hãng TRỰC TIẾP (không cần cài app CLI). Mỗi lượt gửi lịch sử phòng (tối đa
-                        40 tin gần nhất); Claude API tự cache phần lịch sử cũ nên các lượt sau rẻ hơn.
+                        60 tin gần nhất, cửa sổ lùi theo từng bậc 20 tin). Claude API tự cache phần lịch sử cũ nên các
+                        lượt liên tiếp (cách nhau dưới 5 phút) rẻ hơn; lượt cửa sổ vừa lùi một bậc thì tính đủ giá.
     👁 / ✏️ / ⚡       — app chạy công cụ chính chủ (Claude Code, Codex, Gemini CLI, Antigravity) BẰNG API key của bạn:
                         vẫn đủ công cụ, agent con, 🌐 trình duyệt, nối phiên. Cần cài công cụ đó (nút Cài đặt).
   Lưu ý: ở phòng có công cụ, key được đưa vào công cụ qua biến môi trường của lượt chạy, nên lệnh do AI chạy (nhất
@@ -150,8 +152,8 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
   Gemini qua Antigravity CLI: 🌐 / 🖥 chỉ có ở ⚡ Toàn quyền (THỬ NGHIỆM). Antigravity không nhận máy chủ MCP cho riêng
   một lượt, nên app tạm thêm máy chủ "xtai-trinh-duyet" / "xtai-man-hinh" vào cấu hình MCP của Antigravity ngay trước
   lượt (agy mcp add) và gỡ ngay sau (agy mcp remove). Trong lúc lượt chạy, phiên Antigravity khác của bạn (ngoài app)
-  cũng thấy hai máy chủ đó. App bị tắt ngang giữa lượt thì lần mở app sau tự gỡ. Gắn không được thì lượt vẫn chạy,
-  không có công cụ đó, và app báo một dòng. Gemini CLI (thay cho Antigravity) có 🌐 / 🖥 ở mọi mức như Claude, GPT.
+  cũng thấy hai máy chủ đó. Gỡ không được (app tắt ngang, agy lỗi) thì lần mở app sau và mỗi lượt Gemini sau tự gỡ
+  nốt. Gắn không được thì lượt vẫn chạy, không có công cụ đó, và app báo một dòng. Gemini CLI (thay cho Antigravity) có 🌐 / 🖥 ở mọi mức như Claude, GPT.
 - Chia agent (từ 👁 Chỉ đọc trở lên): cho AI chia việc ra nhiều agent con chạy song song. Tắt thì AI vẫn làm như
   thường lệ. Ở 💬 Chỉ trò chuyện app tắt hẳn agent con (Claude, Gemini CLI, Codex 0.145 trở lên; Antigravity chưa
   có công tắc này).
@@ -176,7 +178,7 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
   trả lời và gửi luôn. Bấm ■ (Dừng) thì tin chờ được giữ lại, gửi khi bạn bấm "⚡ Gửi ngay" hoặc gửi tin mới.
 - Nút ↓ (giữa, ngay trên ô soạn tin) hiện khi bạn cuộn lên xa: bấm là xuống tin mới nhất. Số trên nút = tin mới
   đến trong lúc bạn đọc phía trên; chấm nhấp nháy = AI đang trả lời.
-- Kéo file từ máy vào khung chat để chèn đường dẫn cho AI đọc.
+- Gửi ảnh / video / file: xem mục 11b. File khác (mã nguồn, PDF…) kéo vào khung chat thì app chèn đường dẫn cho AI đọc.
 
 
 5. CHAT NHÓM, CHAT RIÊNG, CHIA KHUNG
@@ -213,14 +215,15 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
 ------------------------------------------------------------------------------------
 - Dùng Ollama (chạy AI ngay trên GPU/CPU của bạn, không tốn lượt gói tháng, không gửi dữ liệu ra ngoài):
   bấm "Tải Ollama" -> cài -> chọn model (gợi ý qwen3:8b) -> "Tải model này về máy".
-  Không muốn cài Ollama: chọn "Một AI trong app" (tốn lượt gói tháng).
+  Không muốn cài Ollama: chọn "Một AI trong app" (tốn lượt gói tháng, hoặc tiền API nếu AI đó đặt kết nối bằng API key /
+  Tự động; DeepSeek luôn tính tiền API).
 - Dưới mỗi tin: "Dịch" (sang tiếng Việt) · "Tóm tắt". Trên mỗi khối code: "Giải thích" (giải thích/tóm tắt code).
 - Có thể bật "Tự dịch tin nhắn tiếng Anh".
 
 
 8. MÔ PHỎNG NHIỀU AI (nút "Mô phỏng mới" ở thanh bên)
 ----------------------------------------------------
-- Đưa 1–6 nhân vật AI (mỗi nhân vật do Claude/Gemini/GPT điều khiển) vào một thế giới giả lập:
+- Đưa 1–6 nhân vật AI (mỗi nhân vật do Claude/Gemini/GPT/DeepSeek điều khiển) vào một thế giới giả lập:
   máy chủ ảo, ví tiền ảo, việc làm, hóa đơn server, email, kênh nhóm #team.
 - AN TOÀN: AI trong mô phỏng chỉ trò chuyện; mọi lệnh của nó chỉ được GIẢ LẬP (một AI khác đoán kết quả).
   Không có gì chạy thật trên máy bạn. File bạn nhập chỉ là dữ liệu.
@@ -307,6 +310,27 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
 - Cửa sổ app bị ẩn xuống khay / thu nhỏ trong lúc đang nghe: app tự hủy lượt thu đó (báo lại khi bạn mở cửa sổ). Đổi
   phòng / đóng khung chat / đóng Cài đặt / tắt nút micro trong lúc đang nghe cũng hủy lượt thu. Chỉ chuyển sang cửa sổ
   khác (không thu nhỏ app) thì app VẪN ĐANG NGHE tới khi bạn bấm micro / Ctrl+M / Esc hoặc đủ 2 phút.
+
+
+11b. ẢNH & VIDEO TRONG KHUNG CHAT
+---------------------------------
+- AI GỬI ẢNH / VIDEO CHO BẠN: ảnh chụp màn hình, biểu đồ, video AI vừa làm… hiện NGAY trong tin (ảnh xem được, video
+  có trình phát, âm thanh có nút nghe) — không phải chép đường dẫn. AI có công cụ (👁 / ✏️ / ⚡) được dặn ghi file theo
+  cách ![chú thích](C:\đường\dẫn\anh.png); đường dẫn file ảnh / video AI nhắc trần trong chữ cũng tự hiện thành dải
+  ảnh ở cuối tin (chỉ file CÓ THẬT trên máy mới hiện). Ảnh trên mạng (http…) không tự tải, chỉ hiện thành liên kết.
+- BẠN GỬI ẢNH / VIDEO: bấm nút 📎 cạnh ô soạn tin (chọn nhiều file), kéo thả file vào khung chat, hoặc dán ảnh bằng
+  Ctrl+V (ảnh chụp màn hình được lưu vào %APPDATA%\Xóm Trọ AI\anh-dan). Tệp hiện thành ô nhỏ trên ô soạn tin, bấm ✕ để
+  bỏ; gửi được cả tin chỉ có ảnh. Tối đa 10 tệp mỗi tin. File không phải ảnh / video / âm thanh thì app chèn đường dẫn
+  vào ô soạn như trước.
+- AI XEM ĐƯỢC ẢNH BẠN GỬI: Claude (Claude Code hoặc Claude API), GPT (Codex hoặc OpenAI API) và Gemini qua API nhận
+  thẳng ảnh (tối đa 4 ảnh mới nhất mỗi lượt; ảnh lớn như ảnh điện thoại được thu nhỏ trước khi gửi). Gemini qua
+  Antigravity / Gemini CLI và DeepSeek nhận đường dẫn file (phòng có công cụ thì AI tự mở file được). Video chỉ gửi
+  đường dẫn.
+- BẤM ẢNH để xem lớn (Esc để đóng). CHUỘT PHẢI lên ảnh / video (của AI hay của bạn): "Hiện trong thư mục (Show in
+  Explorer)" mở File Explorer và chọn sẵn file đó · "Mở bằng ứng dụng mặc định" · "Sao chép ảnh" · "Sao chép đường dẫn"
+  · "Lưu một bản sao…".
+- Tin chỉ lưu ĐƯỜNG DẪN tới file (không chép file vào dữ liệu app): xóa / đổi tên file gốc thì tin báo "không tìm thấy
+  file". Chỉ file trên ổ của máy này mới hiện — đường dẫn mạng (\\máy\thư-mục) bị bỏ qua để an toàn.
 
 
 12. GHI CHÚ

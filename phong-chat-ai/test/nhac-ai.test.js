@@ -99,3 +99,44 @@ test("promptApi (Ultraconnector): chỉ gửi ở phòng 💬 Chỉ trò chuyệ
   p.quyen = "sua";
   assert.equal(PCA.taoPromptApi(p, "deepseek"), null);
 });
+
+test("promptApi: cửa sổ lịch sử trượt theo bậc 20 tin — phần đầu giữ nguyên nhiều lượt (cache Claude API dùng lại được)", () => {
+  const PCA = napPhongChat();
+  PCA.engine = { deepseek: { chiApi: true } };
+  const p = PCA.chuanHoaPhong({ id: "x", ten: "t" });
+  const dau = () => thuan(PCA.taoPromptApi(p, "deepseek")).lichSu[0];
+  for (let i = 0; i < 60; i++) p.tinNhan.push({ tu: i % 2 ? "deepseek" : "nguoi", text: `tin ${i}` });
+  assert.equal(thuan(PCA.taoPromptApi(p, "deepseek")).lichSu.length, 60);
+  assert.equal(dau(), "[An]: tin 0");
+  p.tinNhan.push({ tu: "nguoi", text: "tin 60" });
+  assert.equal(dau(), "[An]: tin 20", "vượt 60 tin: bỏ một bậc 20 tin");
+  const dauBac = dau();
+  for (let i = 61; i < 80; i++) {
+    p.tinNhan.push({ tu: "nguoi", text: `tin ${i}` });
+    assert.equal(dau(), dauBac, `lượt ${i}: phần đầu không đổi`);
+  }
+  // Tin rất dài: vẫn trong giới hạn ký tự
+  const q = PCA.chuanHoaPhong({ id: "y", ten: "t" });
+  for (let i = 0; i < 30; i++) q.tinNhan.push({ tu: "nguoi", text: "x".repeat(3990) });
+  const ls = thuan(PCA.taoPromptApi(q, "deepseek")).lichSu;
+  assert.ok(ls.join("").length <= 90000 && ls.length >= 1);
+});
+
+test("Lời dặn: tệp đính kèm ghi đường dẫn; cách gửi ảnh / video cho người dùng; tên máy chủ MCP của agy; DeepSeek không nói dối về plugin", () => {
+  const PCA = napPhongChat();
+  PCA.engine = { agy: { mayTinhChiToan: true, tenMcp: { "trinh-duyet": "xtai-trinh-duyet", "man-hinh": "xtai-man-hinh" } }, deepseek: { chiApi: true, cauHinhRieng: true }, claude: {}, codex: {} };
+  const p = PCA.chuanHoaPhong({ id: "x", ten: "t", quyen: "toan", mayTinh: { trinhDuyet: true, manHinh: true } });
+  p.tinNhan.push({ tu: "nguoi", text: "xem ảnh", tep: [{ duong: "C:\\Ảnh\\a b.png", loai: "anh", ten: "a b.png" }, { duong: "D:\\v.mp4", loai: "video", ten: "v.mp4" }] });
+  const claude = PCA.taoPromptChat(p, "claude", "day-du");
+  assert.match(claude, /\[An\]: xem ảnh\n\(Attached image: C:\\Ảnh\\a b\.png\)\n\(Attached video: D:\\v\.mp4\)/);
+  assert.match(claude, /put its absolute local path in Markdown image syntax, e\.g\. !\[screenshot\]\(C:\\Users\\me\\Desktop\\shot\.png\)/);
+  assert.match(claude, /Files the user attached appear as/);
+  assert.match(claude, /MCP server "trinh-duyet"/);
+  assert.match(PCA.taoPromptChat(p, "gemini", "day-du"), /MCP server "xtai-trinh-duyet".*\n.*MCP server "xtai-man-hinh"/);
+  const ds = PCA.taoPromptChat(p, "deepseek", "day-du");
+  assert.doesNotMatch(ds, /user's own installed skills, plugins/);
+  assert.match(ds, /personal plugins, MCP servers and connected accounts are not loaded/);
+  // Phòng 💬: không có lời dặn gửi file (AI không tạo được file)
+  const chat = PCA.chuanHoaPhong({ id: "y", ten: "t" });
+  assert.doesNotMatch(PCA.taoPromptChat(chat, "claude", "day-du"), /Markdown image syntax/);
+});

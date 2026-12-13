@@ -497,8 +497,13 @@
   };
   PCA.capNhatChamTong = () => {
     const bat = PCA.aiDangBat();
-    // AI chạy bằng API key (DeepSeek, hoặc chọn "API key") vẫn trò chuyện được khi chưa cài app chính chủ.
-    const tot = bat.some((id) => PCA.trangThaiAi[id]?.daCai || PCA.engine[PCA.duLieu.caiDat.ai[id]?.engine]?.chiApi || PCA.duLieu.caiDat.ai[id]?.ketNoi === "api");
+    // AI chạy bằng API key (DeepSeek, hoặc chọn "API key") đã có key: trò chuyện được dù chưa cài app chính chủ.
+    const coApi = (id) => {
+      const cd = PCA.duLieu.caiDat.ai[id] || {};
+      const e = PCA.engine[cd.engine];
+      return (e?.chiApi || cd.ketNoi === "api") && !!PCA.coKhoa?.[e?.ncc];
+    };
+    const tot = bat.some((id) => PCA.trangThaiAi[id]?.daCai || coApi(id));
     const c = $("#cham-tong");
     if (c) c.className = `cham-trang-thai ${tot ? "tot" : bat.length ? "loi" : ""}`;
   };

@@ -54,16 +54,19 @@ function effortApi(ncc, effort) {
 }
 
 // ---------------------------------------------------------------- nội dung gửi đi
-function chuanHoaPrompt({ promptApi, prompt }) {
+// anh: [{ mime, base64 }] — ảnh người dùng gửi kèm (tep-media.docAnhGuiAi), gắn vào tin cuối.
+function chuanHoaPrompt({ promptApi, prompt, anh }) {
   const pa = promptApi && typeof promptApi === "object" ? promptApi : null;
+  const dsAnh = (Array.isArray(anh) ? anh : []).filter((a) => a && typeof a.base64 === "string" && /^image\/(png|jpeg|gif|webp)$/.test(a.mime)).slice(0, 8);
   if (pa && Array.isArray(pa.lichSu)) {
     return {
       heThong: String(pa.heThong || ""),
       lichSu: pa.lichSu.map((x) => String(x ?? "")).filter(Boolean),
       cuoi: String(pa.cuoi || ""),
+      anh: dsAnh,
     };
   }
-  return { heThong: "", lichSu: [], cuoi: String(prompt ?? "") };
+  return { heThong: "", lichSu: [], cuoi: String(prompt ?? ""), anh: dsAnh };
 }
 const TIEU_DE_LICH_SU = "Conversation so far (oldest first):";
 function noiPrompt(p) {
@@ -80,7 +83,9 @@ function phanLoaiLoi(ncc, e) {
   const type = e?.type || e?.error?.type || null;
   const code = e?.errorCode || e?.code || e?.error?.code || null;
   const msg = String(e?.apiMessage || e?.error?.message || e?.message || "");
-  const goc = ` (${[st, code || type].filter(Boolean).join(" ")}${msg ? `: ${msg.replace(/\s+/g, " ").slice(0, 180)}` : ""})`;
+  const nhan = [st, code || type].filter(Boolean).join(" ");
+  const ngan = msg.replace(/\s+/g, " ").slice(0, 180);
+  const goc = nhan || ngan ? ` (${[nhan, ngan].filter(Boolean).join(": ")})` : "";
   const hetTien = () => ({ loai: "chuyen", ma: "het-tien", text: `${ten} hết tiền / chạm hạn mức chi tiêu — nạp thêm tại ${NCC[ncc]?.trangNap || "trang của hãng"}.${goc}` });
   const khoaSai = () => ({ loai: "chuyen", ma: "khoa-sai", text: `API key của ${ten} không hợp lệ, hết hạn hoặc không có quyền — nhập lại key trong Cài đặt → Kết nối AI.${goc}` });
   if (st === 402 || type === "billing_error" || type === "insufficient_quota") return hetTien();
@@ -99,27 +104,32 @@ function phanLoaiLoi(ncc, e) {
   )
     return hetTien();
   if (st === 401 || type === "authentication_error" || code === "invalid_api_key") return khoaSai();
+  const gioiHan = () => ({ loai: "chuyen", ma: "gioi-han", text: `${ten} đang giới hạn tốc độ (gửi quá nhiều trong thời gian ngắn) — thử lại sau ít phút.${goc}` });
   if (ncc === "google") {
     const gg = docLoiGoogle(msg);
     if (/API_KEY_INVALID/.test(gg.reason) || (st === 400 && /api key not valid/i.test(msg))) return khoaSai();
     if (st === 403 || gg.status === "PERMISSION_DENIED") return khoaSai();
     if (gg.hetNgay || /INSUFFICIENT_G1_CREDITS_BALANCE/.test(gg.reason) || /\bspend(ing)?\s+cap\b|prepay(ment)?\s+credits?/i.test(msg)) return hetTien();
+    // Hạn mức theo phút (RESOURCE_EXHAUSTED không phải theo ngày): chỉ là giới hạn tốc độ, không phải hết tiền.
+    if (st === 429 || gg.status === "RESOURCE_EXHAUSTED") return gioiHan();
   }
+  // OpenAI: key đúng nhưng chưa được dùng model này (tổ chức chưa xác minh / model chưa mở) — không phải key hỏng.
+  if (st === 403 && (code === "model_not_found" || /does not have access to model|must be verified to use|not have access to the model/i.test(msg)))
+    return { loai: "chuyen", ma: "khong-quyen-model", text: `${ten}: key này chưa được dùng model đang chọn — chọn model khác trong Kết nối AI, hoặc mở quyền trên trang của hãng.${goc}` };
   if (st === 403 || type === "permission_error") return khoaSai();
   // Anthropic: "credit balance is too low" có lúc trả 400 invalid_request_error; DeepSeek: 402 (đã bắt ở trên).
   if (/credit balance is too low|insufficient balance|exceeded your current quota|specified (workspace )?API usage limits/i.test(msg)) return hetTien();
-  if (st === 429 || type === "rate_limit_error" || ["rate_limit_exceeded", "slow_down"].includes(code))
-    return { loai: "chuyen", ma: "gioi-han", text: `${ten} đang giới hạn tốc độ (gửi quá nhiều trong thời gian ngắn) — thử lại sau ít phút.${goc}` };
+  if (st === 429 || type === "rate_limit_error" || ["rate_limit_exceeded", "slow_down"].includes(code)) return gioiHan();
   if (st === 529 || (st && st >= 500) || type === "overloaded_error" || type === "api_error" || code === "server_is_overloaded")
     return { loai: "chuyen", ma: "qua-tai", text: `Máy chủ ${ten} đang quá tải hoặc lỗi — thử lại sau.${goc}` };
-  if (!st && /fetch failed|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|network|socket|Connection error/i.test(`${msg} ${e?.cause?.code || ""} ${e?.constructor?.name || ""}`))
+  if (!st && /fetch failed|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|network|socket|terminated|Connection error|timed? ?out|APIConnection(Timeout)?Error/i.test(`${msg} ${e?.cause?.code || ""} ${e?.constructor?.name || ""}`))
     return { loai: "chuyen", ma: "mang", text: `Không kết nối được ${ten} — kiểm tra mạng / tường lửa.${goc}` };
   return { loai: "chuyen", ma: "khac", text: `${ten} báo lỗi${goc}` };
 }
 
 // Gemini: thân lỗi kiểu Google RPC nằm trong message (JSON) → status, reason, quota theo ngày.
 function docLoiGoogle(msg) {
-  const ra = { status: "", reason: "", hetNgay: false };
+  const ra = { status: "", reason: "", hetNgay: false, theoPhut: false };
   const i = msg.indexOf("{");
   if (i < 0) return ra;
   try {
@@ -128,7 +138,10 @@ function docLoiGoogle(msg) {
     ra.status = String(er.status || "");
     for (const d of er.details || []) {
       if (d.reason) ra.reason += ` ${d.reason}`;
-      for (const v of d.violations || []) if (/PerDay|Daily/i.test(String(v.quotaId || ""))) ra.hetNgay = true;
+      for (const v of d.violations || []) {
+        if (/PerDay|Daily/i.test(String(v.quotaId || ""))) ra.hetNgay = true;
+        if (/PerMinute/i.test(String(v.quotaId || ""))) ra.theoPhut = true;
+      }
       if (d.retryDelay && parseFloat(d.retryDelay) > 300) ra.hetNgay = true;
     }
     if (/limit:\s*0\b/.test(String(er.message || ""))) ra.hetNgay = true;
@@ -139,14 +152,20 @@ function docLoiGoogle(msg) {
 }
 
 // Lỗi của app CLI khi chạy bằng API key (phòng có công cụ) → { ma, text } hoặc null (không phải lỗi phía API).
+// Mã HTTP chỉ tính khi đi kèm ngữ cảnh ("status 401", "HTTP 429", "API Error: 402", "\"status\":529") — số trần trong
+// chữ (cổng, dòng nhật ký) không phải lỗi API.
+const maHttp = (ma) => new RegExp(`(?:status(?:\\s*code)?|HTTP(?:/\\d(?:\\.\\d)?)?|API Error:?|"status"\\s*:|error code:?)\\s*:?\\s*${ma}\\b`, "i");
 function phanLoaiLoiCli(ncc, chu) {
   const t = String(chu || "");
   const ten = NCC[ncc]?.ten || "API";
-  if (/credit balance is too low|insufficient balance|quota exceeded|exceeded your current quota|has reached its spend limit|spend(ing)? (cap|limit)|prepay(ment)? credits|billing_error|exhausted your daily quota|\b402\b/i.test(t))
+  // Gemini: hạn mức theo phút cũng là "RESOURCE_EXHAUSTED … quota exceeded" — xét trước để không báo nhầm là hết tiền.
+  if (/PerMinute|per ?minute|Please retry in \d/i.test(t) && (/RESOURCE_EXHAUSTED|quota/i.test(t) || maHttp(429).test(t)) && !/PerDay|per ?day|daily/i.test(t))
+    return { ma: "gioi-han", text: `${ten} đang giới hạn tốc độ / quá tải.` };
+  if (/credit balance is too low|insufficient balance|quota exceeded|exceeded your current quota|has reached its spend limit|spend(ing)? (cap|limit)|prepay(ment)? credits|billing_error|exhausted your daily quota|insufficient_quota/i.test(t) || maHttp(402).test(t))
     return { ma: "het-tien", text: `${ten} hết tiền / chạm hạn mức chi tiêu — nạp thêm tại ${NCC[ncc]?.trangNap || "trang của hãng"}.` };
-  if (/invalid api key|incorrect api key|api key not valid|API_KEY_INVALID|authentication[_ ]fail|authentication_error|invalid x-api-key|\b401\b/i.test(t))
+  if (/invalid api key|incorrect api key|api key not valid|API_KEY_INVALID|authentication[_ ]fail|authentication_error|invalid x-api-key|invalid_api_key/i.test(t) || maHttp(401).test(t))
     return { ma: "khoa-sai", text: `API key của ${ten} không hợp lệ hoặc hết hạn — nhập lại key trong Cài đặt → Kết nối AI.` };
-  if (/rate.?limit|too many requests|\b429\b|overloaded|\b529\b|RESOURCE_EXHAUSTED/i.test(t)) return { ma: "gioi-han", text: `${ten} đang giới hạn tốc độ / quá tải.` };
+  if (/rate.?limit|too many requests|overloaded_error|server is overloaded|RESOURCE_EXHAUSTED/i.test(t) || maHttp(429).test(t) || maHttp(529).test(t)) return { ma: "gioi-han", text: `${ten} đang giới hạn tốc độ / quá tải.` };
   return null;
 }
 
@@ -185,18 +204,26 @@ const layLop = (m) => m.default || m;
 // GOOGLE_GEMINI_BASE_URL, GOOGLE_GENAI_USE_VERTEXAI…) — biến lạ trên máy người dùng không được đổi nơi nhận key.
 const URL_GOC = { anthropic: "https://api.anthropic.com", openai: "https://api.openai.com/v1", google: "https://generativelanguage.googleapis.com/", deepseek: DEEPSEEK_URL };
 
+// Máy có proxy hệ thống (công ty, trường học): main.js đặt fetch của Electron (net.fetch — theo proxy và kho chứng chỉ
+// của Windows). Không có thì dùng fetch của Node (main.js đã cho Node tin cả chứng chỉ gốc của Windows).
+let fetchMang = null;
+function datFetch(f) {
+  fetchMang = typeof f === "function" ? f : null;
+}
+
 function taoClient(ncc, khoa, baseURL) {
   const s = sdk();
   const url = baseURL || URL_GOC[ncc];
+  const f = fetchMang ? { fetch: fetchMang } : {};
   if (ncc === "anthropic") {
     const Anthropic = layLop(s.Anthropic);
-    return new Anthropic({ apiKey: khoa, authToken: null, maxRetries: 2, baseURL: url });
+    return new Anthropic({ apiKey: khoa, authToken: null, maxRetries: 2, baseURL: url, ...f });
   }
   if (ncc === "openai" || ncc === "deepseek") {
     const OpenAI = layLop(s.OpenAI);
-    return new OpenAI({ apiKey: khoa, maxRetries: 2, organization: null, project: null, baseURL: url });
+    return new OpenAI({ apiKey: khoa, maxRetries: 2, organization: null, project: null, baseURL: url, ...f });
   }
-  if (ncc === "google") return new s.genai.GoogleGenAI({ apiKey: khoa, vertexai: false, httpOptions: { baseUrl: url } });
+  if (ncc === "google") return new s.genai.GoogleGenAI({ apiKey: khoa, vertexai: false, httpOptions: { baseUrl: url, ...f } });
   throw new Error(`Nhà cung cấp không hợp lệ: ${ncc}`);
 }
 
@@ -246,24 +273,41 @@ function taoBoBao(onSuKien) {
   };
 }
 
+// Model Claude: tham số nào gửi được. Server-side fallback chỉ có ở Fable 5.1 / 5.2, Opus 5 / 5.5, Sonnet 5.5; model đời
+// cũ (Claude 3, Claude 4 tới 4.5, vd. Haiku 4.5) không nhận adaptive thinking / effort; Opus / Sonnet 4.6 chưa có "xhigh".
+function khaNangClaude(model) {
+  const m = String(model || "");
+  const doiCu = /^claude-3|^claude-(?:opus|sonnet|haiku)-4(?:-[0-5])?(?:-\d{8})?$|^claude-(?:opus|sonnet|haiku)-4-[0-5]-/.test(m);
+  const bon6 = /^claude-(?:opus|sonnet)-4-6/.test(m);
+  return {
+    fallback: /^claude-(?:fable-5-[12]|opus-5|opus-5-5|sonnet-5-5)$/.test(m),
+    adaptive: !doiCu,
+    effort: !doiCu,
+    xhigh: !doiCu && !bon6,
+  };
+}
+
 async function goiAnthropic(client, { model, effort, p, signal, bao }) {
+  const kn = khaNangClaude(model);
   const system = p.heThong ? [{ type: "text", text: p.heThong, cache_control: { type: "ephemeral" } }] : undefined;
   const khoi = [];
   if (p.lichSu.length) {
     khoi.push({ type: "text", text: TIEU_DE_LICH_SU });
     p.lichSu.forEach((t, i) => khoi.push({ type: "text", text: t, ...(i === p.lichSu.length - 1 ? { cache_control: { type: "ephemeral" } } : {}) }));
   }
+  // Ảnh người dùng gửi kèm: sau mốc cache của lịch sử, trước câu chốt.
+  for (const a of p.anh || []) khoi.push({ type: "image", source: { type: "base64", media_type: a.mime, data: a.base64 } });
   if (p.cuoi) khoi.push({ type: "text", text: p.cuoi });
+  const ef = !kn.effort ? "" : effort === "xhigh" && !kn.xhigh ? "high" : effort;
   // Server-side fallback (model từ chối vì chính sách → chạy lại trên model thay thế mặc định của hãng, cùng một lượt).
   const thamSo = {
     model,
-    max_tokens: MAX_TOKENS,
+    max_tokens: kn.adaptive ? MAX_TOKENS : 16000,
     messages: [{ role: "user", content: khoi.length ? khoi : [{ type: "text", text: "(empty)" }] }],
-    thinking: { type: "adaptive", display: "summarized" },
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
+    ...(kn.adaptive ? { thinking: { type: "adaptive", display: "summarized" } } : {}),
+    ...(kn.fallback ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" } : {}),
     ...(system ? { system } : {}),
-    ...(effort ? { output_config: { effort } } : {}),
+    ...(ef ? { output_config: { effort: ef } } : {}),
   };
   const stream = client.beta.messages.stream(thamSo, { signal });
   for await (const ev of stream) {
@@ -285,46 +329,60 @@ async function goiAnthropic(client, { model, effort, p, signal, bao }) {
 }
 
 async function goiOpenAi(client, { model, effort, p, signal, bao }) {
-  const tao = (coEffort) =>
-    client.responses.create(
+  const chu = noiPrompt(p) || "(empty)";
+  const noiDung = p.anh?.length ? [{ type: "input_text", text: chu }, ...p.anh.map((a) => ({ type: "input_image", image_url: `data:${a.mime};base64,${a.base64}` }))] : chu;
+  const tao = (coEffort, coTomTat) => {
+    const reasoning = { ...(coEffort && effort ? { effort } : {}), ...(coTomTat ? { summary: "auto" } : {}) };
+    return client.responses.create(
       {
         model,
         ...(p.heThong ? { instructions: p.heThong } : {}),
-        input: [{ role: "user", content: noiPrompt(p) || "(empty)" }],
-        ...(coEffort && effort ? { reasoning: { effort, summary: "auto" } } : { reasoning: { summary: "auto" } }),
+        input: [{ role: "user", content: noiDung }],
+        ...(Object.keys(reasoning).length ? { reasoning } : {}),
         store: false,
         stream: true,
       },
       { signal },
     );
+  };
   let stream;
   try {
-    stream = await tao(true);
+    stream = await tao(true, true);
   } catch (e) {
-    // Model không nhận mức nỗ lực đã chọn (vd. Luna không có mức cao nhất): chạy lại với mức mặc định của model.
-    if (effort && e?.status === 400 && /reasoning/i.test(`${e?.param || ""} ${e?.message || ""}`)) stream = await tao(false);
+    const ve = `${e?.param || ""} ${e?.message || ""}`;
+    // Tóm tắt suy nghĩ cần tổ chức đã xác minh / model không có: chạy lại không xin tóm tắt (và không mức nỗ lực nếu
+    // lỗi nói cả reasoning). Model không nhận mức nỗ lực đã chọn (vd. Luna không có mức cao nhất): mức mặc định.
+    if (e?.status === 400 && /summar|verif/i.test(ve)) stream = await tao(true, false).catch((e2) => (effort && e2?.status === 400 && /reasoning/i.test(`${e2?.param || ""} ${e2?.message || ""}`) ? tao(false, false) : Promise.reject(e2)));
+    else if (effort && e?.status === 400 && /reasoning/i.test(ve)) stream = await tao(false, true);
     else throw e;
   }
   let usage = null;
   let modelTra = model;
   let catNgang = false;
+  let ghiChu = "";
+  let daXong = false;
   for await (const ev of stream) {
     if (ev.type === "response.output_text.delta") bao.them(ev.delta);
     else if (ev.type === "response.reasoning_summary_text.delta") bao.nghi(ev.delta);
     else if (ev.type === "response.completed") {
       usage = ev.response?.usage || null;
       modelTra = ev.response?.model || model;
+      daXong = true;
     } else if (ev.type === "response.incomplete") {
       usage = ev.response?.usage || null;
-      catNgang = true;
+      daXong = true;
+      if (ev.response?.incomplete_details?.reason === "content_filter") ghiChu = "câu trả lời bị bộ lọc nội dung của OpenAI cắt";
+      else catNgang = true;
     } else if (ev.type === "response.failed" || ev.type === "error") {
       const er = ev.response?.error || ev.error || ev;
       throw Object.assign(new Error(er?.message || "Lỗi API"), { code: er?.code, type: er?.type });
     }
   }
+  if (!daXong && !signal?.aborted) ghiChu = "kết nối bị ngắt giữa chừng — câu trả lời có thể chưa đủ";
   return {
     model: modelTra,
     catNgang,
+    ghiChu,
     suDung: { vao: usage?.input_tokens || 0, ra: usage?.output_tokens || 0, cache: usage?.input_tokens_details?.cached_tokens || 0 },
   };
 }
@@ -332,7 +390,7 @@ async function goiOpenAi(client, { model, effort, p, signal, bao }) {
 async function goiGoogle(client, { model, effort, p, signal, bao }) {
   const stream = await client.models.generateContentStream({
     model,
-    contents: [{ role: "user", parts: [{ text: noiPrompt(p) || "(empty)" }] }],
+    contents: [{ role: "user", parts: [{ text: noiPrompt(p) || "(empty)" }, ...(p.anh || []).map((a) => ({ inlineData: { mimeType: a.mime, data: a.base64 } }))] }],
     config: {
       ...(p.heThong ? { systemInstruction: p.heThong } : {}),
       thinkingConfig: { includeThoughts: true, ...(effort ? { thinkingLevel: effort } : {}) },
@@ -351,9 +409,12 @@ async function goiGoogle(client, { model, effort, p, signal, bao }) {
     if (c?.finishReason) lyDo = c.finishReason;
     if (chunk.usageMetadata) usage = chunk.usageMetadata;
   }
-  if (["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII"].includes(lyDo) && !bao.chu) return { tuChoi: "Gemini chặn câu trả lời này vì bộ lọc an toàn.", model };
+  const LOC = ["SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "RECITATION", "IMAGE_SAFETY"];
+  if (LOC.includes(lyDo) && !bao.chu) return { tuChoi: "Gemini chặn câu trả lời này vì bộ lọc an toàn.", model };
+  const ghiChu = LOC.includes(lyDo) ? "câu trả lời bị bộ lọc an toàn của Gemini cắt" : !lyDo && !signal?.aborted ? "kết nối bị ngắt giữa chừng — câu trả lời có thể chưa đủ" : "";
   return {
     model,
+    ghiChu,
     catNgang: lyDo === "MAX_TOKENS",
     suDung: { vao: usage?.promptTokenCount || 0, ra: (usage?.candidatesTokenCount || 0) + (usage?.thoughtsTokenCount || 0), cache: usage?.cachedContentTokenCount || 0 },
   };
@@ -371,25 +432,34 @@ async function goiDeepSeek(client, { model, effort, p, signal, bao }) {
     { signal },
   );
   let usage = null;
-  let catNgang = false;
+  let lyDo = "";
   for await (const chunk of stream) {
     const ch = chunk.choices?.[0];
     const d = ch?.delta;
     if (d?.reasoning_content) bao.nghi(d.reasoning_content);
     if (d?.content) bao.them(d.content);
-    if (ch?.finish_reason === "length") catNgang = true;
+    if (ch?.finish_reason) lyDo = ch.finish_reason;
     if (chunk.usage) usage = chunk.usage;
   }
+  const ghiChu =
+    lyDo === "content_filter"
+      ? "câu trả lời bị bộ lọc nội dung của DeepSeek cắt"
+      : lyDo === "insufficient_system_resource"
+        ? "máy chủ DeepSeek quá tải nên ngắt giữa chừng — thử lại sau"
+        : !lyDo && !signal?.aborted
+          ? "kết nối bị ngắt giữa chừng — câu trả lời có thể chưa đủ"
+          : "";
   return {
     model,
-    catNgang,
+    catNgang: lyDo === "length",
+    ghiChu,
     suDung: { vao: usage?.prompt_tokens || 0, ra: usage?.completion_tokens || 0, cache: usage?.prompt_cache_hit_tokens || 0 },
   };
 }
 
 const GOI = { anthropic: goiAnthropic, openai: goiOpenAi, google: goiGoogle, deepseek: goiDeepSeek };
 
-async function hoiTrucTiep({ ncc, khoa, model, effort, promptApi, prompt, maYeuCau, onSuKien, baseURL, taoClientGia }) {
+async function hoiTrucTiep({ ncc, khoa, model, effort, promptApi, prompt, anh, maYeuCau, onSuKien, baseURL, taoClientGia }) {
   if (!GOI[ncc]) return { ok: false, text: "Nhà cung cấp API không hợp lệ.", loaiLoi: "loi" };
   if (!khoa) return { ok: false, text: `Chưa có API key cho ${NCC[ncc].ten} — nhập key trong Cài đặt → Kết nối AI.`, loaiLoi: "chuyen", maLoi: "chua-co-khoa" };
   const ma = String(maYeuCau || "").replace(/[^\w-]/g, "") || `api-${Date.now()}`;
@@ -402,13 +472,22 @@ async function hoiTrucTiep({ ncc, khoa, model, effort, promptApi, prompt, maYeuC
     if (m.ghiChu) onSuKien?.({ loai: "ghi-chu", text: m.ghiChu });
     onSuKien?.({ loai: "thong-tin", model: `${m.model} · API`, effort: effort || "" });
     const client = taoClientGia ? taoClientGia(ncc) : taoClient(ncc, khoa, baseURL);
-    const kq = await GOI[ncc](client, { model: m.model, effort: ef, p: chuanHoaPrompt({ promptApi, prompt }), signal: ac.signal, bao });
+    const pr = chuanHoaPrompt({ promptApi, prompt, anh });
+    // DeepSeek (API) chưa xem được ảnh: chỉ nhận đường dẫn ghi trong tin.
+    if (ncc === "deepseek" && pr.anh.length) {
+      onSuKien?.({ loai: "ghi-chu", text: "DeepSeek chưa xem được ảnh qua API — chỉ nhận đường dẫn file trong tin." });
+      pr.anh = [];
+    }
+    const kq = await GOI[ncc](client, { model: m.model, effort: ef, p: pr, signal: ac.signal, bao });
     const text = bao.xong();
+    // Bấm Dừng giữa chừng: SDK OpenAI kết thúc luồng êm (không ném lỗi) — vẫn là "đã dừng", không phải câu trả lời.
+    if (ac.signal.aborted) return { ok: false, text: "Đã dừng.", daDung: true, loaiLoi: "dung" };
     if (kq.tuChoi) return { ok: false, text: kq.tuChoi, loaiLoi: "loi", maLoi: "tu-choi", duongKetNoi: "api" };
     if (!text.trim()) return { ok: false, text: `${NCC[ncc].ten} không trả lời chữ nào.`, loaiLoi: "chuyen", maLoi: "rong", duongKetNoi: "api" };
+    const ghi = [kq.catNgang ? "câu trả lời bị cắt vì quá dài" : "", kq.ghiChu || ""].filter(Boolean).join("; ");
     return {
       ok: true,
-      text: kq.catNgang ? `${text}\n\n_(câu trả lời bị cắt vì quá dài)_` : text,
+      text: ghi ? `${text}\n\n_(${ghi})_` : text,
       model: `${kq.model || m.model} · API`,
       suDung: kq.suDung,
       duongKetNoi: "api",
@@ -437,7 +516,7 @@ function dungTatCa() {
 }
 
 // Kiểm tra key (miễn phí, không tốn lượt): liệt kê model / xem số dư (DeepSeek). → { ok, text }
-async function kiemTraKhoa({ ncc, khoa, baseURL, taoClientGia, fetchFn = fetch }) {
+async function kiemTraKhoa({ ncc, khoa, baseURL, taoClientGia, fetchFn = fetchMang || fetch }) {
   if (!NCC[ncc]) return { ok: false, text: "Nhà cung cấp không hợp lệ." };
   if (!khoa) return { ok: false, text: "Chưa có API key." };
   try {
@@ -475,6 +554,8 @@ module.exports = {
   noiPrompt,
   phanLoaiLoi,
   phanLoaiLoiCli,
+  khaNangClaude,
+  datFetch,
   datTamNgung,
   layTamNgung,
   boTamNgung,

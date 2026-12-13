@@ -24,6 +24,15 @@ const BIEN_XOA = [
   "CLAUDE_CODE_USE_VERTEX",
   "CLAUDE_CODE_USE_FOUNDRY",
   "CLAUDE_CODE_EFFORT_LEVEL",
+  // Người dùng từng làm theo hướng dẫn "DeepSeek / GLM trong Claude Code" (setx): tên model lạ gửi tới Anthropic → lỗi.
+  // DeepSeek của app tự đặt lại các biến này cho riêng lượt của nó.
+  "ANTHROPIC_MODEL",
+  "ANTHROPIC_DEFAULT_OPUS_MODEL",
+  "ANTHROPIC_DEFAULT_SONNET_MODEL",
+  "ANTHROPIC_DEFAULT_HAIKU_MODEL",
+  "ANTHROPIC_SMALL_FAST_MODEL",
+  "CLAUDE_CODE_SUBAGENT_MODEL",
+  "CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS",
   "CLAUDECODE",
   "GEMINI_API_KEY",
   "GOOGLE_API_KEY",
@@ -1311,7 +1320,10 @@ const ENGINE = {
       if (ctx.motLan) t.push("--no-session-persistence");
       else if (ctx.phien) t.push("--resume", ctx.phien);
       else t.push("--session-id", ctx.phienMoi);
-      let stdin = `${JSON.stringify({ type: "user", message: { role: "user", content: ctx.prompt }, parent_tool_use_id: null })}\n`;
+      // Ảnh người dùng gửi kèm: khối image (base64) trong tin stream-json — Claude xem được cả ở 💬 Chỉ trò chuyện.
+      const anh = (ctx.anh || []).filter((a) => a?.base64 && /^image\/(png|jpeg|gif|webp)$/.test(a.mime));
+      const noiDung = anh.length ? [...anh.map((a) => ({ type: "image", source: { type: "base64", media_type: a.mime, data: a.base64 } })), { type: "text", text: ctx.prompt }] : ctx.prompt;
+      let stdin = `${JSON.stringify({ type: "user", message: { role: "user", content: noiDung }, parent_tool_use_id: null })}\n`;
       // Hỏi lại Ultracode có thật sự bật không (control request, không tốn lượt; trả lời qua control_response).
       if (ctx.ultracode) stdin += `${JSON.stringify({ type: "control_request", request_id: MA_HOI_ULTRACODE, request: { subtype: "get_settings" } })}\n`;
       // Kết nối bằng API key (Ultraconnector): ở chế độ -p Claude Code luôn dùng ANTHROPIC_API_KEY khi có (thay đăng nhập
@@ -1526,6 +1538,9 @@ const ENGINE = {
         const loi = `⚠️ Codex CLI trên máy ${ban} nên lượt này AI không có 🌐 Trình duyệt: bản cũ không chặn được công cụ chạy code tùy ý của trình duyệt ở mức 👁 Chỉ đọc / ✏️ Sửa file. Vào Kết nối AI, bấm Cài đặt để cập nhật Codex (cần bản 0.145 trở lên).`;
         ctx.thongBao = ctx.thongBao ? `${ctx.thongBao}\n${loi}` : loi;
       }
+      // Ảnh người dùng gửi kèm: --image=<file> (dạng có "=" để không nuốt tham số sau; đứng trước "resume" hay không đều
+      // được — Codex gộp ảnh ở gốc vào lượt nối phiên). Đường dẫn có dấu phẩy bị Codex tách đôi: bỏ qua.
+      for (const a of ctx.anh || []) if (a?.duong && !a.duong.includes(",")) t.push(`--image=${a.duong}`);
       const fileRa = fileTamChay(ctx, "codex", ".txt");
       ctx.fileRa = fileRa;
       t.push("-o", fileRa, "-");
@@ -1649,7 +1664,8 @@ const ENGINE = {
         fs.writeFileSync(path.join(nha, ".gemini", "settings.json"), JSON.stringify({ ...caiDat, security: { auth: { selectedType: "gemini-api-key" } } }, null, 1));
         env.GEMINI_CLI_HOME = nha;
         env.GEMINI_API_KEY = ctx.khoaApi.khoa;
-        if (ctx.khoaApi.baseURL) env.GOOGLE_GEMINI_BASE_URL = ctx.khoaApi.baseURL;
+        // Ghi rõ máy chủ chính chủ: file .env lạ trong thư mục dự án (repo tải về) không đổi được nơi nhận key.
+        env.GOOGLE_GEMINI_BASE_URL = ctx.khoaApi.baseURL || "https://generativelanguage.googleapis.com";
       }
       return { thamSo: t, stdin: ctx.prompt, giuStdin: false, env };
     },
@@ -1774,7 +1790,8 @@ const ENGINE = {
         fs.writeFileSync(file, JSON.stringify({ modelProvider: "gemini" }));
         t.push("--settings", file);
         env.GEMINI_API_KEY = ctx.khoaApi.khoa;
-        if (ctx.khoaApi.baseURL) env.GOOGLE_GEMINI_BASE_URL = ctx.khoaApi.baseURL;
+        // Ghi rõ máy chủ chính chủ: file .env lạ trong thư mục dự án (repo tải về) không đổi được nơi nhận key.
+        env.GOOGLE_GEMINI_BASE_URL = ctx.khoaApi.baseURL || "https://generativelanguage.googleapis.com";
       }
       t.push("-p", ctx.prompt);
       return { thamSo: t, stdin: null, giuStdin: false, env };
@@ -1912,7 +1929,8 @@ ENGINE.deepseek = {
       .replace(/\[1m\]$/i, "");
     // Model / mức nỗ lực đi qua biến môi trường (Claude Code đổi tên model của Anthropic sang model DeepSeek); "Plugin &
     // kết nối" (chế độ auto cần model Claude để tự đánh giá) không áp cho DeepSeek.
-    const r = ENGINE.claude.xay({ ...ctx, model: "", effort: "", dungKetNoi: false, khoaApi: null });
+    // Cổng Anthropic của DeepSeek không nhận ảnh: chỉ gửi chữ (đường dẫn ảnh vẫn nằm trong tin).
+    const r = ENGINE.claude.xay({ ...ctx, model: "", effort: "", dungKetNoi: false, khoaApi: null, anh: [] });
     const nha = path.join(ctx.thuMucApp, "deepseek-claude");
     fs.mkdirSync(nha, { recursive: true });
     r.env = {
@@ -1927,6 +1945,10 @@ ENGINE.deepseek = {
       CLAUDE_CONFIG_DIR: nha,
       CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1",
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      // Header / token riêng người dùng đặt cho cổng khác (vd. "Helicone-Auth: Bearer …") không được gửi sang DeepSeek.
+      ANTHROPIC_CUSTOM_HEADERS: "",
+      ANTHROPIC_BETAS: "",
+      CLAUDE_CODE_OAUTH_TOKEN: "",
       ...(ctx.effort ? { CLAUDE_CODE_EFFORT_LEVEL: ctx.effort === "max" ? "max" : "high" } : {}),
     };
     return r;
@@ -2146,12 +2168,23 @@ async function donMcpAgySot(thuMucApp, cauHinh) {
 // Bọc một lượt agy: phòng ⚡ Toàn quyền bật 🌐 / 🖥 → "agy mcp add" các máy chủ của phòng (giống hệt máy chủ các AI khác
 // dùng, gắn vào trình duyệt riêng của phòng qua CDP), chạy lượt, rồi "agy mcp remove" (cả khi lỗi / bị dừng). Gắn không
 // được thì lượt vẫn chạy, không có công cụ đó, kèm một dòng thông báo. Chạy trong hàng chờ của agy (một lượt một lúc).
+// Tên app đang gắn (theo dấu trên đĩa) — dấu là một TẬP HỢP: tên chỉ rời khỏi dấu khi đã gỡ được thật.
+function docDauMcpAgy(thuMucApp) {
+  try {
+    const d = JSON.parse(fs.readFileSync(path.join(thuMucApp, FILE_DAU_MCP_AGY), "utf8"));
+    return (Array.isArray(d?.ten) ? d.ten : []).filter((t) => Object.values(TEN_MCP_AGY).includes(t));
+  } catch {
+    return [];
+  }
+}
+
 async function voiMcpAgy(thamSo, chay) {
   const eng = engineCua(thamSo.cauHinh);
+  if (!eng.mcpQuaLenh || !thamSo.thuMucApp) return chay();
   const phong = thamSo.phong || {};
-  if (!eng.mcpQuaLenh || phong.quyen !== "toan" || !(phong.mayTinh?.trinhDuyet || phong.mayTinh?.manHinh) || !thamSo.thuMucApp) return chay();
+  const thuMucApp = thamSo.thuMucApp;
   const ma = String(thamSo.maYeuCau || "").replace(/[^\w-]/g, "");
-  if (ma && huyTruoc.has(ma)) return chay();
+  const daHuy = () => !!ma && huyTruoc.has(ma);
   let giai = null;
   try {
     giai = giaiLenh(lenhCua(thamSo.cauHinh));
@@ -2159,10 +2192,15 @@ async function voiMcpAgy(thamSo, chay) {
     giai = null;
   }
   if (!giai || giai.khongThay) return chay();
+  // Mọi lượt agy (mọi mức quyền): còn máy chủ app gắn sót (lần gỡ trước lỗi) → gỡ trước, để lượt này (kể cả lượt
+  // không bật 🌐 / 🖥, hay không phải ⚡) không bao giờ chạy với công cụ máy tính của lượt cũ.
+  const sot = docDauMcpAgy(thuMucApp);
+  if (sot.length) ghiDauMcpAgy(thuMucApp, await goMcpAgy(giai, thuMucApp, sot));
+  if (phong.quyen !== "toan" || !(phong.mayTinh?.trinhDuyet || phong.mayTinh?.manHinh) || daHuy()) return chay();
   const ctx = { phongId: phong.id, quyen: "toan", cwd: phong.thuMuc || null, thuMucThem: phong.thuMucThem || [], mayTinh: phong.mayTinh || {}, trinhDuyetCdp: phong.trinhDuyetCdp };
   let ds = {};
   try {
-    ds = mayChuMcp(ctx, thamSo.thuMucApp);
+    ds = mayChuMcp(ctx, thuMucApp);
   } catch {
     ds = {};
   }
@@ -2173,21 +2211,24 @@ async function voiMcpAgy(thamSo, chay) {
       // giao diện đóng
     }
   };
+  const daThu = []; // mọi tên đã thử gắn (add lỗi / quá giờ vẫn có thể đã ghi vào cấu hình) — đều phải gỡ sau lượt
   const daGan = [];
   const loi = [];
   for (const [ten, v] of Object.entries(ds)) {
     const tenAgy = TEN_MCP_AGY[ten];
     if (!tenAgy || !v?.command) continue;
-    ghiDauMcpAgy(thamSo.thuMucApp, [...daGan, tenAgy]);
+    // Bấm Dừng trong lúc đang gắn: không gắn tiếp (phần đã gắn được gỡ ở finally).
+    if (daHuy()) break;
+    daThu.push(tenAgy);
+    ghiDauMcpAgy(thuMucApp, [...new Set([...docDauMcpAgy(thuMucApp), tenAgy])]);
     // Còn sót từ lần trước (app tắt ngang): gỡ trước, không thì "add" báo trùng tên.
-    await chayLenhCho(giai, ["mcp", "remove", tenAgy], { cwd: thamSo.thuMucApp, thoiGian: QUA_GIO_MCP_AGY_MS });
+    await chayLenhCho(giai, ["mcp", "remove", tenAgy], { cwd: thuMucApp, thoiGian: QUA_GIO_MCP_AGY_MS });
     const thamSoAdd = ["mcp", "add", ...Object.entries(v.env || {}).flatMap(([k, x]) => ["--env", `${k}=${x}`]), tenAgy, "--", v.command, ...(v.args || [])];
-    const kq = await chayLenhCho(giai, thamSoAdd, { cwd: thamSo.thuMucApp, thoiGian: QUA_GIO_MCP_AGY_MS });
+    const kq = await chayLenhCho(giai, thamSoAdd, { cwd: thuMucApp, thoiGian: QUA_GIO_MCP_AGY_MS });
     if (kq.ma === 0) daGan.push(tenAgy);
     else loi.push(`${ten === "trinh-duyet" ? "🌐 Trình duyệt" : "🖥 Màn hình"}: ${catNgan((kq.loi || kq.ra || `mã ${kq.ma}`).trim().split("\n")[0], 200)}`);
   }
-  ghiDauMcpAgy(thamSo.thuMucApp, daGan);
-  if (daGan.length) bao(`Đã gắn tạm ${daGan.length === 2 ? "🌐 Trình duyệt và 🖥 Màn hình" : daGan[0] === TEN_MCP_AGY["trinh-duyet"] ? "🌐 Trình duyệt" : "🖥 Màn hình"} cho Antigravity CLI (thử nghiệm) — gỡ ngay sau lượt này.`);
+  if (daGan.length && !daHuy()) bao(`Đã gắn tạm ${daGan.length === 2 ? "🌐 Trình duyệt và 🖥 Màn hình" : daGan[0] === TEN_MCP_AGY["trinh-duyet"] ? "🌐 Trình duyệt" : "🖥 Màn hình"} cho Antigravity CLI (thử nghiệm) — gỡ ngay sau lượt này.`);
   try {
     const kq = await chay();
     if (loi.length && kq && typeof kq === "object" && !kq.daDung) {
@@ -2196,7 +2237,11 @@ async function voiMcpAgy(thamSo, chay) {
     }
     return kq;
   } finally {
-    if (daGan.length) ghiDauMcpAgy(thamSo.thuMucApp, await goMcpAgy(giai, thamSo.thuMucApp, daGan));
+    if (daThu.length) {
+      const conLai = await goMcpAgy(giai, thuMucApp, daThu);
+      const khac = docDauMcpAgy(thuMucApp).filter((t) => !daThu.includes(t));
+      ghiDauMcpAgy(thuMucApp, [...new Set([...khac, ...conLai])]);
+    }
   }
 }
 
@@ -2315,7 +2360,7 @@ function hoiNgay(thamSo) {
   });
 }
 
-function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp, maYeuCau, thoiGianToiDaMs, motLan = false, onSuKien = () => {}, khoaApi = null }, phienBan = null) {
+function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp, maYeuCau, thoiGianToiDaMs, motLan = false, onSuKien = () => {}, khoaApi = null, anh = [] }, phienBan = null) {
   return new Promise((resolve) => {
     const maSach = String(maYeuCau || "").replace(/[^\w-]/g, "");
     if (maSach && huyTruoc.delete(maSach)) {
@@ -2363,6 +2408,8 @@ function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp,
       fileTam: [],
       // { ncc, khoa, baseURL } khi lượt chạy bằng API key (dinh-tuyen.js); null = gói tháng.
       khoaApi: khoaApi && typeof khoaApi === "object" && khoaApi.khoa ? khoaApi : null,
+      // [{ mime, base64, duong }] ảnh người dùng gửi kèm (tep-media.docAnhGuiAi ở tiến trình chính).
+      anh: Array.isArray(anh) ? anh.slice(0, 4) : [],
     };
     ctx.mcp = mayChuMcp(ctx, thuMucApp);
     let dung;
@@ -2409,10 +2456,20 @@ function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp,
       let kq = kqGoc;
       // Chạy bằng API key mà lỗi do phía API (hết tiền, key sai, giới hạn…): nói đúng lý do (giaiThichLoi chỉ biết lỗi gói
       // tháng — "chưa đăng nhập", "hết lượt dùng trong gói") và báo cho dinh-tuyen.js để chuyển sang gói tháng nếu được.
+      // Chỉ xét lỗi CUỐI của chính công cụ (không quét cả stderr: nhật ký máy chủ MCP của người dùng hay có "401" của
+      // dịch vụ khác). Chưa có lỗi có cấu trúc thì mới xét vài dòng stderr cuối, bỏ dòng nhật ký MCP.
       if (ctx.khoaApi && kq && !kq.ok && !kq.daDung) {
-        const loiApi = ketNoiApi.phanLoaiLoiCli(ctx.khoaApi.ncc, `${kq.chiTietLoi || ""}\n${tt.loi || ""}\n${tt.canhBao || ""}\n${stderr}`);
+        const coCauTruc = [kq.chiTietLoi, tt.loi, tt.canhBao].filter(Boolean).join("\n");
+        const duoiStderr = String(stderr)
+          .split(/\r?\n/)
+          .filter((d) => d.trim() && !/\bMCP\b|mcp[_-]?(server|client)|rmcp|\bplaywright\b|windows-mcp/i.test(d))
+          .slice(-12)
+          .join("\n");
+        const loiApi = ketNoiApi.phanLoaiLoiCli(ctx.khoaApi.ncc, coCauTruc || duoiStderr);
         if (loiApi) kq = { ...kq, loiApi, text: `${tenAi}: ${loiApi.text}` };
       }
+      // Lượt đã dùng công cụ (đọc / sửa file, chạy lệnh…): dinh-tuyen.js không chạy lại cả lượt bằng gói tháng ở ✏️ / ⚡.
+      if (kq && !kq.ok && tt.coBuoc) kq = { ...kq, daChayCongCu: true };
       clearTimeout(hen);
       clearTimeout(henAnHan);
       dangChay.delete(ma);
@@ -2772,6 +2829,10 @@ function moTaEngine() {
         ncc: ketNoiApi.NCC_CUA_ENGINE[k] || null,
         chiApi: !!e.chiApi,
         coDangNhap: !!e.dangNhap,
+        // Tên máy chủ MCP 🌐 / 🖥 mà AI thấy (agy: app gắn tạm với tên riêng).
+        tenMcp: e.mcpQuaLenh ? { ...TEN_MCP_AGY } : { "trinh-duyet": "trinh-duyet", "man-hinh": "man-hinh" },
+        // Chạy với thư mục cấu hình riêng của app (không nạp plugin / MCP / kết nối của người dùng): DeepSeek luôn.
+        cauHinhRieng: !!e.chiApi,
       },
     ]),
   );

@@ -10,6 +10,15 @@
   } catch {
     PCA.engine = {};
   }
+  // Nhà cung cấp nào đã có API key (chỉ biết có / không — key không bao giờ về giao diện): chấm trạng thái, thẻ AI.
+  PCA.coKhoa = {};
+  window.api.khoaApi
+    ?.trangThai()
+    .then((tt) => {
+      for (const [ncc, k] of Object.entries(tt || {})) PCA.coKhoa[ncc] = !!k?.co;
+      PCA.capNhatChamTong?.();
+    })
+    .catch(() => {});
   d.caiDat.giaoDien = window.giaoDienChuan.chuanHoaGiaoDien(d.caiDat.giaoDien);
   d.caiDat.dich ??= { nguon: "ollama", diaChi: "http://127.0.0.1:11434", model: "qwen3:8b", ai: "claude", dichTrongCode: false, tuDong: false };
   for (const p of d.phong) {
@@ -115,7 +124,13 @@
     // Ngoài khung chat: chỉ file kịch bản rõ ràng mới mở hộp "Mô phỏng mới".
     const kichBan = khungChat ? null : duong.find((p) => /\.kichban\.(json|zip)$/i.test(p) || /\.(zip|bat|cmd)$/i.test(p)) || (duong.length === 1 && /\.json$/i.test(duong[0]) ? duong[0] : null);
     if (khungChat) {
-      // Kéo file vào khung chat: chèn đường dẫn để AI đọc (khi phòng có quyền đọc).
+      // Kéo file vào khung chat: ảnh / video / âm thanh → đính kèm (hiện trong tin, AI xem được ảnh); file khác → chèn
+      // đường dẫn để AI đọc (khi phòng có quyền đọc).
+      const view = [...PCA.khung.values()].find((v) => v.goc === khungChat || khungChat.contains(v.goc) || v.goc?.contains(khungChat));
+      if (view && PCA.mediaTin) {
+        PCA.mediaTin.thaTep(view, duong);
+        return;
+      }
       const o = khungChat.querySelector(".o-nhap");
       o.value = `${o.value}${o.value && !/\s$/.test(o.value) ? " " : ""}${duong.map((p) => `"${p}"`).join(" ")} `;
       o.dispatchEvent(new Event("input"));

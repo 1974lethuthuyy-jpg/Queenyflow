@@ -4689,3 +4689,256 @@ svg.svg-vong {
     animation: none !important;
   }
 }
+
+/* ------------------------------------------------------------------ ảnh / video / âm thanh trong tin (media-tin.js) */
+.media-dai {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+
+.tin-nguoi .media-dai {
+  justify-content: flex-end;
+}
+
+.media-dinh-kem {
+  margin: 0 0 6px;
+}
+
+.media-tin {
+  margin: 6px 0;
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: min(100%, 520px);
+  vertical-align: top;
+}
+
+.media-dai .media-tin {
+  margin: 0;
+}
+
+.media-tin img,
+.media-tin video {
+  display: block;
+  max-width: 100%;
+  max-height: 420px;
+  border-radius: var(--bo-md);
+  border: 1px solid var(--vien);
+  background: var(--nen-noi);
+  object-fit: contain;
+}
+
+.media-tin img {
+  cursor: zoom-in;
+}
+
+.media-tin video {
+  width: 520px;
+  max-width: 100%;
+  background: #000;
+}
+
+.media-tin audio {
+  width: min(360px, 100%);
+}
+
+.media-tin figcaption {
+  font-size: var(--co-ui-sm);
+  color: var(--chu-mo);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.media-loi img,
+.media-loi video,
+.media-loi audio {
+  display: none;
+}
+
+.media-loi figcaption,
+.media-thieu {
+  color: var(--vang);
+  white-space: normal;
+}
+
+.media-thieu,
+.media-chip {
+  display: inline-block;
+  font-size: var(--co-ui-sm);
+  padding: 2px 8px;
+  border: 1px dashed var(--vien-dam);
+  border-radius: var(--bo-sm);
+  overflow-wrap: anywhere;
+}
+
+.media-chip {
+  color: var(--chu-mo);
+}
+
+/* xem ảnh lớn */
+.xem-media {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  grid-template-rows: 1fr auto;
+  place-items: center;
+  gap: 10px;
+  padding: 24px;
+  background: rgb(0 0 0 / 0.82);
+}
+
+.xem-media img {
+  max-width: 94vw;
+  max-height: calc(100vh - 110px);
+  object-fit: contain;
+  border-radius: var(--bo-md);
+  box-shadow: 0 20px 60px rgb(0 0 0 / 0.5);
+}
+
+.xem-media-thanh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 94vw;
+  color: #f4f3ee;
+}
+
+.xem-media-ten {
+  font-size: var(--co-ui-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-right: 8px;
+}
+
+.xem-media-thanh button {
+  flex: none;
+  border: 1px solid rgb(255 255 255 / 0.25);
+  background: rgb(255 255 255 / 0.08);
+  color: #f4f3ee;
+  border-radius: var(--bo-sm);
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.xem-media-thanh button:hover,
+.xem-media-thanh button:focus-visible {
+  background: rgb(255 255 255 / 0.18);
+}
+
+/* tệp đính kèm đang chờ gửi (trên ô soạn tin) */
+.khay-tep {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px 0;
+}
+
+.khay-tep[hidden] {
+  display: none;
+}
+
+.khay-tep-muc {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  border-radius: var(--bo-md);
+  border: 1px solid var(--vien);
+  background: var(--nen-noi);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+}
+
+.khay-tep-muc img,
+.khay-tep-muc video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.khay-tep-muc .khay-tep-ten {
+  font-size: 11px;
+  color: var(--chu-mo);
+  padding: 4px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+
+.khay-tep-muc .khay-tep-loai {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  font-size: 11px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 0.6);
+  color: #fff;
+}
+
+.khay-tep-muc .khay-tep-bo {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.65);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+
+.nut-dinh-kem {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--bo-dong);
+  background: transparent;
+  color: var(--chu-phu);
+  cursor: pointer;
+}
+
+.nut-dinh-kem:hover {
+  background: var(--nen-hover);
+  color: var(--chu);
+}
+
+.nut-dinh-kem svg {
+  width: 18px;
+  height: 18px;
+}
+
+.vung-soan.dang-tha .soan {
+  outline: 2px dashed color-mix(in oklab, var(--nhan) 60%, transparent);
+  outline-offset: 2px;
+}
+
+/* tin của người dùng: ảnh / video nhỏ gọn, xếp lưới (bấm để xem lớn) */
+.tin-nguoi .media-tin {
+  max-width: min(100%, 240px);
+}
+
+.tin-nguoi .media-tin img,
+.tin-nguoi .media-tin video {
+  max-height: 200px;
+}
+
+.tin-nguoi .media-tin video {
+  width: 240px;
+}

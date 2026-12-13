@@ -50,6 +50,14 @@ contextBridge.exposeInMainWorld("api", {
   moThuMuc: goi("thu-muc:mo"),
   kiemTraMayTinh: goi("may-tinh:kiem-tra"),
   caiMayTinh: goi("may-tinh:cai"),
+  // ảnh / video trong khung chat (tep-media.js): vé để hiện, chọn / dán tệp, menu chuột phải
+  tep: {
+    dangKy: goi("tep:dang-ky"), // ([đường dẫn]) → [{ ve, url, loai, ten, duong } | { loi }]
+    chon: goi("tep:chon"),
+    luuDan: goi("tep:luu-dan"), // ({ duLieu: ArrayBuffer, mime }) → info | { loi }
+    menu: goi("tep:menu"), // (ve)
+    hanhDong: goi("tep:hanh-dong"), // ({ ve, hd: thu-muc | mo | chep-duong | chep-anh | luu })
+  },
   duongDanCuaFile: (file) => {
     try {
       return webUtils.getPathForFile(file) || "";

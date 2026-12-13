@@ -62,6 +62,18 @@ function moMayChu() {
       if (req.url.startsWith("/v1/responses")) {
         if (loi === "het-tien") return json(res, 429, { error: { message: "You exceeded your current quota, please check your plan and billing details.", type: "insufficient_quota", param: null, code: "insufficient_quota" } });
         if (/effort-sai/.test(model) && body.reasoning?.effort) return json(res, 400, { error: { message: "Unsupported value: 'max' for reasoning.effort", type: "invalid_request_error", param: "reasoning.effort", code: "unsupported_value" } });
+        if (/tom-tat-sai/.test(model) && body.reasoning?.summary) return json(res, 400, { error: { message: "Your organization must be verified to generate reasoning summaries.", type: "invalid_request_error", param: "reasoning.summary", code: "unsupported_value" } });
+        if (/khong-quyen/.test(model)) return json(res, 403, { error: { message: `The model \`${model}\` does not exist or you do not have access to it.`, type: "invalid_request_error", param: null, code: "model_not_found" } });
+        if (/cham/.test(model)) {
+          res.writeHead(200, { "content-type": "text/event-stream" });
+          res.write(`event: response.output_text.delta\ndata: ${JSON.stringify({ type: "response.output_text.delta", sequence_number: 1, item_id: "m", output_index: 0, content_index: 0, delta: "Đang viết" })}\n\n`);
+          return; // treo: chờ bị hủy
+        }
+        if (/ngat/.test(model))
+          return sse(res, [
+            ["response.created", { type: "response.created", sequence_number: 0, response: { id: "r1", model, status: "in_progress", output: [] } }],
+            ["response.output_text.delta", { type: "response.output_text.delta", sequence_number: 1, item_id: "m", output_index: 0, content_index: 0, delta: "Nửa câu" }],
+          ]);
         return sse(res, [
           ["response.created", { type: "response.created", sequence_number: 0, response: { id: "r1", model, status: "in_progress", output: [] } }],
           ["response.reasoning_summary_text.delta", { type: "response.reasoning_summary_text.delta", sequence_number: 1, item_id: "rs", output_index: 0, summary_index: 0, delta: "Suy nghĩ ngắn" }],
@@ -78,6 +90,10 @@ function moMayChu() {
           });
         if (loi === "khoa-sai")
           return json(res, 400, { error: { code: 400, message: "API key not valid. Please pass a valid API key.", status: "INVALID_ARGUMENT", details: [{ "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "API_KEY_INVALID" }] } });
+        if (/theo-phut/.test(model))
+          return json(res, 429, {
+            error: { code: 429, message: "You exceeded your current quota, please check your plan and billing details.", status: "RESOURCE_EXHAUSTED", details: [{ "@type": "type.googleapis.com/google.rpc.QuotaFailure", violations: [{ quotaId: "GenerateRequestsPerMinutePerProjectPerModel" }] }, { "@type": "type.googleapis.com/google.rpc.RetryInfo", retryDelay: "21s" }] },
+          });
         return sse(res, [
           [null, { candidates: [{ content: { role: "model", parts: [{ text: "Nghĩ…", thought: true }] } }] }],
           [null, { candidates: [{ content: { role: "model", parts: [{ text: "Chào " }] } }] }],
@@ -93,7 +109,7 @@ function moMayChu() {
           [null, c({ role: "assistant", reasoning_content: "Ừm…" })],
           [null, c({ content: "Chào " })],
           [null, c({ content: "từ DeepSeek" })],
-          [null, { ...c({}), choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }],
+          [null, { ...c({}), choices: [{ index: 0, delta: {}, finish_reason: /loc/.test(model) ? "content_filter" : "stop" }] }],
           [null, { id: "c1", object: "chat.completion.chunk", created: 1, model, choices: [], usage: { prompt_tokens: 70, completion_tokens: 9, prompt_cache_hit_tokens: 64 } }],
           [null, "[DONE]"],
         ]);
@@ -324,4 +340,89 @@ test("SDK không đọc biến môi trường lạ: key / địa chỉ trên má
     for (const k of ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_ORG_ID"]) if (k in cu) process.env[k] = cu[k];
     else delete process.env[k];
   }
+});
+
+test("khaNangClaude: fallback chỉ ở model hỗ trợ; Haiku 4.5 / đời cũ không có adaptive thinking / effort; 4.6 chưa có xhigh", () => {
+  const k = api.khaNangClaude;
+  for (const m of ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1", "claude-opus-5"]) assert.equal(k(m).fallback, true, m);
+  for (const m of ["claude-haiku-5-5", "claude-opus-4-8", "claude-opus-4-7", "claude-haiku-4-5", "claude-sonnet-5"]) assert.equal(k(m).fallback, false, m);
+  for (const m of ["claude-haiku-4-5", "claude-sonnet-4-5-20250929", "claude-opus-4-1", "claude-3-7-sonnet-latest", "claude-opus-4"]) assert.deepEqual([k(m).adaptive, k(m).effort], [false, false], m);
+  assert.deepEqual([k("claude-opus-4-6").adaptive, k("claude-opus-4-6").xhigh], [true, false]);
+  assert.deepEqual([k("claude-opus-4-8").adaptive, k("claude-opus-4-8").xhigh], [true, true]);
+});
+
+test("Anthropic: Haiku 4.5 không gửi thinking / effort / fallbacks; Haiku 5.5 không gửi fallbacks; Opus 4.6 xhigh → high", async () => {
+  await goi("anthropic", { model: "claude-haiku-4-5", effort: "high", promptApi: PROMPT });
+  let b = MC.nhatKy.filter((r) => r.url.startsWith("/v1/messages")).at(-1);
+  assert.deepEqual([b.body.thinking, b.body.output_config, b.body.fallbacks, b.headers["anthropic-beta"]], [undefined, undefined, undefined, undefined]);
+  await goi("anthropic", { model: "claude-haiku-5-5", effort: "low", promptApi: PROMPT });
+  b = MC.nhatKy.filter((r) => r.url.startsWith("/v1/messages")).at(-1);
+  assert.deepEqual([b.body.thinking?.type, b.body.output_config?.effort, b.body.fallbacks], ["adaptive", "low", undefined]);
+  await goi("anthropic", { model: "claude-opus-4-6", effort: "xhigh", promptApi: PROMPT });
+  b = MC.nhatKy.filter((r) => r.url.startsWith("/v1/messages")).at(-1);
+  assert.equal(b.body.output_config?.effort, "high");
+  await goi("anthropic", { model: "", promptApi: PROMPT });
+  b = MC.nhatKy.filter((r) => r.url.startsWith("/v1/messages")).at(-1);
+  assert.deepEqual([b.body.model, b.body.fallbacks], ["claude-opus-5-5", "default"]);
+  assert.match(b.headers["anthropic-beta"], /server-side-fallback-2026-07-01/);
+});
+
+test("Ảnh gửi kèm: Claude (khối image sau lịch sử, trước câu chốt), OpenAI (input_image), Gemini (inlineData); DeepSeek bỏ, có ghi chú", async () => {
+  const anh = [{ mime: "image/png", base64: Buffer.from("anh-thu").toString("base64") }, { mime: "image/svg+xml", base64: "eA==" }];
+  await goi("anthropic", { promptApi: PROMPT, anh });
+  const a = MC.nhatKy.filter((r) => r.url.startsWith("/v1/messages")).at(-1).body.messages[0].content;
+  assert.deepEqual(a.map((k) => k.type), ["text", "text", "text", "image", "text"], "SVG bị bỏ (API không nhận)");
+  assert.deepEqual(a[3].source, { type: "base64", media_type: "image/png", data: Buffer.from("anh-thu").toString("base64") });
+  assert.equal(a.at(-1).text, PROMPT.cuoi);
+  assert.ok(a[2].cache_control && !a[3].cache_control, "mốc cache vẫn ở tin lịch sử cuối");
+  await goi("openai", { promptApi: PROMPT, anh });
+  const o = MC.nhatKy.filter((r) => r.url.startsWith("/v1/responses")).at(-1).body.input[0].content;
+  assert.deepEqual(o.map((k) => k.type), ["input_text", "input_image"]);
+  assert.equal(o[1].image_url, `data:image/png;base64,${Buffer.from("anh-thu").toString("base64")}`);
+  await goi("google", { promptApi: PROMPT, anh });
+  const g = MC.nhatKy.filter((r) => r.url.includes(":streamGenerateContent")).at(-1).body.contents[0].parts;
+  assert.deepEqual(g[1], { inlineData: { mimeType: "image/png", data: Buffer.from("anh-thu").toString("base64") } });
+  const { kq, su } = await goi("deepseek", { promptApi: PROMPT, anh });
+  assert.equal(kq.ok, true);
+  assert.ok(su.some((e) => e.loai === "ghi-chu" && /DeepSeek chưa xem được ảnh/.test(e.text)));
+  assert.equal(typeof MC.nhatKy.filter((r) => r.url.startsWith("/chat/completions")).at(-1).body.messages.at(-1).content, "string");
+});
+
+test("Gemini giới hạn theo phút (429 RESOURCE_EXHAUSTED PerMinute): giới hạn tốc độ, KHÔNG phải hết tiền; CLI cũng vậy", async () => {
+  const { kq } = await goi("google", { model: "gemini-theo-phut", promptApi: PROMPT });
+  assert.deepEqual([kq.ok, kq.maLoi], [false, "gioi-han"]);
+  assert.doesNotMatch(kq.text, /hết tiền/);
+  assert.equal(api.phanLoaiLoiCli("google", "[API Error: 429 RESOURCE_EXHAUSTED] Quota exceeded for metric generate_content_requests per minute. Please retry in 21s.").ma, "gioi-han");
+  assert.equal(api.phanLoaiLoiCli("google", "429 RESOURCE_EXHAUSTED quota exceeded GenerateRequestsPerDayPerProjectPerModel").ma, "het-tien");
+});
+
+test("OpenAI 403 chưa có quyền dùng model: báo đúng, mã khong-quyen-model (không coi là key sai)", async () => {
+  const { kq } = await goi("openai", { model: "gpt-khong-quyen", promptApi: PROMPT });
+  assert.deepEqual([kq.ok, kq.maLoi], [false, "khong-quyen-model"]);
+  assert.match(kq.text, /chưa được dùng model đang chọn/);
+});
+
+test("OpenAI: tóm tắt suy nghĩ bị từ chối (tổ chức chưa xác minh) → chạy lại không xin tóm tắt", async () => {
+  const { kq } = await goi("openai", { model: "gpt-tom-tat-sai", effort: "high", promptApi: PROMPT });
+  assert.equal(kq.ok, true, kq.text);
+  const ds = MC.nhatKy.filter((r) => r.url.startsWith("/v1/responses") && r.body.model === "gpt-tom-tat-sai");
+  assert.deepEqual(ds.map((r) => r.body.reasoning), [{ effort: "high", summary: "auto" }, { effort: "high" }]);
+});
+
+test("Luồng bị ngắt không có sự kiện kết thúc (OpenAI) / bị lọc (DeepSeek): vẫn giữ chữ, kèm ghi chú", async () => {
+  const a = await goi("openai", { model: "gpt-ngat", promptApi: PROMPT });
+  assert.equal(a.kq.ok, true);
+  assert.match(a.kq.text, /^Nửa câu\n\n_\(kết nối bị ngắt giữa chừng/);
+  const b = await goi("deepseek", { model: "deepseek-loc", promptApi: PROMPT });
+  assert.match(b.kq.text, /Chào từ DeepSeek\n\n_\(câu trả lời bị bộ lọc nội dung của DeepSeek cắt\)_/);
+});
+
+test("Bấm Dừng giữa chừng lượt GPT qua API: là 'đã dừng' (không phải câu trả lời dở, không chuyển sang gói tháng)", async () => {
+  const su = [];
+  const cho = api.hoiTrucTiep({ ncc: "openai", khoa: KHOA, baseURL: `${MC.url}/v1`, model: "gpt-cham", promptApi: PROMPT, maYeuCau: "dung-gpt", onSuKien: (e) => su.push(e) });
+  for (let i = 0; i < 50 && !su.some((e) => e.loai === "chu"); i++) await new Promise((r) => setTimeout(r, 40));
+  assert.ok(su.some((e) => e.loai === "chu" && e.text === "Đang viết"), "đã nhận chữ đầu");
+  assert.equal(api.dung("dung-gpt"), true);
+  const kq = await cho;
+  assert.deepEqual([kq.ok, kq.daDung, kq.loaiLoi], [false, true, "dung"]);
 });

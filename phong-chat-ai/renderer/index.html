@@ -2,7 +2,7 @@
 <html lang="vi">
   <head>
     <meta charset="utf-8" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: xta-tep:; media-src xta-tep:; connect-src 'none'" />
     <title>Xóm Trọ AI</title>
     <link rel="stylesheet" href="styles.css" />
     <!-- CSS riêng của từng mô-đun tính năng (agents, trình duyệt của AI, nhạc) -->
@@ -84,7 +84,7 @@
             <footer class="vung-soan">
               <div class="soan">
                 <div class="goi-y" hidden></div>
-                <textarea class="o-nhap" rows="1" placeholder="Nhắn cho cả phòng… gõ @ để gọi một AI" title="Kéo file vào đây để chèn đường dẫn"></textarea>
+                <textarea class="o-nhap" rows="1" placeholder="Nhắn cho cả phòng… gõ @ để gọi một AI" title="Kéo ảnh / video vào đây để gửi kèm, file khác để chèn đường dẫn · Ctrl+V dán ảnh"></textarea>
                 <div class="hang-nut">
                   <div class="nhanh">
                     <span class="nhanh-nhan">Gửi tới</span>
@@ -176,6 +176,7 @@
     <script src="dich-ui.js"></script>
     <script src="han-muc-ui.js"></script>
     <script src="agent-cay.js"></script>
+    <script src="media-tin.js"></script>
     <script src="phong-chat.js"></script>
     <script src="phong-mo-phong.js"></script>
     <script src="hop-thoai.js"></script>

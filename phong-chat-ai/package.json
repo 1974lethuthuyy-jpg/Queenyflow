@@ -38,6 +38,7 @@
       "dinh-tuyen.js",
       "ket-noi-api.js",
       "khoa-api.js",
+      "tep-media.js",
       "mo-phong/**/*.js",
       "renderer/**",
       "package.json",

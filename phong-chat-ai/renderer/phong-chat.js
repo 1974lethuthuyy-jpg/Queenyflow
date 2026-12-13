@@ -78,9 +78,19 @@
     return `\n(${AI[t.tu]?.ten ?? t.tu} used tools: ${ds.join("; ")}${t.buoc.length > 8 ? `; +${t.buoc.length - 8} more` : ""})`;
   }
 
+  // Tệp người dùng gửi kèm: ghi đường dẫn (AI có công cụ đọc file thì tự mở; ảnh còn được gửi thẳng cho AI xem).
+  const TEN_LOAI_TEP = { anh: "image", video: "video", "am-thanh": "audio" };
+  function dongTep(t) {
+    if (!Array.isArray(t.tep) || !t.tep.length) return "";
+    return t.tep
+      .filter((x) => x && typeof x.duong === "string")
+      .map((x) => `\n(Attached ${TEN_LOAI_TEP[x.loai] || "file"}: ${x.duong})`)
+      .join("");
+  }
+
   function dongLichSu(t, tenNguoi) {
     const ten = t.tu === "nguoi" ? tenNguoi : AI[t.tu]?.ten ?? t.tu;
-    return `[${ten}]: ${String(t.text).slice(0, 4000)}${tomTatBuoc(t)}`;
+    return `[${ten}]: ${String(t.text).slice(0, 4000)}${dongTep(t)}${tomTatBuoc(t)}`;
   }
 
   // Các AI khác trong phòng nhóm để nhắc trong lời nhắn: "@gemini", "@gemini or @gpt", "@gemini, @gpt or @deepseek"
@@ -111,9 +121,16 @@
       if (p.thuMuc) dong.push(`Working folder: ${p.thuMuc}${p.thuMucThem?.length ? ` (extra folders: ${p.thuMucThem.join(", ")})` : ""}`);
       else dong.push("No working folder was chosen; you start in an empty scratch folder.");
       const coMayTinh = !khongMayTinh(id, quyen);
-      if (p.mayTinh?.trinhDuyet && coMayTinh) dong.push('You also have browser-control tools (MCP server "trinh-duyet", Playwright): open pages, click, type, read content.');
-      if (p.mayTinh?.manHinh && coMayTinh) dong.push('You also have Windows desktop-control tools (MCP server "man-hinh", Windows-MCP): screenshots, mouse, keyboard, launching apps.');
-      if (quyen === "toan" || (quyen === "sua" && p.dungKetNoi) || quyen === "doc")
+      const cdAi = cd.ai[id] || {};
+      const eng = PCA.engine[cdAi.engine] || {};
+      const tenMcp = eng.tenMcp || { "trinh-duyet": "trinh-duyet", "man-hinh": "man-hinh" };
+      if (p.mayTinh?.trinhDuyet && coMayTinh) dong.push(`You also have browser-control tools (MCP server "${tenMcp["trinh-duyet"]}", Playwright): open pages, click, type, read content.`);
+      if (p.mayTinh?.manHinh && coMayTinh) dong.push(`You also have Windows desktop-control tools (MCP server "${tenMcp["man-hinh"]}", Windows-MCP): screenshots, mouse, keyboard, launching apps.`);
+      // Chạy với cấu hình riêng của app (DeepSeek; Gemini CLI bằng API key): plugin / MCP / kết nối của người dùng KHÔNG có.
+      const cauHinhRieng = !!eng.cauHinhRieng || (cdAi.engine === "gemini-cli" && (cdAi.ketNoi === "api" || cdAi.ketNoi === "tu-dong"));
+      if (cauHinhRieng && quyen !== "doc")
+        dong.push("Only the project's own config in the working folder applies to you; the user's personal plugins, MCP servers and connected accounts are not loaded in this run.");
+      else if (quyen === "toan" || (quyen === "sua" && p.dungKetNoi) || quyen === "doc")
         dong.push(
           quyen === "doc"
             ? "Your installed skills are available (read-only use)."
@@ -129,7 +146,15 @@
     dong.push("- Speak only for yourself. Never write lines for other participants and never start your reply with your own name.");
     const nhacKhac = p.rieng ? "" : dsNhacKhac(p, id);
     if (nhacKhac) dong.push(`- To ask another AI for input, mention it with ${nhacKhac} — only when genuinely useful, never yourself. Other AIs may work in the same folder: don't undo their work without saying so.`);
-    if (quyen !== "chat") dong.push("- When you used tools, end with a short summary of what you did (files changed, commands run, results).");
+    if (quyen !== "chat") {
+      dong.push("- When you used tools, end with a short summary of what you did (files changed, commands run, results).");
+      const vd = window.api.nenTang === "win32" ? "C:\\Users\\me\\Desktop\\shot.png" : "/home/me/shot.png";
+      dong.push(
+        `- To show the user an image, video or audio file (a screenshot, chart, rendered video…), put its absolute local path in Markdown image syntax, e.g. ![screenshot](${vd}) — wrap paths with spaces in <…>. The app displays it inline in the chat and the user can right-click it to open its folder. Never paste base64 data.`,
+      );
+    }
+    if (p.tinNhan?.some((t) => t.tep?.length))
+      dong.push("- Files the user attached appear as \"(Attached image/video/…: path)\". Images are also sent to you directly when your tool supports it — look at them before answering.");
     dong.push("- Only do irreversible things (deleting data, sending messages, purchases, publishing) when the user clearly asked for them.");
     return { dong, tenNguoi };
   }
@@ -176,17 +201,24 @@
     const cd = PCA.duLieu.caiDat.ai[id] || {};
     return !!PCA.engine[cd.engine]?.chiApi || cd.ketNoi === "api" || cd.ketNoi === "tu-dong";
   }
+  // Cửa sổ lịch sử trượt theo BẬC 20 tin (không trượt từng tin): phần đầu giữ nguyên nhiều lượt liền nên cache của Claude
+  // API còn dùng được; tối đa 60 tin / 90.000 ký tự. Tin quá dài (hiếm) thì cắt theo ký tự từ cuối như trước.
+  const BAC_LICH_SU = 20;
   function taoPromptApi(p, id) {
     const { dong, tenNguoi } = boiCanh(p, id);
-    const ds = [];
-    let tong = 0;
-    for (let i = p.tinNhan.length - 1; i >= 0 && ds.length < 40; i--) {
-      const t = p.tinNhan[i];
-      if (t.loi) continue;
-      const d = dongLichSu(t, tenNguoi);
-      tong += d.length;
-      if (tong > 60000) break;
-      ds.unshift(d);
+    const tat = p.tinNhan.filter((t) => !t.loi).map((t) => dongLichSu(t, tenNguoi));
+    const vua = (bat) => tat.length - bat <= 60 && tat.slice(bat).reduce((n, d) => n + d.length, 0) <= 90000;
+    let bat = 0;
+    while (bat < tat.length && !vua(bat)) bat += BAC_LICH_SU;
+    let ds = tat.slice(Math.min(bat, tat.length));
+    if (!ds.length && tat.length) {
+      ds = [];
+      let tong = 0;
+      for (let i = tat.length - 1; i >= 0; i--) {
+        tong += tat[i].length;
+        if (tong > 90000 && ds.length) break;
+        ds.unshift(tat[i]);
+      }
     }
     return { heThong: dong.join("\n"), lichSu: ds, cuoi: `Now write ${AI[id].ten}'s next message.` };
   }
@@ -603,10 +635,22 @@
         promptDayDu: taoPrompt(p, id, "day-du"),
         promptTiep: coPhien ? taoPrompt(p, id, "tiep", phien.den) : null,
         promptApi: canPromptApi(p, id) ? taoPromptApi(p, id) : null,
+        // Ảnh người dùng gửi từ sau câu trả lời gần nhất của AI này: gửi kèm để AI xem được (tiến trình chính đọc file).
+        anh: anhMoiCho(p, id),
       });
     } finally {
       PCA.yeuCau.delete(run.ma);
     }
+  }
+
+  function anhMoiCho(p, id) {
+    const ds = [];
+    for (let i = p.tinNhan.length - 1; i >= 0; i--) {
+      const t = p.tinNhan[i];
+      if (t.tu === id && !t.loi) break;
+      if (t.tu === "nguoi") for (const x of [...(t.tep || [])].reverse()) if (x?.loai === "anh" && typeof x.duong === "string") ds.unshift(x.duong);
+    }
+    return ds.slice(-4);
   }
 
   PCA.chayHangDoi = async (phongId, hangDoi) => {
@@ -649,7 +693,7 @@
         if (kq?.thongBao && p.thongBaoDaHien[id] !== kq.thongBao) {
           tin.thongBao = kq.thongBao;
           if (!tin.loi) p.thongBaoDaHien[id] = kq.thongBao;
-        } else if (kq?.ultracode === true || (kq?.ok && kq.duongKetNoi === "api")) delete p.thongBaoDaHien[id];
+        } else if (kq?.ultracode === true || (kq?.ok && kq.duongKetNoi === "api" && !kq.thongBao)) delete p.thongBaoDaHien[id];
         p.tinNhan.push(tin);
         if (kq?.ok && kq.phien) p.phien[id] = { id: kq.phien, den: p.tinNhan.length, thuMuc: p.thuMuc || null };
         // Trả lời bằng API trực tiếp (không có phiên app): phiên app cũ không biết lượt này — lần sau chạy bằng app thì gửi
@@ -745,9 +789,9 @@
     // Không gửi (hạn mức gần hết, người dùng chọn không): tin gõ tay giữ trong ô soạn; tin trong hàng chờ vẫn ở hàng chờ.
     if (PCA.xacNhanHanMuc && !PCA.xacNhanHanMuc(hangDoi)) return false;
     if (tuHangCho) PCA.choGui.delete(phongId);
-    for (const t of ds) p.tinNhan.push({ id: t.id || maMoi(), tu: "nguoi", text: t.text, luc: t.luc || Date.now() });
+    for (const t of ds) p.tinNhan.push({ id: t.id || maMoi(), tu: "nguoi", text: t.text, luc: t.luc || Date.now(), ...(t.tep?.length ? { tep: t.tep } : {}) });
     const doiTen = p.ten === "Phòng chat mới";
-    if (doiTen) p.ten = ds[0].text.replace(/@\w+/g, "").trim().slice(0, 40) || "Phòng chat";
+    if (doiTen) p.ten = ds[0].text.replace(/@\w+/g, "").trim().slice(0, 40) || ds[0].tep?.[0]?.ten || "Phòng chat";
     PCA.luu();
     PCA.capNhatPhong(phongId, "tin");
     if (doiTen) PCA.capNhatPhong(phongId, "dau");
@@ -780,17 +824,20 @@
   };
 
   // guiNgay: gửi ngay cả khi AI đang trả lời (dừng câu đang trả lời) — Ctrl+Enter.
-  PCA.guiTinChat = (phongId, textGoc, { guiNgay = false } = {}) => {
+  // tep: [{ duong, loai, ten }] — ảnh / video / âm thanh đính kèm (media-tin.js). Tin chỉ có tệp (không chữ) vẫn gửi.
+  PCA.guiTinChat = (phongId, textGoc, { guiNgay = false, tep = [] } = {}) => {
     const text = String(textGoc || "").trim();
     const p = PCA.phong(phongId);
-    if (!text || !p) return false;
+    const dsTep = (Array.isArray(tep) ? tep : []).filter((x) => x && typeof x.duong === "string").map((x) => ({ duong: x.duong, loai: x.loai, ten: x.ten }));
+    if ((!text && !dsTep.length) || !p) return false;
+    const coTep = dsTep.length ? { tep: dsTep } : {};
     if (!PCA.aiTrongPhong(p).length) {
       PCA.moHopKetNoi();
       return false;
     }
     const cho = PCA.choGui.get(phongId) || [];
     if (PCA.chay.get(phongId)?.dangBan) {
-      cho.push({ id: maMoi(), text, luc: Date.now() });
+      cho.push({ id: maMoi(), text, luc: Date.now(), ...coTep });
       PCA.choGui.set(phongId, cho);
       if (guiNgay) PCA.guiHangCho(phongId);
       else PCA.capNhatPhong(phongId, "tin");
@@ -798,13 +845,13 @@
     }
     // Rảnh mà còn tin chờ (vừa bấm Dừng): gửi kèm cùng lượt, đúng thứ tự.
     if (cho.length) {
-      cho.push({ id: maMoi(), text, luc: Date.now() });
+      cho.push({ id: maMoi(), text, luc: Date.now(), ...coTep });
       PCA.choGui.set(phongId, cho);
       if (guiLuot(phongId, [...cho], { tuHangCho: true })) return true;
       cho.pop();
       return false;
     }
-    return guiLuot(phongId, [{ text, luc: Date.now() }]);
+    return guiLuot(phongId, [{ text, luc: Date.now(), ...coTep }]);
   };
 
   PCA.dungPhong = (phongId) => {
@@ -1171,6 +1218,7 @@
           "tin tin-nguoi tin-cho-gui",
           `<div class="tin-than"><div class="tin-noi-dung">${window.markdown.render(t.text)}</div><div class="hanh-dong-cho"><button type="button" data-cho="sua" data-id="${maHoa(t.id)}" title="Đưa về ô soạn để sửa">Sửa</button><button type="button" data-cho="bo" data-id="${maHoa(t.id)}" title="Bỏ tin này">✕ Bỏ</button></div></div>`,
         );
+        PCA.mediaTin?.gan(e.querySelector(".tin-noi-dung"), { tep: t.tep });
         nhom.appendChild(e);
       }
       nhom.appendChild(
@@ -1192,6 +1240,7 @@
       const t = PCA.boHangCho(this.phongId, nut.dataset.id);
       if (t && loai === "sua") {
         const o = this.e["o-nhap"];
+        if (t.tep?.length && PCA.mediaTin) window.api.tep.dangKy(t.tep.map((x) => x.duong)).then((ds) => PCA.mediaTin.themTep(this, ds));
         o.value = o.value.trim() ? `${t.text}\n${o.value}` : t.text;
         this.tuCoGian();
         o.focus();
@@ -1235,6 +1284,7 @@
       if (t.tu === "nguoi") {
         const e = el("div", "tin tin-nguoi", `<div class="tin-than"><div class="tin-noi-dung">${window.markdown.render(t.text)}</div><div class="tin-hanh-dong"><button type="button" data-hd="chep">Chép</button></div></div>`);
         e.dataset.i = i;
+        PCA.mediaTin?.gan(e.querySelector(".tin-noi-dung"), { text: t.text, tep: t.tep });
         return e;
       }
       const a = AI[t.tu] || { ten: t.tu };
@@ -1253,6 +1303,7 @@
       e.innerHTML = `<div class="tin-than"><div class="tin-dau">${PCA.avatar(t.tu, "nho")}<span class="tin-ten">${a.ten}</span><span class="tin-gio">${gio(t.luc)}${t.loi ? " · lỗi" : ""}</span>${t.model ? `<span class="tin-model">${maHoa(t.model)}</span>` : ""}</div>${t.thongBao ? `<div class="tin-thong-bao">${maHoa(t.thongBao)}</div>` : ""}${buoc}${agent}<div class="tin-noi-dung">${window.markdown.render(t.text)}</div><div class="ban-dich" hidden></div><div class="tin-hanh-dong">${
         t.loi ? `<button type="button" data-hd="thu-lai">↻ Thử lại</button>` : `<button type="button" data-hd="dich">Dịch</button><button type="button" data-hd="tom-tat">Tóm tắt</button>`
       }<button type="button" data-hd="chep">Chép</button></div></div>`;
+      PCA.mediaTin?.gan(e.querySelector(".tin-noi-dung"), { text: t.text });
       if (t.moDich && t.dich?.[t.moDich]) {
         PCA.veHopDich(e.querySelector(".ban-dich"), { loai: t.moDich, ...t.dich[t.moDich] }, () => {
           t.moDich = null;
@@ -1334,7 +1385,10 @@
           .join("")}`;
       }
       const chu = q(".live-chu");
-      if (l.chu) chu.innerHTML = window.markdown.render(l.chu);
+      if (l.chu) {
+        chu.innerHTML = window.markdown.render(l.chu);
+        PCA.mediaTin?.gan(chu, { text: l.chu, song: true });
+      }
       else if (!chu.querySelector(".cham-go")) chu.innerHTML = '<span class="cham-go"><i></i><i></i><i></i></span>';
       this.capNhatDongHoLive();
       if (oDay) this.cuonXuong();
@@ -1725,7 +1779,9 @@
 
     gui({ guiNgay = false } = {}) {
       const o = this.e["o-nhap"];
-      if (PCA.guiTinChat(this.phongId, o.value, { guiNgay })) {
+      const tep = PCA.mediaTin?.layTepCho(this.phongId) || [];
+      if (PCA.guiTinChat(this.phongId, o.value, { guiNgay, tep })) {
+        if (tep.length) PCA.mediaTin.xoaTepCho(this.phongId);
         o.value = "";
         this.tuCoGian();
         this.cuonXuong();
