@@ -8,6 +8,8 @@ const os = require("node:os");
 const path = require("node:path");
 // Đọc/chuẩn hóa số agent con của phòng — dùng chung với giao diện.
 const gioiHanAgent = require("./renderer/gioi-han-agent");
+// Phân loại lỗi phía API khi công cụ chạy bằng API key (Ultraconnector).
+const ketNoiApi = require("./ket-noi-api");
 
 const LA_WINDOWS = process.platform === "win32";
 
@@ -1312,7 +1314,14 @@ const ENGINE = {
       let stdin = `${JSON.stringify({ type: "user", message: { role: "user", content: ctx.prompt }, parent_tool_use_id: null })}\n`;
       // Hỏi lại Ultracode có thật sự bật không (control request, không tốn lượt; trả lời qua control_response).
       if (ctx.ultracode) stdin += `${JSON.stringify({ type: "control_request", request_id: MA_HOI_ULTRACODE, request: { subtype: "get_settings" } })}\n`;
-      return { thamSo: t, stdin, giuStdin: true };
+      // Kết nối bằng API key (Ultraconnector): ở chế độ -p Claude Code luôn dùng ANTHROPIC_API_KEY khi có (thay đăng nhập
+      // gói tháng) — chỉ cho lần chạy này. Gói tháng: biến đã bị moiTruongSach xóa.
+      const env = {};
+      if (ctx.khoaApi?.ncc === "anthropic" && ctx.khoaApi.khoa) {
+        env.ANTHROPIC_API_KEY = ctx.khoaApi.khoa;
+        if (ctx.khoaApi.baseURL) env.ANTHROPIC_BASE_URL = ctx.khoaApi.baseURL;
+      }
+      return { thamSo: t, stdin, giuStdin: true, env };
     },
     doc(o, tt, phat) {
       if (o.type === "system" && o.subtype === "init") {
@@ -1520,7 +1529,10 @@ const ENGINE = {
       const fileRa = fileTamChay(ctx, "codex", ".txt");
       ctx.fileRa = fileRa;
       t.push("-o", fileRa, "-");
-      return { thamSo: t, stdin: ctx.prompt, giuStdin: false };
+      // API key: CODEX_API_KEY thắng mọi cách đăng nhập khác (kể cả tài khoản ChatGPT) nhưng chỉ ở "codex exec", và không ghi
+      // gì vào ~/.codex/auth.json. OPENAI_API_KEY không được Codex dùng để gọi model.
+      const env = ctx.khoaApi?.ncc === "openai" && ctx.khoaApi.khoa ? { CODEX_API_KEY: ctx.khoaApi.khoa } : {};
+      return { thamSo: t, stdin: ctx.prompt, giuStdin: false, env };
     },
     doc(o, tt, phat) {
       const it = o.item || {};
@@ -1627,6 +1639,17 @@ const ENGINE = {
         const file = fileTamChay(ctx, "gemini", ".json");
         fs.writeFileSync(file, JSON.stringify(caiDat));
         env.GEMINI_CLI_SYSTEM_SETTINGS_PATH = file;
+      }
+      // API key: Gemini CLI chỉ dùng GEMINI_API_KEY khi settings không chọn cách đăng nhập khác → chạy với thư mục nhà riêng
+      // của app (GEMINI_CLI_HOME, mỗi phòng một thư mục để phiên nối tiếp được) có settings.json chọn "gemini-api-key". Cài
+      // đặt của lượt (MCP, khóa công cụ ở Chỉ trò chuyện…) cũng ghi vào đó: file cài đặt ở cấp người dùng luôn được đọc.
+      if (ctx.khoaApi?.ncc === "google" && ctx.khoaApi.khoa) {
+        const nha = path.join(ctx.thuMucApp, "gemini-cli-api", String(ctx.phongId || "chung").replace(/[^\w-]/g, "_").slice(0, 80) || "chung");
+        fs.mkdirSync(path.join(nha, ".gemini"), { recursive: true });
+        fs.writeFileSync(path.join(nha, ".gemini", "settings.json"), JSON.stringify({ ...caiDat, security: { auth: { selectedType: "gemini-api-key" } } }, null, 1));
+        env.GEMINI_CLI_HOME = nha;
+        env.GEMINI_API_KEY = ctx.khoaApi.khoa;
+        if (ctx.khoaApi.baseURL) env.GOOGLE_GEMINI_BASE_URL = ctx.khoaApi.baseURL;
       }
       return { thamSo: t, stdin: ctx.prompt, giuStdin: false, env };
     },
@@ -1740,8 +1763,17 @@ const ENGINE = {
       if (ctx.quyen === "toan") t.push("--dangerously-skip-permissions");
       else t.push("--mode", { chat: "plan", doc: "plan", sua: "accept-edits" }[ctx.quyen] || "plan");
       if (ctx.phien && !ctx.motLan) t.push("--conversation", ctx.phien);
+      // API key (agy ≥ 1.1.13): modelProvider "gemini" + GEMINI_API_KEY. Ghi vào file --settings riêng của lần chạy.
+      const env = {};
+      if (ctx.khoaApi?.ncc === "google" && ctx.khoaApi.khoa) {
+        const file = fileTamChay(ctx, "agy-api", ".json");
+        fs.writeFileSync(file, JSON.stringify({ modelProvider: "gemini" }));
+        t.push("--settings", file);
+        env.GEMINI_API_KEY = ctx.khoaApi.khoa;
+        if (ctx.khoaApi.baseURL) env.GOOGLE_GEMINI_BASE_URL = ctx.khoaApi.baseURL;
+      }
       t.push("-p", ctx.prompt);
-      return { thamSo: t, stdin: null, giuStdin: false };
+      return { thamSo: t, stdin: null, giuStdin: false, env };
     },
     // stream-json của agy (từ 1.1.8; khớp output thật): khóa "event" là loại sự kiện, phần dữ liệu LỒNG dưới khóa cùng tên:
     //   {"event":"init","conversation_id":"…","init":{"model":"…","cwd":"…","tools":[…]}}
@@ -1849,15 +1881,66 @@ const ENGINE = {
   },
 };
 
+// ------------------------------------------------------------ DeepSeek (Ultraconnector)
+// DeepSeek không có app CLI riêng: phòng có công cụ chạy Claude Code trỏ tới cổng tương thích Anthropic của DeepSeek
+// (ANTHROPIC_BASE_URL + ANTHROPIC_AUTH_TOKEN = key DeepSeek) — đủ công cụ, agent con, 🌐 trình duyệt như Claude. Thư mục
+// cấu hình riêng (CLAUDE_CONFIG_DIR): không trộn với đăng nhập / phiên / cài đặt Claude của người dùng, và không bao giờ
+// gửi token đăng nhập claude.ai tới DeepSeek. Phòng 💬 Chỉ trò chuyện gọi API DeepSeek thẳng (ket-noi-api.js).
+const URL_DEEPSEEK_ANTHROPIC = "https://api.deepseek.com/anthropic";
+ENGINE.deepseek = {
+  ten: "DeepSeek (qua Claude Code)",
+  lenh: "claude",
+  tenFileWindows: "claude.exe",
+  caiDat: ENGINE.claude.caiDat,
+  chiApi: true, // không có gói tháng / đăng nhập: chỉ API key
+  models: [
+    ["", "Mặc định (DeepSeek V4.1 Flash)"],
+    ["deepseek-flash", "DeepSeek V4.1 Flash — nhanh, rẻ, đọc được ảnh"],
+    ["deepseek-v4-pro", "DeepSeek V4 Pro — mạnh hơn, không đọc ảnh"],
+  ],
+  // DeepSeek chỉ phân biệt rõ high / max (thấp hơn high coi như high).
+  efforts: ["", "high", "max"],
+  xay(ctx) {
+    const k = ctx.khoaApi;
+    if (k?.ncc !== "deepseek" || !k.khoa) throw new Error("chưa có API key DeepSeek — Cài đặt → Kết nối AI → DeepSeek → nhập key");
+    const model = String(ctx.model || "deepseek-flash")
+      .trim()
+      .replace(/\[1m\]$/i, "");
+    // Model / mức nỗ lực đi qua biến môi trường (Claude Code đổi tên model của Anthropic sang model DeepSeek); "Plugin &
+    // kết nối" (chế độ auto cần model Claude để tự đánh giá) không áp cho DeepSeek.
+    const r = ENGINE.claude.xay({ ...ctx, model: "", effort: "", dungKetNoi: false, khoaApi: null });
+    const nha = path.join(ctx.thuMucApp, "deepseek-claude");
+    fs.mkdirSync(nha, { recursive: true });
+    r.env = {
+      ...(r.env || {}),
+      ANTHROPIC_BASE_URL: k.baseURL || URL_DEEPSEEK_ANTHROPIC,
+      ANTHROPIC_AUTH_TOKEN: k.khoa,
+      ANTHROPIC_MODEL: `${model}[1m]`,
+      ANTHROPIC_DEFAULT_OPUS_MODEL: `${model}[1m]`,
+      ANTHROPIC_DEFAULT_SONNET_MODEL: `${model}[1m]`,
+      ANTHROPIC_DEFAULT_HAIKU_MODEL: "deepseek-flash",
+      CLAUDE_CODE_SUBAGENT_MODEL: "deepseek-flash",
+      CLAUDE_CONFIG_DIR: nha,
+      CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: "1",
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      ...(ctx.effort ? { CLAUDE_CODE_EFFORT_LEVEL: ctx.effort === "max" ? "max" : "high" } : {}),
+    };
+    return r;
+  },
+  doc: (...a) => ENGINE.claude.doc(...a),
+};
+
 // agy: model + mức nỗ lực đã bị từ chối trong lần chạy này của app (khóa: "<tên model như trong cấu hình>\n<mức>", tên
 // model "" = model mặc định).
 const effortBiTuChoi = new Set();
 const TEN_NO_LUC = { low: "Thấp", medium: "Vừa", high: "Cao", xhigh: "Rất cao", max: "Tối đa" };
 
+// ketNoi: "goi" (gói tháng qua app) | "api" (API key) | "tu-dong" (API trước, hết thì gói tháng) — xem dinh-tuyen.js.
 const AI_MAC_DINH = {
-  claude: { ten: "Claude", engine: "claude", lenh: "", model: "", effort: "", thamSoThem: [] },
-  gemini: { ten: "Gemini", engine: "agy", lenh: "", model: "", effort: "", thamSoThem: [] },
-  gpt: { ten: "GPT", engine: "codex", lenh: "", model: "", effort: "", thamSoThem: [] },
+  claude: { ten: "Claude", engine: "claude", lenh: "", model: "", effort: "", thamSoThem: [], ketNoi: "goi" },
+  gemini: { ten: "Gemini", engine: "agy", lenh: "", model: "", effort: "", thamSoThem: [], ketNoi: "goi" },
+  gpt: { ten: "GPT", engine: "codex", lenh: "", model: "", effort: "", thamSoThem: [], ketNoi: "goi" },
+  deepseek: { ten: "DeepSeek", engine: "deepseek", lenh: "", model: "", effort: "", thamSoThem: [], ketNoi: "api" },
 };
 
 function engineCua(cauHinh) {
@@ -2077,7 +2160,7 @@ function hoiNgay(thamSo) {
   });
 }
 
-function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp, maYeuCau, thoiGianToiDaMs, motLan = false, onSuKien = () => {} }, phienBan = null) {
+function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp, maYeuCau, thoiGianToiDaMs, motLan = false, onSuKien = () => {}, khoaApi = null }, phienBan = null) {
   return new Promise((resolve) => {
     const maSach = String(maYeuCau || "").replace(/[^\w-]/g, "");
     if (maSach && huyTruoc.delete(maSach)) {
@@ -2121,7 +2204,10 @@ function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp,
       maYeuCau: ma,
       maChay: crypto.randomBytes(4).toString("hex"),
       thuMucTam,
+      thuMucApp,
       fileTam: [],
+      // { ncc, khoa, baseURL } khi lượt chạy bằng API key (dinh-tuyen.js); null = gói tháng.
+      khoaApi: khoaApi && typeof khoaApi === "object" && khoaApi.khoa ? khoaApi : null,
     };
     ctx.mcp = mayChuMcp(ctx, thuMucApp);
     let dung;
@@ -2162,9 +2248,16 @@ function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp,
         // giao diện đã đóng
       }
     };
-    const ketThuc = (kq) => {
+    const ketThuc = (kqGoc) => {
       if (xong) return;
       xong = true;
+      let kq = kqGoc;
+      // Chạy bằng API key mà lỗi do phía API (hết tiền, key sai, giới hạn…): nói đúng lý do (giaiThichLoi chỉ biết lỗi gói
+      // tháng — "chưa đăng nhập", "hết lượt dùng trong gói") và báo cho dinh-tuyen.js để chuyển sang gói tháng nếu được.
+      if (ctx.khoaApi && kq && !kq.ok && !kq.daDung) {
+        const loiApi = ketNoiApi.phanLoaiLoiCli(ctx.khoaApi.ncc, `${kq.chiTietLoi || ""}\n${tt.loi || ""}\n${tt.canhBao || ""}\n${stderr}`);
+        if (loiApi) kq = { ...kq, loiApi, text: `${tenAi}: ${loiApi.text}` };
+      }
       clearTimeout(hen);
       clearTimeout(henAnHan);
       dangChay.delete(ma);
@@ -2509,7 +2602,22 @@ async function kiemTraMayTinh() {
 // Thông tin cho giao diện: danh sách model / mức nỗ lực / lệnh cài đặt theo engine.
 function moTaEngine() {
   return Object.fromEntries(
-    Object.entries(ENGINE).map(([k, e]) => [k, { ten: e.ten, lenh: e.lenh, tenFileWindows: e.tenFileWindows, models: e.models, efforts: e.efforts, gioiHanPrompt: e.gioiHanPrompt || 0, khongMayTinh: !!e.khongMayTinh }]),
+    Object.entries(ENGINE).map(([k, e]) => [
+      k,
+      {
+        ten: e.ten,
+        lenh: e.lenh,
+        tenFileWindows: e.tenFileWindows,
+        models: e.models,
+        efforts: e.efforts,
+        gioiHanPrompt: e.gioiHanPrompt || 0,
+        khongMayTinh: !!e.khongMayTinh,
+        // Ultraconnector: nhà cung cấp API của công cụ (key nào dùng được), công cụ chỉ chạy bằng API key (DeepSeek).
+        ncc: ketNoiApi.NCC_CUA_ENGINE[k] || null,
+        chiApi: !!e.chiApi,
+        coDangNhap: !!e.dangNhap,
+      },
+    ]),
   );
 }
 

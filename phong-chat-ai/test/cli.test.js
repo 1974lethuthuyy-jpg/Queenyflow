@@ -994,7 +994,7 @@ test("Gợi ý file chạy trên Windows (nút Chọn file…) đúng với các
   // Gemini CLI chỉ cài bằng npm (không có gemini.exe); Codex cài bằng nút Cài đặt (npm) là codex.cmd.
   assert.deepEqual(
     Object.fromEntries(Object.entries(m).map(([k, e]) => [k, e.tenFileWindows])),
-    { claude: "claude.exe", codex: "codex.cmd hoặc codex.exe", "gemini-cli": "gemini.cmd", agy: "agy.exe" },
+    { claude: "claude.exe", codex: "codex.cmd hoặc codex.exe", "gemini-cli": "gemini.cmd", agy: "agy.exe", deepseek: "claude.exe" },
   );
   for (const [k, e] of Object.entries(cli.ENGINE)) {
     if (/^npm /.test(e.caiDat)) assert.match(e.tenFileWindows, new RegExp(`\\b${e.lenh}\\.cmd\\b`), `${k}: cài bằng npm thì có ${e.lenh}.cmd`);
