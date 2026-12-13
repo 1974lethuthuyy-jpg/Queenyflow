@@ -43,7 +43,7 @@ const { kiem, ket } = taoBaoCao();
   await w.click("#nut-ket-noi");
   await w.waitForSelector(".lop-phu .ket-noi", { state: "visible", timeout: 8000 });
   await w.waitForTimeout(600);
-  const the = (i) => `.ket-noi > .the-ai:nth-child(${i + 1})`;
+  const the = (i) => `.ket-noi .the-ai[data-ai="${["claude", "gemini", "gpt", "deepseek"][i]}"]`;
   const dsThe = await w.evaluate(() =>
     [...document.querySelectorAll(".ket-noi > .the-ai")].map((t) => ({
       ten: t.querySelector(".the-ai-ten .ten")?.textContent,

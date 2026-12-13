@@ -143,6 +143,7 @@
     for (const id of PCA.DS_AI) {
       const c = cd.ai[id];
       const the = el("div", `the-ai${tapTrung === id ? " tap-trung" : ""}`);
+      the.dataset.ai = id;
       const dsEngine = PCA.ENGINE_CHO_AI[id];
       the.innerHTML = `<div class="the-ai-dau">${PCA.avatar(id)}<div class="the-ai-ten"><div class="ten">${AI[id].ten}</div><div class="trang-thai">Đang kiểm tra…</div></div>
           <label class="cong-tac" title="Bật/tắt ${AI[id].ten}"><input type="checkbox" class="bat" ${c.batDau ? "checked" : ""}><span></span></label></div>
