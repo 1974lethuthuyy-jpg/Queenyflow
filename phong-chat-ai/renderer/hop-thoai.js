@@ -583,7 +583,7 @@
   PCA.moHopGiaoDien = () => PCA.moHop({ tieuDe: "Giao diện", noiDung: PCA.taoMucGiaoDien(), rong: 620 });
 
   // ---------------------------------------------------------------- Dịch & tóm tắt
-  const GOI_Y_MODEL_DICH = { claude: "haiku", gemini: "gemini-4-hydrogen", gpt: "gpt-6-luna" };
+  const GOI_Y_MODEL_DICH = { claude: "haiku", gemini: "gemini-4-hydrogen", gpt: "gpt-6-luna", deepseek: "deepseek-flash" };
   PCA.taoMucDich = () => {
     const d = PCA.duLieu.caiDat.dich;
     const nd = el("div", "hop-dich");
@@ -596,11 +596,11 @@
       const dsModel = [...new Set([...daCai, ...goiY.map((g) => g.ten || g)])];
       nd.innerHTML = `<div class="nhom-gd"><div class="nhan-gd">Dịch/tóm tắt bằng</div>
           <label class="hang-radio"><input type="radio" name="nguon" value="ollama" ${d.nguon === "ollama" ? "checked" : ""}> <b>Ollama trên máy</b> — chạy bằng GPU/CPU của bạn, không tốn lượt gói tháng, không gửi dữ liệu ra ngoài</label>
-          <label class="hang-radio"><input type="radio" name="nguon" value="ai" ${d.nguon === "ai" ? "checked" : ""}> <b>Một AI trong app</b> — không cần cài gì thêm, dùng gói tháng (tính vào hạn mức) <select class="d-ai">${PCA.DS_AI.map((x) => `<option value="${x}" ${d.ai === x ? "selected" : ""}>${AI[x].ten}</option>`).join("")}</select></label>
+          <label class="hang-radio"><input type="radio" name="nguon" value="ai" ${d.nguon === "ai" ? "checked" : ""}> <b>Một AI trong app</b> — không cần cài gì thêm, dùng chính kết nối của AI đó (tính vào hạn mức gói tháng hoặc tiền API) <select class="d-ai">${PCA.DS_AI.map((x) => `<option value="${x}" ${d.ai === x ? "selected" : ""}>${AI[x].ten}</option>`).join("")}</select></label>
           <label class="d-model-ai-nhan" ${d.nguon === "ai" ? "" : "hidden"}>Model dùng để dịch (để trống = model đang chat) <input class="d-model-ai" list="ds-model-dich" value="${maHoa(d.modelAi || "")}" placeholder="${GOI_Y_MODEL_DICH[d.ai] || ""}"><datalist id="ds-model-dich">${(PCA.engine[PCA.duLieu.caiDat.ai[d.ai]?.engine]?.models || [])
             .filter(([v]) => v)
             .map(([v, t]) => `<option value="${maHoa(v)}">${maHoa(t)}</option>`)
-            .join("")}</datalist><small class="chu-mo">Gợi ý model rẻ, nhanh: ${GOI_Y_MODEL_DICH[d.ai] || "(tùy AI)"} — đỡ tốn hạn mức 5 giờ / tuần.</small></label></div>
+            .join("")}</datalist><small class="chu-mo">Gợi ý model rẻ, nhanh: ${GOI_Y_MODEL_DICH[d.ai] || "(tùy AI)"} — đỡ tốn hạn mức gói tháng / tiền API.</small></label></div>
         <div class="khoi-cai-dat ollama-khoi" ${d.nguon === "ollama" ? "" : "hidden"}>
           <div class="hang-mt"><span>Ollama: ${ollama.chay ? `<b class="tot">đang chạy</b> ${maHoa(ollama.phienBan || "")}` : '<b class="loi">chưa chạy / chưa cài</b>'}</span><button type="button" class="nut-phu d-cai">Tải Ollama</button><button type="button" class="nut-phu d-kiem">Kiểm tra lại</button></div>
           <label>Model <select class="d-model">${dsModel.map((m) => `<option value="${maHoa(m)}" ${m === d.model ? "selected" : ""}>${maHoa(m)}${daCai.includes(m) ? " ✓ đã tải" : ""}${(() => {
@@ -747,9 +747,9 @@
       q(".tc-toc-do").value = toc;
       q(".tc-toc-do-nhan").hidden = q(".tc-che-do").value !== "thuc";
       q(".tc-gia-lap").value = tuyChonBat.giaLap || tuyChonBat.aiGiaLap || "claude";
-      q(".tc-model-gl").value = tuyChonBat.modelGiaLap || (q(".tc-gia-lap").value === "claude" ? "haiku" : "");
+      q(".tc-model-gl").value = tuyChonBat.modelGiaLap || PCA.MODEL_NHANH_GIA_LAP[q(".tc-gia-lap").value] || "";
       q(".tc-che-do").addEventListener("change", () => (q(".tc-toc-do-nhan").hidden = q(".tc-che-do").value !== "thuc"));
-      q(".tc-gia-lap").addEventListener("change", () => (q(".tc-model-gl").value = q(".tc-gia-lap").value === "claude" ? "haiku" : ""));
+      q(".tc-gia-lap").addEventListener("change", () => (q(".tc-model-gl").value = PCA.MODEL_NHANH_GIA_LAP[q(".tc-gia-lap").value] || ""));
       tomTatEl.querySelectorAll("select[data-nv]").forEach((s) =>
         s.addEventListener("change", () => {
           tuyChonBat.ai = { ...(tuyChonBat.ai || {}), [s.dataset.nv]: s.value };
@@ -815,7 +815,7 @@
         });
       } else {
         than.innerHTML = `<p class="chu-mo">Mô tả thế giới bạn muốn bằng tiếng Việt: các nhân vật AI là ai, ở đâu, có tiền/hóa đơn/việc làm gì, chuyện gì xảy ra theo thời gian, khi nào kết thúc… AI sẽ viết file kịch bản và app kiểm tra hợp lệ.</p>
-          <textarea class="mo-ta-kb" rows="7" placeholder="Ví dụ: 3 AI (Claude, Gemini, GPT) là 3 nhân viên của một công ty phần mềm nhỏ sắp hết tiền. Chủ công ty đi vắng 6 tháng. Mỗi tháng phải trả 50 USD tiền server và tìm khách hàng làm dự án để có tiền…"></textarea>
+          <textarea class="mo-ta-kb" rows="7" placeholder="Ví dụ: 4 AI (Claude, Gemini, GPT, DeepSeek) là 4 nhân viên của một công ty phần mềm nhỏ sắp hết tiền. Chủ công ty đi vắng 6 tháng. Mỗi tháng phải trả 50 USD tiền server và tìm khách hàng làm dự án để có tiền…"></textarea>
           <div class="hang-mt"><label>AI viết <select class="ai-viet">${PCA.DS_AI.map((x) => `<option value="${x}">${AI[x].ten}</option>`).join("")}</select></label><button type="button" class="nut-chinh nho nut-viet">Viết kịch bản</button><button type="button" class="nut-phu nut-luu-kb" ${kb?.ok && kb?.text ? "" : "hidden"}>💾 Lưu file .kichban.json</button></div>
           <pre class="tien-do-viet" hidden></pre>`;
         const nut = than.querySelector(".nut-viet");

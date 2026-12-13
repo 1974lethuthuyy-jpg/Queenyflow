@@ -17,7 +17,8 @@ const SO_MUC_TOI_DA = 5000; // kể cả thư mục và file rác: chặn zip d�
 const DUONG_DAN_TOI_DA = { kyTu: 1024, cap: 64 }; // đường dẫn trong gói: số ký tự, số cấp thư mục
 const DONG_BAT_TOI_DA = 8191; // cmd không chạy được dòng dài hơn (kể cả sau khi mở rộng %BIẾN%)
 const SO_CANH_BAO_MOI_LOAI = 8;
-const AI_HOP_LE = ["claude", "gemini", "gpt"];
+const AI_HOP_LE = ["claude", "gemini", "gpt", "deepseek"]; // như mo-phong/kich-ban.js (file này không require nó lúc nạp)
+const AI_LIET_KE = `${AI_HOP_LE.slice(0, -1).join(", ")} hoặc ${AI_HOP_LE.at(-1)}`; // "claude, gemini, gpt hoặc deepseek"
 const RE_ID = /^[a-z0-9-]+$/; // id nhân vật
 const RE_ID_MAY = /^[A-Za-z0-9][A-Za-z0-9._-]{0,47}$/; // id máy (như mo-phong/kich-ban.js) — dùng được làm tên thư mục
 const RE_TEN_KICH_BAN = /^(kich-ban\.json|.+\.kichban\.json)$/i;
@@ -669,14 +670,14 @@ function ganCo(kq, co, giaTriGoc) {
       const m = /^([^=\s]+)=(.*)$/.exec(cap);
       const id = m?.[1].toLowerCase();
       if (!m || !RE_ID.test(id) || !chuanAi(m[2])) {
-        kq.loi.push(`--ai: "${cap}" phải có dạng <id nhân vật>=claude|gemini|gpt (ví dụ neon7=claude).`);
+        kq.loi.push(`--ai: "${cap}" phải có dạng <id nhân vật>=${AI_HOP_LE.join("|")} (ví dụ neon7=claude).`);
       } else {
         kq.tuyChon.ai = { ...kq.tuyChon.ai, [id]: chuanAi(m[2]) };
       }
     }
   } else if (co === "gia-lap") {
     if (chuanAi(giaTri)) kq.tuyChon.aiGiaLap = chuanAi(giaTri);
-    else kq.loi.push(`--gia-lap phải là claude, gemini hoặc gpt (đang là "${giaTri}").`);
+    else kq.loi.push(`--gia-lap phải là ${AI_LIET_KE} (đang là "${giaTri}").`);
   }
 }
 
@@ -979,12 +980,12 @@ function coTuTuyChon(tc) {
   }
   const ai = Object.entries(tc.ai && typeof tc.ai === "object" ? tc.ai : {}).filter(([, v]) => coGiaTri(v));
   for (const [id, v] of ai) {
-    if (!RE_ID.test(id) || !chuanAi(v)) throw new Error(`taoBat: ai.${id} = "${v}" không hợp lệ (claude, gemini hoặc gpt).`);
+    if (!RE_ID.test(id) || !chuanAi(v)) throw new Error(`taoBat: ai.${id} = "${v}" không hợp lệ (${AI_LIET_KE}).`);
   }
   if (ai.length) co.push(`--ai=${ai.map(([id, v]) => `${id}=${chuanAi(v)}`).join(",")}`);
   const giaLap = tc.aiGiaLap ?? tc.giaLap;
   if (coGiaTri(giaLap)) {
-    if (!chuanAi(giaLap)) throw new Error(`taoBat: aiGiaLap phải là claude, gemini hoặc gpt (đang là "${giaLap}").`);
+    if (!chuanAi(giaLap)) throw new Error(`taoBat: aiGiaLap phải là ${AI_LIET_KE} (đang là "${giaLap}").`);
     co.push(`--gia-lap=${chuanAi(giaLap)}`);
   }
   return co;

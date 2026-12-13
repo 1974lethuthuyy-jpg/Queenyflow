@@ -42,3 +42,11 @@ test("Các khối cũ vẫn như trước: code, tiêu đề, danh sách, trích
   assert.equal(md.render("> dòng 1\n> **dòng 2**\nsau"), "<blockquote>dòng 1<br><strong>dòng 2</strong></blockquote><p>sau</p>");
   assert.match(md.render("hỏi @claude nhé"), /<span class="nhac nhac-claude">@claude<\/span>/);
 });
+
+test("@nhắc DeepSeek: @deepseek tô màu như các AI khác (cả khi viết hoa); chữ dính liền hay e-mail thì không", () => {
+  assert.equal(md.render("hỏi @deepseek nhé"), '<p>hỏi <span class="nhac nhac-deepseek">@deepseek</span> nhé</p>');
+  assert.match(md.render("(@DeepSeek)"), /\(<span class="nhac nhac-deepseek">@DeepSeek<\/span>\)/);
+  assert.match(md.render("@claude và @deepseek, @all"), /nhac-claude.*nhac-deepseek.*nhac-all/);
+  assert.doesNotMatch(md.render("@deepseeker"), /nhac-/);
+  assert.doesNotMatch(md.render("ai@deepseek.com"), /nhac-/);
+});

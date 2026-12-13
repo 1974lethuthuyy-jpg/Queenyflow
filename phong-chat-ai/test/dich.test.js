@@ -460,7 +460,7 @@ test("taiModel: tiến độ % gộp mọi lớp, trạng thái tiếng Việt; 
 
 // ---------------------------------------------------------------- nguồn "ai"
 
-test('chay nguồn "ai": gọi goiAiCli với prompt tiếng Anh, chuyển chữ đang viết, nguồn "Gemini (gói tháng)"', async () => {
+test('chay nguồn "ai": gọi goiAiCli với prompt tiếng Anh, chuyển chữ đang viết, nguồn "Gemini (AI trong app)"', async () => {
   const goi = [];
   const goiAiCli = async ({ id, prompt, onChu }) => {
     goi.push({ id, prompt });
@@ -474,7 +474,7 @@ test('chay nguồn "ai": gọi goiAiCli với prompt tiếng Anh, chuyển chữ
   const kq = await dich.chay({ ma: "a1", loai: "dich", text: "Hello world.", cauHinh: { nguon: "ai", ai: "gemini" }, goiAiCli, onChu: (t) => chu.push(t) });
   assert.equal(kq.ok, true, kq.loi);
   assert.equal(kq.text, "Xin chào thế giới.");
-  assert.equal(kq.nguon, "Gemini (gói tháng)");
+  assert.equal(kq.nguon, "Gemini (AI trong app)");
   await ngu(40);
   assert.deepEqual(chu, ["Xin", "Xin chào"]);
   assert.equal(goi.length, 1);
@@ -490,7 +490,22 @@ test('chay nguồn "ai": gọi goiAiCli với prompt tiếng Anh, chuyển chữ
     goiAiCli: async ({ id, prompt }) => ({ ok: true, text: `${id}|${prompt.includes("x = 1")}` }),
   });
   assert.equal(kq2.text, "claude|true");
-  assert.equal(kq2.nguon, "Claude (gói tháng)");
+  assert.equal(kq2.nguon, "Claude (AI trong app)");
+});
+
+test('chay nguồn "ai": DeepSeek là AI dịch hợp lệ (không bị đổi về Claude), lỗi không trả lời mang tên DeepSeek', async () => {
+  const kq = await dich.chay({
+    loai: "dich",
+    text: "Hello world.",
+    cauHinh: { nguon: "ai", ai: "deepseek" },
+    goiAiCli: async ({ id }) => ({ ok: true, text: `${id}: Xin chào thế giới.` }),
+  });
+  assert.equal(kq.ok, true, kq.loi);
+  assert.equal(kq.text, "deepseek: Xin chào thế giới.");
+  assert.equal(kq.nguon, "DeepSeek (AI trong app)");
+  const loi = await dich.chay({ loai: "dich", text: "Hello world.", cauHinh: { nguon: "ai", ai: "deepseek" }, goiAiCli: async () => ({ ok: false }) });
+  assert.equal(loi.ok, false);
+  assert.equal(loi.loi, "DeepSeek không trả lời được.");
 });
 
 test('chay nguồn "ai": lỗi CLI, thiếu goiAiCli, hủy khi đang chờ CLI', async () => {

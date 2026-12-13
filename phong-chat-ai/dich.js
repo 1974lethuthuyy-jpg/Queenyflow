@@ -9,7 +9,7 @@ const https = require("node:https");
 const DIA_CHI_MAC_DINH = "http://127.0.0.1:11434";
 const MODEL_MAC_DINH = "qwen3:8b";
 const LOAI_VIEC = ["dich", "tom-tat", "giai-thich-code"];
-const TEN_AI = { claude: "Claude", gemini: "Gemini", gpt: "GPT" };
+const TEN_AI = { claude: "Claude", gemini: "Gemini", gpt: "GPT", deepseek: "DeepSeek" };
 
 /** Độ dài tối đa (ký tự) của một khối gửi cho Ollama. */
 const KHOI_TOI_DA = 5000;
@@ -995,7 +995,7 @@ const soDuong = (x, macDinh) => (Number(x) > 0 && Number.isFinite(Number(x)) ? N
  * @param {string} p.ma mã việc (để hủy bằng huy(ma))
  * @param {"dich"|"tom-tat"|"giai-thich-code"} p.loai
  * @param {string} p.text
- * @param {{ nguon?: "ollama"|"ai", diaChi?: string, model?: string, ai?: "claude"|"gemini"|"gpt", dichTrongCode?: boolean, ngonNguCode?: string }} [p.cauHinh]
+ * @param {{ nguon?: "ollama"|"ai", diaChi?: string, model?: string, ai?: "claude"|"gemini"|"gpt"|"deepseek", dichTrongCode?: boolean, ngonNguCode?: string }} [p.cauHinh]
  * @param {(yc: { id: string, prompt: string, onChu: (t: string) => void, signal: AbortSignal }) => Promise<{ ok: boolean, text: string }>} [p.goiAiCli]
  * @param {(textSoFar: string) => void} [p.onChu]
  * @param {number} [p.choPhanHoiMs] Ollama: chờ byte đầu tiên tối đa bao lâu (mặc định CHO_PHAN_HOI_MS = 5 phút — gồm cả lúc nạp model)
@@ -1010,7 +1010,8 @@ async function chay({ ma, loai, text, cauHinh, goiAiCli, onChu, choPhanHoiMs, ch
   const ch = chuanHoaCauHinh(cauHinh);
   ch.choDauMs = soDuong(choPhanHoiMs, CHO_PHAN_HOI_MS);
   ch.choMs = soDuong(choImLangMs, CHO_IM_LANG_MS);
-  const nguon = ch.nguon === "ai" ? `${TEN_AI[ch.ai]} (gói tháng)` : `Ollama · ${ch.model}`;
+  // AI trong app có thể chạy bằng gói tháng hoặc API key (DeepSeek luôn bằng API key): nhãn nguồn không nói cách trả tiền.
+  const nguon = ch.nguon === "ai" ? `${TEN_AI[ch.ai]} (AI trong app)` : `Ollama · ${ch.model}`;
   const phat = taoBoPhat(onChu, ac.signal);
   const that = (them) => ({ ok: false, text: "", nguon, loi: "", daHuy: false, ...them });
   const daHuy = () => that({ daHuy: true, loi: "Đã hủy.", text: phat.moiNhat() });

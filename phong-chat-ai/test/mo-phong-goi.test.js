@@ -320,6 +320,26 @@ test("phanTichBat: giá trị sai → loi; không có --mo-phong → ok=false", 
   assert.equal(phanTichBat(undefined).ok, false);
 });
 
+test("DeepSeek: --ai / --gia-lap / taoBat nhận deepseek; lỗi liệt kê đủ 4 AI", () => {
+  const kq = phanTichThamSo(["app", "--mo-phong", "a.kichban.json", "--ai", "neon7=DeepSeek,neon8=gpt", "--gia-lap", "deepseek"]);
+  assert.equal(kq.ok, true, kq.loi.join("; "));
+  assert.deepEqual(kq.tuyChon, { ai: { neon7: "deepseek", neon8: "gpt" }, aiGiaLap: "deepseek" });
+  // argv bị Chromium xếp lại: giá trị rời "deepseek" vẫn ghép đúng vào --gia-lap.
+  const xepLai = phanTichThamSo(["app", "--mo-phong", "--gia-lap", "a.kichban.json", "deepseek"]);
+  assert.equal(xepLai.tuyChon.aiGiaLap, "deepseek");
+  const sai = phanTichThamSo(["app", "--mo-phong", "a.kichban.json", "--ai", "neon7=mistral", "--gia-lap", "mistral"]);
+  assert.equal(sai.ok, false);
+  assert.deepEqual(sai.loi, [
+    '--ai: "neon7=mistral" phải có dạng <id nhân vật>=claude|gemini|gpt|deepseek (ví dụ neon7=claude).',
+    '--gia-lap phải là claude, gemini, gpt hoặc deepseek (đang là "mistral").',
+  ]);
+  const bat = taoBat({ duongDanKichBan: "a.kichban.json", tuyChon: { ai: { neon7: "deepseek" }, aiGiaLap: "deepseek" } });
+  assert.match(bat, /--ai=neon7=deepseek --gia-lap=deepseek/);
+  assert.deepEqual(phanTichBat(bat).tuyChon, { ai: { neon7: "deepseek" }, aiGiaLap: "deepseek" });
+  assert.throws(() => taoBat({ duongDanKichBan: "a.json", tuyChon: { aiGiaLap: "mistral" } }), /aiGiaLap phải là claude, gemini, gpt hoặc deepseek/);
+  assert.throws(() => taoBat({ duongDanKichBan: "a.json", tuyChon: { ai: { neon7: "mistral" } } }), /\(claude, gemini, gpt hoặc deepseek\)/);
+});
+
 test("phanTichThamSo: dạng cách, dạng =, argv bị Chromium xếp lại, file đứng riêng, cờ lạ bỏ qua", () => {
   const thuong = phanTichThamSo(["C:\\PCA\\Phong chat AI.exe", "--mo-phong", "C:\\K\\a.kichban.json", "--chay", "--thoi-gian", "thuc", "--toc-do", "60", "--ai", "neon7=claude,neon8=gemini", "--gia-lap", "gpt"]);
   const mong = { chay: true, cheDo: "thuc", tocDo: 60, ai: { neon7: "claude", neon8: "gemini" }, aiGiaLap: "gpt" };

@@ -3,7 +3,10 @@
 const { docKhoangThoiGian, docThoiDiem, BAT_DAU_MAC_DINH } = require("./thoi-gian");
 
 const DINH_DANG = "kich-ban-mo-phong/1";
-const AI_HOP_LE = ["claude", "gemini", "gpt"];
+const AI_HOP_LE = ["claude", "gemini", "gpt", "deepseek"];
+// Nhân vật không ghi aiGoiY: xoay vòng 3 AI gốc như các bản trước. Không xoay theo AI_HOP_LE — thêm AI mới vào đó sẽ đổi
+// "bộ não" của nhân vật thứ 4 trở đi trong mọi kịch bản cũ.
+const AI_XOAY_MAC_DINH = ["claude", "gemini", "gpt"];
 const SO_NHAN_VAT_TOI_DA = 6;
 const LOAI_SU_KIEN = ["email", "kenh", "tep", "tien", "thong-bao", "viec", "nhan-vat-roi", "ket-thuc"];
 const LOAI_KIEM_TRA = ["chap-nhan", "tep-chua", "ai"];
@@ -412,7 +415,7 @@ function chuanHoaMotNhanVat(bk, nv, i, duong, ctx) {
   }
   bk.id(id, noi(duong, "id"), RE_ID_NHAN_VAT, daCoId, MO_TA_ID_NHAN_VAT);
   const aiCu = ctx.laAiChinh && typeof nv.ai === "string" && nv.aiGoiY === undefined ? { aiGoiY: nv.ai } : {};
-  const aiGoiY = bk.lua({ ...nv, ...aiCu }, "aiGoiY", duong, AI_HOP_LE, AI_HOP_LE[i % AI_HOP_LE.length]);
+  const aiGoiY = bk.lua({ ...nv, ...aiCu }, "aiGoiY", duong, AI_HOP_LE, AI_XOAY_MAC_DINH[i % AI_XOAY_MAC_DINH.length]);
   let mayId = bk.chuoiHoacMacDinh(nv, "may", duong, dsMay[0].id);
   let may = timMay(dsMay, mayId);
   if (!may) {
@@ -832,6 +835,7 @@ function kiemTraKichBan(obj) {
 module.exports = {
   DINH_DANG,
   AI_HOP_LE,
+  AI_XOAY_MAC_DINH,
   SO_NHAN_VAT_TOI_DA,
   LOAI_SU_KIEN,
   LOAI_KIEM_TRA,

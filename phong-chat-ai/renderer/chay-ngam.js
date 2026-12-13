@@ -8,7 +8,7 @@
   // Trùng build.appId trong package.json: lối tắt Start/Desktop do bộ cài tạo mang đúng mã này, nên thông báo Windows
   // (toast) hiện đúng tên + biểu tượng app và app đang chạy gộp chung nút với lối tắt đã ghim trên thanh tác vụ.
   const APP_USER_MODEL_ID = "vn.queenyflow.xomtroai";
-  const TEN_AI = { claude: "Claude", gemini: "Gemini", gpt: "GPT" };
+  const TEN_AI = { claude: "Claude", gemini: "Gemini", gpt: "GPT", deepseek: "DeepSeek" };
   // caiDat.* của tính năng: bấm ✕ thì ẩn xuống khay, thông báo khi app đang ẩn, mở cùng Windows, đã báo "vẫn chạy ngầm".
   const MAC_DINH = { chayNgam: true, thongBaoKhiAn: true, moCungWindows: false, daBaoChayNgam: false };
   const KHOANG_THONG_BAO_MS = 10_000; // mỗi phòng tối đa một thông báo trong khoảng này

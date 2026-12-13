@@ -61,7 +61,7 @@
 
   function timNhac(text, phong, boQua) {
     const ds = new Set();
-    const re = /(^|[^\w@])@(claude|gemini|gpt|chatgpt|codex|all|tatca)\b/gi;
+    const re = /(^|[^\w@])@(claude|gemini|gpt|chatgpt|codex|deepseek|all|tatca)\b/gi;
     let m;
     while ((m = re.exec(text))) {
       let t = m[2].toLowerCase();
@@ -81,6 +81,15 @@
   function dongLichSu(t, tenNguoi) {
     const ten = t.tu === "nguoi" ? tenNguoi : AI[t.tu]?.ten ?? t.tu;
     return `[${ten}]: ${String(t.text).slice(0, 4000)}${tomTatBuoc(t)}`;
+  }
+
+  // Các AI khác trong phòng nhóm để nhắc trong lời nhắn: "@gemini", "@gemini or @gpt", "@gemini, @gpt or @deepseek"
+  // ("" khi phòng chỉ có mình AI này).
+  function dsNhacKhac(p, id) {
+    const ds = PCA.aiTrongPhong(p)
+      .filter((x) => x !== id)
+      .map((x) => `@${x}`);
+    return ds.length > 1 ? `${ds.slice(0, -1).join(", ")} or ${ds.at(-1)}` : ds.join("");
   }
 
   function boiCanh(p, id) {
@@ -105,13 +114,14 @@
         );
       if (p.chiaAgent)
         dong.push(
-          `The user has explicitly opted in to multi-agent work in this room: when a task has independent parts, split them across parallel sub-agents (Claude: the Agent tool, or the Workflow tool for larger orchestrations; Codex: spawn_agent; Antigravity: subagents), give each a clear self-contained brief, then merge and double-check their results before answering. ${gioiHanAgent.cauNhacAgent(gioiHanAgent.gioiHanPhong(p))} Small or sequential tasks: just do them yourself.`,
+          `The user has explicitly opted in to multi-agent work in this room: when a task has independent parts, split them across parallel sub-agents (Claude: the Agent tool, or the Workflow tool for larger orchestrations; DeepSeek: the Agent tool; Codex: spawn_agent; Antigravity: subagents), give each a clear self-contained brief, then merge and double-check their results before answering. ${gioiHanAgent.cauNhacAgent(gioiHanAgent.gioiHanPhong(p))} Small or sequential tasks: just do them yourself.`,
         );
     }
     dong.push("Rules:");
     dong.push("- Reply in the language the user writes in (usually Vietnamese). Be natural and reasonably concise, like a chat message. Use Markdown when it helps.");
     dong.push("- Speak only for yourself. Never write lines for other participants and never start your reply with your own name.");
-    if (!p.rieng) dong.push("- To ask another AI for input, mention it with @claude, @gemini or @gpt — only when genuinely useful, never yourself. Other AIs may work in the same folder: don't undo their work without saying so.");
+    const nhacKhac = p.rieng ? "" : dsNhacKhac(p, id);
+    if (nhacKhac) dong.push(`- To ask another AI for input, mention it with ${nhacKhac} — only when genuinely useful, never yourself. Other AIs may work in the same folder: don't undo their work without saying so.`);
     if (quyen !== "chat") dong.push("- When you used tools, end with a short summary of what you did (files changed, commands run, results).");
     dong.push("- Only do irreversible things (deleting data, sending messages, purchases, publishing) when the user clearly asked for them.");
     return { dong, tenNguoi };
@@ -881,7 +891,15 @@
         <label>Mức nỗ lực (suy nghĩ)<select class="pm-effort">${(eng.efforts || [""]).map((v) => `<option value="${v}">${TEN_EFFORT[v] || v}${v && v !== "ultracode" ? ` (${v})` : ""}</option>`).join("")}</select></label>
         <p class="pm-ghi pm-ultracode" hidden>🧩 ${maHoa(PCA.GHI_ULTRACODE)}</p>
         ${p && !p.rieng ? `<label class="hang-bat"><input type="checkbox" class="pm-co-mat" ${p.thanhVien?.[id] === false ? "" : "checked"}> Có mặt trong phòng này</label>` : ""}
-        <p class="pm-ghi">${id === "claude" ? "Fable 5.2 (mạnh nhất): gói Max/Ultra được dùng tới 50% hạn mức tuần, quá thì tính vào usage credits; gói Pro luôn tính vào usage credits (tốn thêm tiền)." : id === "gemini" && cd.engine === "agy" ? "Gemini chạy lần lượt từng lượt (tránh lỗi của Antigravity)." : ""}</p>
+        <p class="pm-ghi">${
+          id === "claude"
+            ? "Fable 5.2 (mạnh nhất): gói Max/Ultra được dùng tới 50% hạn mức tuần, quá thì tính vào usage credits; gói Pro luôn tính vào usage credits (tốn thêm tiền)."
+            : id === "gemini" && cd.engine === "agy"
+              ? "Gemini chạy lần lượt từng lượt (tránh lỗi của Antigravity)."
+              : id === "deepseek"
+                ? "DeepSeek trả tiền theo lượng dùng bằng API key DeepSeek; phòng có công cụ chạy trong Claude Code."
+                : ""
+        }</p>
         <button type="button" class="nut-phu pm-nang-cao">Kết nối & cài đặt nâng cao…</button>`;
       const chonModel = hop.querySelector(".pm-model");
       const oKhac = hop.querySelector(".pm-model-khac");
@@ -956,8 +974,8 @@
       ca.closest("label").title = chat
         ? "Chọn mức quyền cao hơn 'Chỉ trò chuyện' để AI chia việc cho agent con"
         : ca.indeterminate
-          ? "Claude đang ở mức Ultracode nên trong phòng này Claude LUÔN được chia việc cho nhiều agent (Workflow), kể cả khi ô này tắt.\nĐổi nỗ lực của Claude khỏi Ultracode nếu không muốn. Bật ô này để GPT / Gemini cũng được chia agent.\nSố agent chạy cùng lúc: nút Agents → mục Giới hạn song song (cuối bảng)."
-          : `Cho phép AI chia việc ra nhiều agent con chạy song song (Claude Agent/Workflow, Codex spawn_agent, Antigravity subagent)\nSố agent chạy cùng lúc: nút Agents → mục Giới hạn song song (cuối bảng).${ucClaude ? "\nClaude đang ở mức Ultracode: luôn được chia agent." : ""}`;
+          ? "Claude đang ở mức Ultracode nên trong phòng này Claude LUÔN được chia việc cho nhiều agent (Workflow), kể cả khi ô này tắt.\nĐổi nỗ lực của Claude khỏi Ultracode nếu không muốn. Bật ô này để GPT / Gemini / DeepSeek cũng được chia agent.\nSố agent chạy cùng lúc: nút Agents → mục Giới hạn song song (cuối bảng)."
+          : `Cho phép AI chia việc ra nhiều agent con chạy song song (Claude Agent/Workflow, DeepSeek Agent, Codex spawn_agent, Antigravity subagent)\nSố agent chạy cùng lúc: nút Agents → mục Giới hạn song song (cuối bảng).${ucClaude ? "\nClaude đang ở mức Ultracode: luôn được chia agent." : ""}`;
       const kn = this.e["bat-ket-noi"];
       const toan = p.quyen === "toan";
       kn.checked = toan || !!p.dungKetNoi;
@@ -1151,7 +1169,7 @@
       } else {
         const bayGio = new Date().getHours();
         const buoi = bayGio < 5 ? "buổi tối" : bayGio < 11 ? "buổi sáng" : bayGio < 13 ? "buổi trưa" : bayGio < 18 ? "buổi chiều" : "buổi tối";
-        chao.innerHTML = `<div class="chao-logo"><img src="logo.svg" width="44" height="44" alt="" aria-hidden="true" /></div><h1>Chào ${buoi}, ${maHoa(cd.tenNguoiDung || "bạn")}</h1><p>Ba AI cùng một phòng. Gõ <b>@claude</b>, <b>@gemini</b>, <b>@gpt</b> để gọi riêng, hoặc <b>@all</b> để hỏi cả nhóm. Chọn <b>thư mục</b> và <b>mức quyền</b> ở hàng dưới ô soạn để các AI làm việc thật trên máy.</p>`;
+        chao.innerHTML = `<div class="chao-logo"><img src="logo.svg" width="44" height="44" alt="" aria-hidden="true" /></div><h1>Chào ${buoi}, ${maHoa(cd.tenNguoiDung || "bạn")}</h1><p>Bốn AI cùng một phòng. Gõ <b>@claude</b>, <b>@gemini</b>, <b>@gpt</b>, <b>@deepseek</b> để gọi riêng, hoặc <b>@all</b> để hỏi cả nhóm. Chọn <b>thư mục</b> và <b>mức quyền</b> ở hàng dưới ô soạn để các AI làm việc thật trên máy.</p>`;
         const the = el("div", "chao-ai");
         for (const id of PCA.DS_AI) {
           const bat = cd.ai[id]?.batDau;
@@ -1873,4 +1891,5 @@
 
   PCA.lop.KhungChat = KhungChat;
   PCA.taoPromptChat = taoPrompt; // cho kiểm thử
+  PCA.timNhac = timNhac; // cho kiểm thử
 })();

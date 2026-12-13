@@ -6,7 +6,7 @@
   const { el, maHoa } = PCA;
 
   const MO_TA_KET_NOI = () =>
-    `App dùng công cụ chính chủ của từng hãng, đăng nhập bằng <b>tài khoản gói tháng</b> — không cần API key. Bấm <b>Cài đặt</b> → <b>Đăng nhập</b> → <b>Thử kết nối</b>; ${
+    `App kết nối qua công cụ chính chủ của từng hãng, bằng <b>tài khoản gói tháng</b> hoặc <b>API key</b> (DeepSeek chạy qua Claude Code bằng API key DeepSeek). Bấm <b>Cài đặt</b> → <b>Đăng nhập</b> (hoặc nhập API key) → <b>Thử kết nối</b>; ${
       window.api.nenTang === "win32" ? "cài xong không cần mở lại app — app tự tìm công cụ ở chỗ bộ cài đặt nó." : "cài xong nếu vẫn chưa thấy, hãy tắt hẳn app rồi mở lại."
     }`;
   const MO_TA_DICH =
@@ -60,8 +60,8 @@
       "div",
       "cd-gioi-thieu",
       `<div class="gt-dau"><span class="gt-logo" aria-hidden="true"></span><div><div class="gt-ten">Xóm Trọ AI</div><div class="gt-ban chu-mo">Phiên bản …</div></div></div>
-      <p>Chat nhóm với Claude, Gemini và GPT qua công cụ chính chủ của từng hãng, đăng nhập bằng tài khoản gói tháng của bạn.</p>
-      <p class="chu-mo">Không liên kết với Anthropic, Google hay OpenAI. Claude, Gemini, GPT là tên sản phẩm của các hãng tương ứng.</p>
+      <p>Chat nhóm với Claude, Gemini, GPT và DeepSeek qua công cụ chính chủ của từng hãng (DeepSeek chạy qua Claude Code), bằng tài khoản gói tháng hoặc API key của bạn.</p>
+      <p class="chu-mo">Không liên kết với Anthropic, Google, OpenAI hay DeepSeek. Claude, Gemini, GPT, DeepSeek là tên sản phẩm của các hãng tương ứng.</p>
       <h3>Mã nguồn mở dùng trong app</h3>
       <ul class="gt-cong">
         <li><b>Source Serif 4</b> © Adobe — phông chữ tin AI · SIL Open Font License 1.1</li>
