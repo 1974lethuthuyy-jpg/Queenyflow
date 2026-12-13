@@ -2459,13 +2459,19 @@ function hoiNgayThat({ id, cauHinh, phong = {}, phien = null, prompt, thuMucApp,
       // Chỉ xét lỗi CUỐI của chính công cụ (không quét cả stderr: nhật ký máy chủ MCP của người dùng hay có "401" của
       // dịch vụ khác). Chưa có lỗi có cấu trúc thì mới xét vài dòng stderr cuối, bỏ dòng nhật ký MCP.
       if (ctx.khoaApi && kq && !kq.ok && !kq.daDung) {
-        const coCauTruc = [kq.chiTietLoi, tt.loi, tt.canhBao].filter(Boolean).join("\n");
+        // Lỗi có cấu trúc của công cụ (sự kiện lỗi / cảnh báo cuối); kq.chiTietLoi KHÔNG tính vào đây — ở đường thoát mã
+        // lỗi nó là phần ĐẦU stderr thô (có thể chỉ là nhật ký MCP, còn lỗi thật nằm cuối). Không xếp loại được thì xét
+        // các dòng stderr cuối (đã bỏ dòng nhật ký MCP).
+        const coCauTruc = [tt.loi, tt.canhBao].filter(Boolean).join("\n");
         const duoiStderr = String(stderr)
           .split(/\r?\n/)
           .filter((d) => d.trim() && !/\bMCP\b|mcp[_-]?(server|client)|rmcp|\bplaywright\b|windows-mcp/i.test(d))
           .slice(-12)
           .join("\n");
-        const loiApi = ketNoiApi.phanLoaiLoiCli(ctx.khoaApi.ncc, coCauTruc || duoiStderr);
+        // Chữ lỗi chung chung do app tự đặt (không phải lời của công cụ): coi như chưa có lỗi có cấu trúc.
+        const chung = /^(?:Lỗi|Lượt làm việc thất bại|Antigravity CLI bị dừng giữa chừng\.|Antigravity CLI hết giờ mà chưa trả lời\.)$/;
+        const xetStderr = !coCauTruc || chung.test(String(tt.loi || "").trim());
+        const loiApi = (coCauTruc && ketNoiApi.phanLoaiLoiCli(ctx.khoaApi.ncc, coCauTruc)) || (xetStderr ? ketNoiApi.phanLoaiLoiCli(ctx.khoaApi.ncc, duoiStderr) : null);
         if (loiApi) kq = { ...kq, loiApi, text: `${tenAi}: ${loiApi.text}` };
       }
       // Lượt đã dùng công cụ (đọc / sửa file, chạy lệnh…): dinh-tuyen.js không chạy lại cả lượt bằng gói tháng ở ✏️ / ⚡.

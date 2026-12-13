@@ -304,6 +304,10 @@ test("phanLoaiLoi: mã lỗi chuẩn của từng hãng; phanLoaiLoiCli: chữ l
   assert.equal(pl("google", { status: 403, message: '{"error":{"status":"PERMISSION_DENIED"}}' }), "khoa-sai");
   assert.equal(pl("deepseek", { status: 503 }), "qua-tai");
   assert.equal(pl("deepseek", { message: "fetch failed", cause: { code: "ENOTFOUND" } }), "mang");
+  // fetch của Electron (máy dùng proxy hệ thống): lỗi mạng của Chromium, SDK Gemini không bọc lại.
+  assert.equal(pl("google", new Error("net::ERR_NAME_NOT_RESOLVED")), "mang");
+  assert.equal(pl("deepseek", new Error("net::ERR_PROXY_CONNECTION_FAILED")), "mang");
+  assert.notEqual(pl("google", new Error("net::ERR_CERT_AUTHORITY_INVALID")), "mang", "lỗi chứng chỉ không phải mất mạng");
   assert.equal(api.phanLoaiLoi("anthropic", { name: "AbortError" }).loai, "dung");
   assert.equal(api.phanLoaiLoiCli("anthropic", "API Error: Credit balance is too low")?.ma, "het-tien");
   assert.equal(api.phanLoaiLoiCli("openai", "Quota exceeded. Check your plan and billing details.")?.ma, "het-tien");

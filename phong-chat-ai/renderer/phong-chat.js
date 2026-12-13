@@ -128,8 +128,10 @@
       if (p.mayTinh?.manHinh && coMayTinh) dong.push(`You also have Windows desktop-control tools (MCP server "${tenMcp["man-hinh"]}", Windows-MCP): screenshots, mouse, keyboard, launching apps.`);
       // Chạy với cấu hình riêng của app (DeepSeek; Gemini CLI bằng API key): plugin / MCP / kết nối của người dùng KHÔNG có.
       const cauHinhRieng = !!eng.cauHinhRieng || (cdAi.engine === "gemini-cli" && (cdAi.ketNoi === "api" || cdAi.ketNoi === "tu-dong"));
-      if (cauHinhRieng && quyen !== "doc")
-        dong.push("Only the project's own config in the working folder applies to you; the user's personal plugins, MCP servers and connected accounts are not loaded in this run.");
+      if (cauHinhRieng)
+        dong.push(
+          `Only the project's own config in the working folder applies to you${quyen === "doc" ? " (read-only use)" : ""}; the user's personal skills, plugins, MCP servers and connected accounts are not loaded in this run.`,
+        );
       else if (quyen === "toan" || (quyen === "sua" && p.dungKetNoi) || quyen === "doc")
         dong.push(
           quyen === "doc"
@@ -201,26 +203,29 @@
     const cd = PCA.duLieu.caiDat.ai[id] || {};
     return !!PCA.engine[cd.engine]?.chiApi || cd.ketNoi === "api" || cd.ketNoi === "tu-dong";
   }
-  // Cửa sổ lịch sử trượt theo BẬC 20 tin (không trượt từng tin): phần đầu giữ nguyên nhiều lượt liền nên cache của Claude
-  // API còn dùng được; tối đa 60 tin / 90.000 ký tự. Tin quá dài (hiếm) thì cắt theo ký tự từ cuối như trước.
+  // Cửa sổ lịch sử tối đa 60 tin / 90.000 ký tự, trượt theo BẬC (không trượt từng tin) để phần đầu giữ nguyên nhiều lượt
+  // liền — cache của Claude API còn dùng được: giới hạn số tin trượt bậc 20 tin; giới hạn ký tự (tin dài) trượt bậc 4 tin,
+  // bỏ đúng phần cũ cần bỏ (không bỏ cả 20 tin). Luôn giữ ít nhất tin cuối.
   const BAC_LICH_SU = 20;
+  const BAC_KY_TU = 4;
+  function cuaSoLichSu(tat, toiDaTin = 60, toiDaKyTu = 90000) {
+    let bat = 0;
+    while (tat.length - bat > toiDaTin) bat += BAC_LICH_SU;
+    let tong = 0;
+    let sc = tat.length;
+    for (let i = tat.length - 1; i >= 0; i--) {
+      tong += tat[i].length;
+      if (tong > toiDaKyTu) break;
+      sc = i;
+    }
+    if (sc > bat) bat = Math.ceil(sc / BAC_KY_TU) * BAC_KY_TU;
+    return tat.slice(Math.min(bat, Math.max(0, tat.length - 1)));
+  }
+  PCA.cuaSoLichSu = cuaSoLichSu;
   function taoPromptApi(p, id) {
     const { dong, tenNguoi } = boiCanh(p, id);
     const tat = p.tinNhan.filter((t) => !t.loi).map((t) => dongLichSu(t, tenNguoi));
-    const vua = (bat) => tat.length - bat <= 60 && tat.slice(bat).reduce((n, d) => n + d.length, 0) <= 90000;
-    let bat = 0;
-    while (bat < tat.length && !vua(bat)) bat += BAC_LICH_SU;
-    let ds = tat.slice(Math.min(bat, tat.length));
-    if (!ds.length && tat.length) {
-      ds = [];
-      let tong = 0;
-      for (let i = tat.length - 1; i >= 0; i--) {
-        tong += tat[i].length;
-        if (tong > 90000 && ds.length) break;
-        ds.unshift(tat[i]);
-      }
-    }
-    return { heThong: dong.join("\n"), lichSu: ds, cuoi: `Now write ${AI[id].ten}'s next message.` };
+    return { heThong: dong.join("\n"), lichSu: cuaSoLichSu(tat), cuoi: `Now write ${AI[id].ten}'s next message.` };
   }
 
   function lamSachTraLoi(text, id) {
@@ -637,12 +642,18 @@
         promptApi: canPromptApi(p, id) ? taoPromptApi(p, id) : null,
         // Ảnh người dùng gửi từ sau câu trả lời gần nhất của AI này: gửi kèm để AI xem được (tiến trình chính đọc file).
         anh: anhMoiCho(p, id),
+        // Đường không có phiên (API key, phiên mới gửi cả lịch sử): ảnh gần nhất trong lịch sử phòng — hỏi tiếp về ảnh
+        // đã gửi ở lượt trước AI vẫn thấy ảnh.
+        anhLichSu: anhLichSu(p),
       });
     } finally {
       PCA.yeuCau.delete(run.ma);
+      PCA.taiTrangThaiApi?.(); // Tự động có thể vừa tạm ngưng API (hết tiền / key hỏng): cập nhật cho lần hỏi hạn mức sau
     }
   }
 
+  // Từ sau câu trả lời (không lỗi) gần nhất của AI này: lượt lỗi (mạng, 429…) thì lượt sau gửi lại ảnh. Ảnh khai sai định
+  // dạng không còn làm API báo lỗi mãi: tiến trình chính lấy định dạng theo nội dung file, không theo đuôi.
   function anhMoiCho(p, id) {
     const ds = [];
     for (let i = p.tinNhan.length - 1; i >= 0; i--) {
@@ -651,6 +662,14 @@
       if (t.tu === "nguoi") for (const x of [...(t.tep || [])].reverse()) if (x?.loai === "anh" && typeof x.duong === "string") ds.unshift(x.duong);
     }
     return ds.slice(-4);
+  }
+  function anhLichSu(p) {
+    const ds = [];
+    for (let i = p.tinNhan.length - 1; i >= Math.max(0, p.tinNhan.length - 60) && ds.length < 4; i--) {
+      const t = p.tinNhan[i];
+      if (t.tu === "nguoi") for (const x of [...(t.tep || [])].reverse()) if (ds.length < 4 && x?.loai === "anh" && typeof x.duong === "string" && !ds.includes(x.duong)) ds.unshift(x.duong);
+    }
+    return ds;
   }
 
   PCA.chayHangDoi = async (phongId, hangDoi) => {
@@ -1234,7 +1253,7 @@
           "tin tin-nguoi tin-cho-gui",
           `<div class="tin-than"><div class="tin-noi-dung">${window.markdown.render(t.text)}</div><div class="hanh-dong-cho"><button type="button" data-cho="sua" data-id="${maHoa(t.id)}" title="Đưa về ô soạn để sửa">Sửa</button><button type="button" data-cho="bo" data-id="${maHoa(t.id)}" title="Bỏ tin này">✕ Bỏ</button></div></div>`,
         );
-        PCA.mediaTin?.gan(e.querySelector(".tin-noi-dung"), { tep: t.tep });
+        PCA.mediaTin?.gan(e.querySelector(".tin-noi-dung"), { tep: t.tep, khoa: t.id });
         nhom.appendChild(e);
       }
       nhom.appendChild(
@@ -1300,7 +1319,7 @@
       if (t.tu === "nguoi") {
         const e = el("div", "tin tin-nguoi", `<div class="tin-than"><div class="tin-noi-dung">${window.markdown.render(t.text)}</div><div class="tin-hanh-dong"><button type="button" data-hd="chep">Chép</button></div></div>`);
         e.dataset.i = i;
-        PCA.mediaTin?.gan(e.querySelector(".tin-noi-dung"), { text: t.text, tep: t.tep });
+        PCA.mediaTin?.gan(e.querySelector(".tin-noi-dung"), { text: t.text, tep: t.tep, khoa: t.id });
         return e;
       }
       const a = AI[t.tu] || { ten: t.tu };
@@ -1319,7 +1338,7 @@
       e.innerHTML = `<div class="tin-than"><div class="tin-dau">${PCA.avatar(t.tu, "nho")}<span class="tin-ten">${a.ten}</span><span class="tin-gio">${gio(t.luc)}${t.loi ? " · lỗi" : ""}</span>${t.model ? `<span class="tin-model">${maHoa(t.model)}</span>` : ""}</div>${t.thongBao ? `<div class="tin-thong-bao">${maHoa(t.thongBao)}</div>` : ""}${buoc}${agent}<div class="tin-noi-dung">${window.markdown.render(t.text)}</div><div class="ban-dich" hidden></div><div class="tin-hanh-dong">${
         t.loi ? `<button type="button" data-hd="thu-lai">↻ Thử lại</button>` : `<button type="button" data-hd="dich">Dịch</button><button type="button" data-hd="tom-tat">Tóm tắt</button>`
       }<button type="button" data-hd="chep">Chép</button></div></div>`;
-      PCA.mediaTin?.gan(e.querySelector(".tin-noi-dung"), { text: t.text });
+      PCA.mediaTin?.gan(e.querySelector(".tin-noi-dung"), { text: t.text, khoa: t.id });
       if (t.moDich && t.dich?.[t.moDich]) {
         PCA.veHopDich(e.querySelector(".ban-dich"), { loai: t.moDich, ...t.dich[t.moDich] }, () => {
           t.moDich = null;

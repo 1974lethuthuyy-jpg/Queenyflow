@@ -10,7 +10,9 @@
     });
     // ![chú thích](đường dẫn) — file trên máy: chỗ chờ, media-tin.js thay bằng ảnh / video thật (chỉ khi file có thật).
     // Ảnh trên mạng: không tải (riêng tư) — thành liên kết. Cất riêng như code để _ * trong đường dẫn không thành in nghiêng.
-    s = s.replace(/!\[([^\]\n]*)\]\(\s*(&lt;[^\n]+?&gt;|[^)\n]+?)\s*\)/g, (m, alt, dich) => {
+    // Giới hạn độ dài, chú thích không chứa [ ], đích không chứa ( ) hay &lt; giữa chừng: chữ dài bất thường của AI không
+    // làm biểu thức chạy lâu (mỗi lần vẽ lại khi đang chạy chữ đều qua đây).
+    s = s.replace(/!\[([^[\]\n]{0,300})\]\(\s{0,8}(&lt;(?:(?!&gt;|&lt;)[^\n]){1,1024}?&gt;|(?:[^()\n]|\([^()\n]{0,255}\)){1,1024}?)\s{0,8}\)/g, (m, alt, dich) => {
       const d = dich.replace(/^&lt;|&gt;$/g, "").trim();
       if (/^https?:\/\//i.test(d)) ma.push(`<a href="${d}" target="_blank" rel="noreferrer">${alt || d}</a>`);
       else if (/^(?:[A-Za-z]:[\\/]|\/(?!\/)|file:\/\/\/)/.test(d)) ma.push(`<span class="media-cho" data-duong="${d}" data-alt="${alt}"></span>`);
@@ -22,7 +24,7 @@
       .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
       .replace(/(^|\W)_([^_\n]+)_(?=\W|$)/g, "$1<em>$2</em>")
       .replace(/~~([^~\n]+)~~/g, "<del>$1</del>")
-      .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
+      .replace(/\[([^[\]\n]{1,500})\]\((https?:\/\/[^\s()]{1,2048})\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
       .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noreferrer">$2</a>')
       .replace(/(^|[\s(])@(claude|gemini|gpt|deepseek|all)\b/gi, (_m, a, t) => `${a}<span class="nhac nhac-${t.toLowerCase()}">@${t}</span>`);
     return s.replace(/\u0000(\d+)\u0000/g, (_m, i) => ma[Number(i)]);

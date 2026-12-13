@@ -94,7 +94,8 @@ async function hoi(thamSo) {
       effort: cauHinh.effort,
       promptApi: thamSo.promptApi,
       prompt: thamSo.promptDayDu || thamSo.prompt,
-      anh: thamSo.anh,
+      // Gọi thẳng API không có phiên: ảnh gần nhất trong lịch sử (hỏi tiếp về ảnh lượt trước AI vẫn thấy).
+      anh: thamSo.anhDayDu || thamSo.anh,
       maYeuCau: thamSo.maYeuCau,
       onSuKien: thamSo.onSuKien,
       baseURL: nguonApi[ncc],

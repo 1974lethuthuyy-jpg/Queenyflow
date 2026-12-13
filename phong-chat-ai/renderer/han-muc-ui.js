@@ -144,9 +144,12 @@
   // Trước khi gửi: hỏi lại nếu AI sắp/đã hết hạn mức.
   PCA.xacNhanHanMuc = (ids) => {
     for (const id of ids) {
-      // Chạy bằng API key (hoặc API trước): hạn mức gói tháng không quyết định lượt này có chạy được không.
+      // Chạy bằng API key: hạn mức gói tháng không quyết định lượt này. Tự động: chỉ khi lượt này thật sự thử API trước
+      // (có key dùng được, API không đang tạm ngưng) — không thì lượt chạy thẳng bằng gói tháng, vẫn phải hỏi.
       const cd = PCA.duLieu.caiDat.ai[id] || {};
-      if (PCA.engine?.[cd.engine]?.chiApi || cd.ketNoi === "api" || cd.ketNoi === "tu-dong") continue;
+      const ncc = PCA.engine?.[cd.engine]?.ncc;
+      const thuApi = cd.ketNoi === "tu-dong" && !!PCA.coKhoa?.[ncc] && !((PCA.tamNgungApi?.[ncc] || 0) > Date.now());
+      if (PCA.engine?.[cd.engine]?.chiApi || cd.ketNoi === "api" || thuApi) continue;
       const d = PCA.hanMuc[id];
       const cao = (d?.cuaSo || []).filter((c) => typeof c.phanTram === "number" && c.phanTram >= 97);
       if (d?.trangThai === "rejected" || cao.length) {

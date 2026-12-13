@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld("api", {
     dangKy: goi("tep:dang-ky"), // ([đường dẫn]) → [{ ve, url, loai, ten, duong } | { loi }]
     chon: goi("tep:chon"),
     luuDan: goi("tep:luu-dan"), // ({ duLieu: ArrayBuffer, mime }) → info | { loi }
+    boDan: goi("tep:bo-dan"), // (ve) — bỏ ảnh dán chưa gửi khỏi khay: xóa file ảnh dán đó
     menu: goi("tep:menu"), // (ve)
     hanhDong: goi("tep:hanh-dong"), // ({ ve, hd: thu-muc | mo | chep-duong | chep-anh | luu })
   },

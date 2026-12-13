@@ -787,7 +787,7 @@ ipcMain.handle("ai:hoi", (_e, yeuCau) =>
     return kq;
   }),
 );
-async function hoiAi({ id, maYeuCau, phong, promptDayDu, promptTiep, promptApi, anh: anhGui }) {
+async function hoiAi({ id, maYeuCau, phong, promptDayDu, promptTiep, promptApi, anh: anhGui, anhLichSu }) {
   const cauHinh = docDuLieu().caiDat.ai[id];
   if (!cauHinh) return { ok: false, text: `Không biết AI "${id}".` };
   const onSuKien = (ev) => {
@@ -801,14 +801,26 @@ async function hoiAi({ id, maYeuCau, phong, promptDayDu, promptTiep, promptApi, 
     // Người dùng vừa bấm Thoát hẳn trong lúc chờ trình duyệt mở: không chạy CLI sau lần dọn dẹp cuối.
     if (dangThoat) return { ok: false, text: "Đã dừng.", daDung: true };
     // promptDayDu / promptApi: đường API không có phiên — luôn gửi toàn bộ lịch sử phòng (promptApi tách khối để cache).
-    // Ảnh người dùng vừa gửi (đường dẫn do giao diện chọn từ tin của người dùng): đọc ở đây, gửi kèm cho AI xem được.
-    const { anh } = tepMedia.docAnhGuiAi(Array.isArray(anhGui) ? anhGui.slice(0, 8) : [], { gioiHan: 4, thuNho: thuNhoAnh });
-    const chung = { id, cauHinh, phong: luotTd.phong, thuMucApp: thuMucApp(), maYeuCau, onSuKien, promptDayDu, promptApi, anh };
+    // Ảnh người dùng gửi (đường dẫn do giao diện chọn từ tin của người dùng): đọc ở đây, gửi kèm cho AI xem được.
+    //  anhMoi: ảnh từ sau câu trả lời gần nhất của AI này — cho phiên đang nối tiếp (CLI có phiên đã thấy ảnh cũ).
+    //  anhDayDu: ảnh gần nhất trong lịch sử — cho đường không có phiên (API key, phiên mới gửi cả lịch sử).
+    const dsMoi = Array.isArray(anhGui) ? anhGui.filter((x) => typeof x === "string").slice(-4) : [];
+    const dsLichSu = Array.isArray(anhLichSu) ? anhLichSu.filter((x) => typeof x === "string").slice(-4) : [];
+    const { anh: daDoc, boQua } = tepMedia.docAnhGuiAi([...new Set([...dsMoi, ...dsLichSu])], { gioiHan: 8, thuNho: thuNhoAnh });
+    const theoDuong = new Map(daDoc.map((a) => [a.duong, a]));
+    const chon = (ds) => ds.map((d) => theoDuong.get(tepMedia.chuanHoaDuong(d))).filter(Boolean);
+    const anhMoi = chon(dsMoi);
+    const anhDayDu = chon([...new Set([...dsLichSu, ...dsMoi])]).slice(-4);
+    const lyDoBo = { "qua-lon": "quá lớn, không thu nhỏ được", "dinh-dang": "không phải ảnh PNG / JPEG / GIF / WebP thật", "khong-thay": "không còn trên máy" };
+    for (const b of boQua.filter((x) => dsMoi.some((d) => tepMedia.chuanHoaDuong(d) === x.duong)))
+      onSuKien({ loai: "ghi-chu", text: `Ảnh ${path.basename(b.duong)} không gửi được cho AI (${lyDoBo[b.lyDo] || b.lyDo}).` });
+    const chung = { id, cauHinh, phong: luotTd.phong, thuMucApp: thuMucApp(), maYeuCau, onSuKien, promptDayDu, promptApi, anhDayDu };
     const phien = phong?.phien || null;
-    let kq = await dinhTuyen.hoi({ ...chung, phien, prompt: phien && promptTiep ? promptTiep : promptDayDu });
+    const noiTiep = !!(phien && promptTiep);
+    let kq = await dinhTuyen.hoi({ ...chung, phien, prompt: noiTiep ? promptTiep : promptDayDu, anh: noiTiep ? anhMoi : anhDayDu });
     if (!kq.ok && kq.loiPhien && !kq.daDung) {
       onSuKien({ loai: "ghi-chu", text: "Phiên cũ không mở lại được — bắt đầu phiên mới với toàn bộ lịch sử phòng." });
-      kq = await dinhTuyen.hoi({ ...chung, phien: null, prompt: promptDayDu });
+      kq = await dinhTuyen.hoi({ ...chung, phien: null, prompt: promptDayDu, anh: anhDayDu });
       kq.phienMoi = true;
     }
     // Codex (gói tháng) không phát hạn mức trong luồng exec → đọc nhật ký phiên ngay sau lượt.
@@ -936,7 +948,15 @@ ipcMain.handle("thu-muc:chon", async (_e, tieuDe) => {
   });
   return kq.canceled ? null : kq.filePaths[0];
 });
-ipcMain.handle("thu-muc:mo", (_e, p) => (p && fs.existsSync(p) ? shell.openPath(p) : "Không tìm thấy thư mục"));
+// Chỉ mở THƯ MỤC (thư mục làm việc của phòng) — không mở / chạy file.
+ipcMain.handle("thu-muc:mo", (e, p) => {
+  if (!hopLe(e) || typeof p !== "string" || !p) return "Không tìm thấy thư mục";
+  try {
+    return fs.statSync(p).isDirectory() ? shell.openPath(p) : "Không tìm thấy thư mục";
+  } catch {
+    return "Không tìm thấy thư mục";
+  }
+});
 ipcMain.handle("may-tinh:kiem-tra", () => cli.kiemTraMayTinh());
 ipcMain.handle("may-tinh:cai", (_e, loai) => {
   if (loai === "uv") {
@@ -959,7 +979,7 @@ ipcMain.handle("may-tinh:cai", (_e, loai) => {
 const tenHienThuMuc = () => (process.platform === "win32" ? "Hiện trong thư mục (Show in Explorer)" : process.platform === "darwin" ? "Hiện trong Finder" : "Mở thư mục chứa file");
 ipcMain.handle("tep:dang-ky", (e, ds) => {
   if (!hopLe(e) || !Array.isArray(ds)) return [];
-  return ds.slice(0, 64).map((d) => (typeof d === "string" ? khoTep.dangKy(d) : { loi: "duong-dan" }));
+  return Promise.all(ds.slice(0, 64).map((d) => (typeof d === "string" ? khoTep.dangKy(d) : { loi: "duong-dan" })));
 });
 const DUOI_MEDIA = Object.keys(tepMedia.LOAI);
 ipcMain.handle("tep:chon", async (e) => {
@@ -973,26 +993,56 @@ ipcMain.handle("tep:chon", async (e) => {
     ],
   });
   if (kq.canceled) return [];
-  return kq.filePaths.slice(0, 20).map((d) => ({ ...khoTep.dangKy(d), duong: d }));
+  // File không phải media (mã nguồn, PDF…): giao diện chèn đường dẫn vào ô soạn cho AI tự đọc — kể cả trên ổ mạng.
+  return Promise.all(kq.filePaths.slice(0, 20).map(async (d) => (tepMedia.loaiCua(d) ? { ...(await khoTep.dangKy(d)), duong: d } : { loi: "khong-phai-media", duong: d })));
 });
-ipcMain.handle("tep:luu-dan", (e, yc) => {
+const thuMucAnhDan = () => path.join(thuMucApp(), "anh-dan");
+ipcMain.handle("tep:luu-dan", async (e, yc) => {
   if (!hopLe(e)) return { loi: "Không được phép." };
   try {
-    const kq = tepMedia.luuAnhDan(path.join(thuMucApp(), "anh-dan"), yc?.duLieu, String(yc?.mime || ""));
-    return kq.loi ? kq : khoTep.dangKy(kq.duong);
+    const kq = tepMedia.luuAnhDan(thuMucAnhDan(), yc?.duLieu, String(yc?.mime || ""));
+    return kq.loi ? kq : { ...(await khoTep.dangKy(kq.duong)), dan: true };
   } catch (er) {
     return { loi: `Không lưu được ảnh: ${er.message}` };
   }
 });
+// Bỏ ảnh dán khỏi khay trước khi gửi: xóa luôn file ảnh dán đó (chỉ file trong thư mục ảnh dán, chưa tin nào nhắc tới).
+ipcMain.handle("tep:bo-dan", (e, ve) => {
+  if (!hopLe(e)) return false;
+  const duong = khoTep.duongCuaVe(String(ve || ""));
+  if (!duong || !tepMedia.laAnhDan(thuMucAnhDan(), duong)) return false;
+  try {
+    if (fs.readFileSync(fileDuLieu(), "utf8").includes(path.basename(duong))) return false;
+  } catch {
+    // chưa có dữ liệu: không tin nào nhắc tới
+  }
+  fs.rm(duong, { force: true }, () => {});
+  return true;
+});
+// Phần đầu file ảnh (đủ để đọc kích thước, kể cả JPEG có EXIF / ICC dài).
+async function docDauAnh(duong) {
+  const fh = await fs.promises.open(duong, "r");
+  try {
+    const buf = Buffer.alloc(1024 * 1024);
+    const { bytesRead } = await fh.read(buf, 0, buf.length, 0);
+    return buf.subarray(0, bytesRead);
+  } finally {
+    await fh.close();
+  }
+}
 // Electron 45: khay nhớ tạm là API bất đồng bộ kiểu W3C (writeText / write([ClipboardItem])), không còn writeImage.
 async function hanhDongTep(ve, hd) {
   const duong = khoTep.duongCuaVe(ve);
   if (!duong) return { loi: "File không còn trong danh sách." };
-  if (!fs.existsSync(duong)) return { loi: "File không còn trên máy (đã xóa hoặc đổi tên)." };
+  if (!(await khoTep.conTon(duong))) return { loi: "File không còn trên máy (đã xóa, đổi tên, hoặc ổ đĩa không trả lời)." };
   if (hd === "thu-muc") shell.showItemInFolder(duong);
   else if (hd === "mo") shell.openPath(duong).then((loi) => loi && dialog.showErrorBox("Không mở được file", loi));
   else if (hd === "chep-duong") await clipboard.writeText(duong);
   else if (hd === "chep-anh") {
+    // Xem kích thước từ phần đầu file trước khi giải mã: ảnh cố tình rất lớn ("bom giải nén") không làm đơ / tràn bộ nhớ.
+    const kt = tepMedia.kichThuocAnh(await docDauAnh(duong));
+    if (!kt) return { loi: "Không sao chép được ảnh định dạng này — dùng “Sao chép đường dẫn”." };
+    if (kt.rong * kt.cao > tepMedia.TOI_DA_DIEM_ANH) return { loi: `Ảnh quá lớn để sao chép (${kt.rong}×${kt.cao}) — dùng “Sao chép đường dẫn”.` };
     const anh = nativeImage.createFromPath(duong);
     if (anh.isEmpty()) return { loi: "Không sao chép được ảnh định dạng này." };
     await clipboard.write([new ClipboardItem({ "image/png": new Blob([anh.toPNG()], { type: "image/png" }) })]);
@@ -1009,7 +1059,8 @@ ipcMain.handle("tep:menu", (e, ve) => {
   if (!hopLe(e)) return false;
   const duong = khoTep.duongCuaVe(String(ve || ""));
   if (!duong) return false;
-  const laAnh = tepMedia.loaiCua(duong)?.loai === "anh";
+  // "Sao chép ảnh": nativeImage của Electron chỉ đọc PNG / JPEG.
+  const laAnh = /\.(?:png|jpe?g|jfif)$/i.test(duong);
   const lam = (hd) => () =>
     hanhDongTep(String(ve), hd)
       .then((kq) => kq?.loi && dialog.showErrorBox("Không làm được", kq.loi))
@@ -1026,12 +1077,25 @@ ipcMain.handle("tep:menu", (e, ve) => {
 });
 // Ảnh gửi kèm lượt hỏi cho AI: ảnh lớn (ảnh chụp điện thoại…) thu nhỏ về cạnh dài 1568 px, JPEG.
 function thuNhoAnh(duong) {
+  let kt = null;
+  let dau;
+  try {
+    dau = tepMedia.docDau(duong);
+    kt = tepMedia.kichThuocAnh(dau);
+  } catch {
+    return null;
+  }
+  if (!kt || kt.rong * kt.cao > tepMedia.TOI_DA_DIEM_ANH) return null; // không đọc được kích thước / quá lớn: bỏ qua ảnh
   const anh = nativeImage.createFromPath(duong);
-  if (anh.isEmpty()) return null;
+  if (anh.isEmpty()) return null; // nativeImage chỉ đọc PNG / JPEG
   const { width, height } = anh.getSize();
   const tiLe = Math.min(1, 1568 / Math.max(width, height, 1));
   const nho = tiLe < 1 ? anh.resize({ width: Math.round(width * tiLe), height: Math.round(height * tiLe), quality: "good" }) : anh;
-  return { mime: "image/jpeg", buffer: nho.toJPEG(85) };
+  // nativeImage không theo hướng EXIF (ảnh điện thoại dựng đứng thành nằm ngang) và JPEG không có trong suốt: xoay theo
+  // EXIF, đặt lên nền trắng rồi mới nén.
+  const kn = nho.getSize();
+  const x = tepMedia.xoayNenTrang(nho.toBitmap(), kn.width, kn.height, tepMedia.huongExif(dau));
+  return { mime: "image/jpeg", buffer: nativeImage.createFromBitmap(x.buf, { width: x.rong, height: x.cao }).toJPEG(85) };
 }
 
 // Tên của bản phát hành (hiện ở Cài đặt → Giới thiệu).

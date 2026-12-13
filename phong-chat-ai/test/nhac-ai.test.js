@@ -122,6 +122,21 @@ test("promptApi: cửa sổ lịch sử trượt theo bậc 20 tin — phần đ
   assert.ok(ls.join("").length <= 90000 && ls.length >= 1);
 });
 
+test("Cửa sổ lịch sử API: bậc 20 tin cho giới hạn số tin; tin dài thì chỉ bỏ phần cần bỏ (bậc 4), luôn giữ tin cuối", () => {
+  const PCA = napPhongChat();
+  const cs = PCA.cuaSoLichSu;
+  const tin = (n, dai) => Array.from({ length: n }, (_, i) => `${i}:`.padEnd(dai, "x"));
+  assert.equal(cs(tin(10, 100)).length, 10);
+  assert.equal(cs(tin(65, 100)).length, 45, "65 tin ngắn: bỏ bậc 20 → 45");
+  assert.equal(cs(tin(85, 100)).length, 45, "85 tin: bỏ 40 → 45 (đầu cửa sổ đứng yên nhiều lượt)");
+  for (const n of [22, 23, 24, 42, 43, 63]) {
+    const ds = cs(tin(n, 4100));
+    assert.ok(ds.length >= 18 && ds.join("").length <= 90000, `${n} tin dài 4,1k: giữ ${ds.length} tin (cũ: 2–4)`);
+  }
+  assert.deepEqual(cs(["a".repeat(100000)]), ["a".repeat(100000)], "một tin quá dài: vẫn giữ tin cuối");
+  assert.deepEqual(cs([]), []);
+});
+
 test("Lời dặn: tệp đính kèm ghi đường dẫn; cách gửi ảnh / video cho người dùng; tên máy chủ MCP của agy; DeepSeek không nói dối về plugin", () => {
   const PCA = napPhongChat();
   PCA.engine = { agy: { mayTinhChiToan: true, tenMcp: { "trinh-duyet": "xtai-trinh-duyet", "man-hinh": "xtai-man-hinh" } }, deepseek: { chiApi: true, cauHinhRieng: true }, claude: {}, codex: {} };
@@ -135,7 +150,13 @@ test("Lời dặn: tệp đính kèm ghi đường dẫn; cách gửi ảnh / vi
   assert.match(PCA.taoPromptChat(p, "gemini", "day-du"), /MCP server "xtai-trinh-duyet".*\n.*MCP server "xtai-man-hinh"/);
   const ds = PCA.taoPromptChat(p, "deepseek", "day-du");
   assert.doesNotMatch(ds, /user's own installed skills, plugins/);
-  assert.match(ds, /personal plugins, MCP servers and connected accounts are not loaded/);
+  assert.match(ds, /personal skills, plugins, MCP servers and connected accounts are not loaded/);
+  // 👁 Chỉ đọc: cấu hình riêng vẫn không được nói là có skill của người dùng.
+  const doc = PCA.chuanHoaPhong({ id: "z", ten: "t", quyen: "doc" });
+  const dsDoc = PCA.taoPromptChat(doc, "deepseek", "day-du");
+  assert.doesNotMatch(dsDoc, /Your installed skills are available/);
+  assert.match(dsDoc, /Only the project's own config in the working folder applies to you \(read-only use\)/);
+  assert.match(PCA.taoPromptChat(doc, "claude", "day-du"), /Your installed skills are available \(read-only use\)/);
   // Phòng 💬: không có lời dặn gửi file (AI không tạo được file)
   const chat = PCA.chuanHoaPhong({ id: "y", ten: "t" });
   assert.doesNotMatch(PCA.taoPromptChat(chat, "claude", "day-du"), /Markdown image syntax/);

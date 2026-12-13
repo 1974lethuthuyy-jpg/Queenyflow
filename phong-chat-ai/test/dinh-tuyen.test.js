@@ -268,3 +268,29 @@ test("API trả lời được thì bỏ tạm ngưng cũ (ở 'API key' app v�
     g.tra();
   }
 });
+
+test("Ảnh: gọi thẳng API (không phiên) nhận ảnh gần nhất trong lịch sử; app CLI và đường chuyển sang gói nhận ảnh của lượt", async () => {
+  const A = [{ mime: "image/png", base64: "QQ==", duong: "/a.png" }];
+  const B = [{ mime: "image/png", base64: "Qg==", duong: "/b.png" }];
+  let g = gia();
+  try {
+    await dt.hoi(thamSo("api", "chat", "claude", { anh: A, anhDayDu: B }));
+    assert.deepEqual(g.goi.api[0].anh, B, "💬 + API key: ảnh trong lịch sử (hỏi tiếp về ảnh lượt trước)");
+  } finally {
+    g.tra();
+  }
+  g = gia();
+  try {
+    await dt.hoi(thamSo("api", "doc", "claude", { anh: A, anhDayDu: B }));
+    assert.deepEqual(g.goi.cli[0].anh, A, "👁 + API key chạy app CLI (có phiên): ảnh của lượt");
+  } finally {
+    g.tra();
+  }
+  g = gia({ apiKq: { ok: false, maLoi: "het-tien", loaiLoi: "chuyen", text: "hết tiền" } });
+  try {
+    await dt.hoi(thamSo("tu-dong", "chat", "claude", { anh: A, anhDayDu: B }));
+    assert.deepEqual([g.goi.api[0].anh, g.goi.cli[0]?.anh], [B, A], "Tự động: API nhận ảnh lịch sử, chuyển gói nhận ảnh của lượt");
+  } finally {
+    g.tra();
+  }
+});

@@ -94,9 +94,10 @@ Trên thẻ của mỗi AI trong Kết nối AI có ô "Kết nối":
   trong lúc đó mọi lượt đi thẳng gói tháng; thẻ AI hiện "đang tạm ngưng tới …". Lưu key mới / Kiểm tra key thành công
   thì app bỏ tạm ngưng ngay.
 - Chip model ở đầu phòng ghi "· API" (chỉ API key) hoặc "· API→gói" (Tự động). Tin trả lời bằng API ghi "<model> · API".
-- Claude qua API: model mặc định Claude Opus 5.5; chọn Fable 5.2 / Sonnet 5.5 / Haiku 5.5 như thường. App bật sẵn
-  "fallback" của Claude API: lượt bị bộ lọc an toàn của model từ chối thì Claude API tự trả lời lại bằng model dự
-  phòng phù hợp (tính tiền theo model đã trả lời) — không cần làm gì.
+- Claude qua API: model mặc định Claude Opus 5.5; chọn Fable 5.2 / Sonnet 5.5 / Haiku 5.5 như thường. Với Fable 5.1 /
+  5.2, Opus 5 / 5.5 và Sonnet 5.5 app bật sẵn "fallback" của Claude API: lượt bị bộ lọc an toàn của model từ chối thì
+  Claude API tự trả lời lại bằng model dự phòng phù hợp (tính tiền theo model đã trả lời) — không cần làm gì. Haiku và
+  các model cũ hơn không có fallback: lượt bị từ chối thì app báo "Claude từ chối trả lời".
 - GPT qua API: model mặc định GPT-6.2 Sol; GPT-5.5 chỉ dùng được bằng API key. Gemini qua API: mặc định Gemini 4 Neon;
   Orchestrator và model Claude-trong-Antigravity không có trên Gemini API: ở 💬 Chỉ trò chuyện app dùng Gemini 4 Carbon
   thay Orchestrator, Gemini 4 Neon thay model Claude (và báo một dòng).
@@ -333,7 +334,11 @@ Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
   Explorer)" mở File Explorer và chọn sẵn file đó · "Mở bằng ứng dụng mặc định" · "Sao chép ảnh" · "Sao chép đường dẫn"
   · "Lưu một bản sao…".
 - Tin chỉ lưu ĐƯỜNG DẪN tới file (không chép file vào dữ liệu app): xóa / đổi tên file gốc thì tin báo "không tìm thấy
-  file". Chỉ file trên ổ của máy này mới hiện — đường dẫn mạng (\\máy\thư-mục) bị bỏ qua để an toàn.
+  file". Riêng ảnh dán bằng Ctrl+V được lưu thành file trong <thư mục dữ liệu>\anh-dan: bấm ✕ bỏ ảnh dán khỏi ô soạn
+  thì file đó bị xóa luôn; ảnh dán đã gửi nằm lại đó (tin cần nó để hiện lại) — muốn dọn thì xóa thư mục anh-dan.
+- Để an toàn, đường dẫn mạng (\\máy\thư-mục) không hiện — chỉ cần hỏi thông tin file trên máy lạ là Windows đã gửi
+  thông tin đăng nhập cho máy đó. Ổ mạng đã gán chữ cái (ví dụ Z:\) vẫn hiện được;
+  ổ mạng đang ngắt thì tin báo "ổ đĩa chưa trả lời" sau vài giây, app không bị đơ.
 
 
 12. GHI CHÚ

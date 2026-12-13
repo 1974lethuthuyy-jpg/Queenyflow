@@ -46,3 +46,45 @@ test("không nhận: không phải media, http, đường dẫn tương đối, 
   assert.equal(laDuongTrenMay("https://a/b.png"), false);
   assert.equal(laDuongTrenMay("<C:\\a b.png>"), true);
 });
+
+test("POSIX có dấu cách: trong `…` / \"…\" và cả để trần (ứng viên dài hơn)", () => {
+  assert.deepEqual(tim("Ảnh: `/Users/an/Ảnh chụp/a b.png` nhé"), [["/Users/an/Ảnh chụp/a b.png", "tran", ""]]);
+  assert.deepEqual(tim('Xem "/home/an/My Videos/v 1.mp4".'), [["/home/an/My Videos/v 1.mp4", "tran", ""]]);
+  assert.deepEqual(tim("Video quay được: /tmp/tep/clip thu.webm"), [["/tmp/tep/clip thu.webm", "tran", ""]]);
+});
+
+test("chữ dài bất thường (log, dữ liệu, chữ cố tình gây chậm): tìm xong nhanh, không treo giao diện", () => {
+  const ca = [
+    " /" + "a/".repeat(5000) + "!",
+    "file:///a".repeat(12000),
+    "![](/a".repeat(16000),
+    "![](<a".repeat(16000),
+    "![".repeat(50000),
+    "C:\\" + "a\\".repeat(30000) + "!",
+    "ảnh / video / âm thanh, tệp / thư mục và / hoặc ".repeat(1600),
+    " /a /b.pngx".repeat(4000),
+    (" /a /b.pngx".repeat(270) + "\n").repeat(40),
+    ("![](/a".repeat(480) + "\n").repeat(40),
+  ];
+  for (const s of ca) {
+    const t = performance.now();
+    timDuongMedia(s);
+    const ms = performance.now() - t;
+    assert.ok(ms < 400, `${JSON.stringify(s.slice(0, 20))}… (${s.length} ký tự): ${Math.round(ms)} ms`);
+  }
+  // Đường dẫn thật trên dòng bình thường vẫn được tìm dù tin có dòng rất dài khác.
+  assert.deepEqual(tim("x".repeat(5000) + "\nẢnh: C:\\a\\b.png"), [["C:\\a\\b.png", "tran", ""]]);
+});
+
+test("markdown: cú pháp ảnh / liên kết trên chữ dài bất thường vẫn vẽ nhanh", () => {
+  const { render } = require("../renderer/markdown.js");
+  for (const s of ["![](/a".repeat(16000), "![](<a".repeat(16000), "![".repeat(50000), "[a".repeat(50000), "[a](http://x".repeat(10000)]) {
+    const t = performance.now();
+    render(s);
+    const ms = performance.now() - t;
+    assert.ok(ms < 400, `${JSON.stringify(s.slice(0, 12))}…: ${Math.round(ms)} ms`);
+  }
+  assert.match(render("![ảnh](C:\\a\\b.png)"), /class="media-cho" data-duong="C:\\a\\b.png" data-alt="ảnh"/);
+  assert.match(render("![y](<C:\\Thư mục (1)\\z.png>)"), /data-duong="C:\\Thư mục \(1\)\\z.png"/);
+  assert.match(render("[trang](https://example.com/a)"), /<a href="https:\/\/example.com\/a"/);
+});

@@ -2,6 +2,11 @@
 (function () {
   const PCA = window.PCA;
   const { el, maHoa } = PCA;
+  // Markdown của bản dịch / tóm tắt: ảnh / video (chỗ chờ .media-cho) hiện thành tên file — ảnh thật nằm ở tin gốc.
+  const veMd = (o, text) => {
+    o.innerHTML = window.markdown.render(text);
+    PCA.mediaTin?.gan(o, { song: true });
+  };
 
   PCA.TEN_LOAI_DICH = {
     dich: "🇻🇳 Bản dịch tiếng Việt",
@@ -21,7 +26,7 @@
     const k = veKhung(hop, loai);
     k.huy.hidden = true;
     k.nguon.textContent = nguon || "";
-    k.than.innerHTML = window.markdown.render(text);
+    veMd(k.than, text);
     k.dong.addEventListener("click", () => {
       hop.hidden = true;
       onDong?.();
@@ -39,14 +44,14 @@
     // Cửa sổ đang ẩn / thu nhỏ: chỉ giữ chữ mới nhất, hiện lại mới vẽ (PCA.khiHienLai).
     let choVe = null;
     const veBu = () => {
-      if (choVe !== null && !daXong) k.than.innerHTML = window.markdown.render(choVe);
+      if (choVe !== null && !daXong) veMd(k.than, choVe);
       choVe = null;
     };
     PCA.khiHienLai?.add(veBu);
     const boNghe = window.api.dich.onTienDo((d) => {
       if (d.ma !== ma || daXong) return;
       if (PCA.cuaSo?.an) choVe = d.text;
-      else k.than.innerHTML = window.markdown.render(d.text);
+      else veMd(k.than, d.text);
     });
     k.huy.addEventListener("click", () => window.api.dich.huy(ma));
     k.dong.addEventListener("click", () => {
@@ -66,7 +71,7 @@
     k.huy.hidden = true;
     if (kq?.ok) {
       k.nguon.textContent = kq.nguon || "";
-      k.than.innerHTML = window.markdown.render(kq.text);
+      veMd(k.than, kq.text);
       luuKetQua?.(kq.text, kq.nguon || "");
       return kq;
     }

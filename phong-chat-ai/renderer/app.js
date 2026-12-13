@@ -12,13 +12,19 @@
   }
   // Nhà cung cấp nào đã có API key (chỉ biết có / không — key không bao giờ về giao diện): chấm trạng thái, thẻ AI.
   PCA.coKhoa = {};
-  window.api.khoaApi
-    ?.trangThai()
-    .then((tt) => {
-      for (const [ncc, k] of Object.entries(tt || {})) PCA.coKhoa[ncc] = !!k?.co;
-      PCA.capNhatChamTong?.();
-    })
-    .catch(() => {});
+  PCA.tamNgungApi = {}; // ncc → hết hạn tạm ngưng (Tự động: API hết tiền / key hỏng → đang chạy gói tháng)
+  PCA.taiTrangThaiApi = () =>
+    window.api.khoaApi
+      ?.trangThai()
+      .then((tt) => {
+        for (const [ncc, k] of Object.entries(tt || {})) {
+          PCA.coKhoa[ncc] = !!k?.co && !k?.hong;
+          PCA.tamNgungApi[ncc] = k?.tamNgung?.den || 0;
+        }
+        PCA.capNhatChamTong?.();
+      })
+      .catch(() => {});
+  PCA.taiTrangThaiApi();
   d.caiDat.giaoDien = window.giaoDienChuan.chuanHoaGiaoDien(d.caiDat.giaoDien);
   d.caiDat.dich ??= { nguon: "ollama", diaChi: "http://127.0.0.1:11434", model: "qwen3:8b", ai: "claude", dichTrongCode: false, tuDong: false };
   for (const p of d.phong) {

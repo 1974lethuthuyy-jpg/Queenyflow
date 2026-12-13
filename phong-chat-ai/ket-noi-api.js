@@ -122,7 +122,8 @@ function phanLoaiLoi(ncc, e) {
   if (st === 429 || type === "rate_limit_error" || ["rate_limit_exceeded", "slow_down"].includes(code)) return gioiHan();
   if (st === 529 || (st && st >= 500) || type === "overloaded_error" || type === "api_error" || code === "server_is_overloaded")
     return { loai: "chuyen", ma: "qua-tai", text: `Máy chủ ${ten} đang quá tải hoặc lỗi — thử lại sau.${goc}` };
-  if (!st && /fetch failed|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|network|socket|terminated|Connection error|timed? ?out|APIConnection(Timeout)?Error/i.test(`${msg} ${e?.cause?.code || ""} ${e?.constructor?.name || ""}`))
+  // net::ERR_…: lỗi mạng của Chromium khi gọi qua fetch của Electron (máy dùng proxy hệ thống) — SDK Gemini không bọc lại.
+  if (!st && /fetch failed|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|net::ERR_(?!CERT_)\w+|network|socket|terminated|Connection error|timed? ?out|APIConnection(Timeout)?Error/i.test(`${msg} ${e?.cause?.code || ""} ${e?.constructor?.name || ""}`))
     return { loai: "chuyen", ma: "mang", text: `Không kết nối được ${ten} — kiểm tra mạng / tường lửa.${goc}` };
   return { loai: "chuyen", ma: "khac", text: `${ten} báo lỗi${goc}` };
 }
