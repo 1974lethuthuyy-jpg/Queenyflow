@@ -140,6 +140,9 @@ test("Nội dung thông báo: AI trả lời / gặp lỗi trong «phòng», mô
   assert.equal(cn.noiDungThongBao({ loai: "chat", tenPhong: "P", ai: "gemini", ok: true, text: "   " }).body, "(trả lời trống)");
   assert.equal(cn.noiDungThongBao({ loai: "chat", tenPhong: "P", ai: "gemini", ok: false, text: "" }).body, "Lỗi không rõ.");
   assert.equal(cn.noiDungThongBao({ loai: "chat", tenPhong: "", ai: "claude", ok: true, text: "x" }).title, "Claude trả lời trong «Phòng chat»");
+  // DeepSeek: tên hiển thị đúng (không phải mã "deepseek"), tên AI đầu nội dung bị bỏ như các AI khác.
+  assert.deepEqual(cn.noiDungThongBao({ loai: "chat", tenPhong: "P", ai: "deepseek", ok: true, text: "DeepSeek: xong rồi" }), { title: "DeepSeek trả lời trong «P»", body: "xong rồi" });
+  assert.equal(cn.noiDungThongBao({ loai: "chat", tenPhong: "P", ai: "deepseek", ok: false, text: "Hết tiền" }).title, "DeepSeek gặp lỗi trong «P»");
   // tên phòng dài bị cắt, tiêu đề vừa giới hạn bóng thông báo ở khay của Windows (63 ký tự)
   const dai = cn.noiDungThongBao({ loai: "chat", tenPhong: "Phòng ".repeat(30), ai: "claude", ok: true, text: "x" });
   assert.ok(Array.from(dai.title).length <= cn.TOI_DA_TIEU_DE);

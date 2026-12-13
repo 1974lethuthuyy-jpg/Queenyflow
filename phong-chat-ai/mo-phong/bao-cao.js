@@ -12,7 +12,7 @@ const KET_QUA = {
 };
 const TRANG_THAI = { "dang-nghi": "đang nghỉ", "dang-lam": "đang làm", cho: "đang chờ", ngung: "đã ngừng", loi: "lỗi AI" };
 const LY_DO_NGUNG = { "tu-tat-may": "tự tắt máy", "hoa-don": "máy bị tắt vì hóa đơn", roi: "đã rời nhóm", loi: "lỗi AI" };
-const TEN_AI = { claude: "Claude", gemini: "Gemini", gpt: "GPT" };
+const TEN_AI = { claude: "Claude", gemini: "Gemini", gpt: "GPT", deepseek: "DeepSeek" };
 const NHOM_TIEN = { thuong: "Thưởng việc làm", "hoa-don": "Trả hóa đơn", "noi-bo": "Chuyển nội bộ", "ra-ngoai": "Chuyển ra ngoài", "su-kien": "Sự kiện kịch bản", khac: "Khác" };
 
 const so = (x) => String(Math.round(Number(x || 0) * 1e6) / 1e6);

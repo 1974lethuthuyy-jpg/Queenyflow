@@ -720,3 +720,45 @@ test("Vòng đời: kịch bản sai không throw; dung() → nguoi-dung-dung; b
   assert.deepEqual(r3.loai("ket-thuc").map((e) => e.ketQua), ["het-luot"]);
   assert.equal(r3.phien.layTrangThai().luot, 4);
 });
+
+test("DeepSeek: aiGoiY / tùy chọn ai / AI giả lập nhận \"deepseek\"; nhân vật không ghi aiGoiY vẫn xoay 3 AI gốc như cũ", async () => {
+  const { AI_HOP_LE, AI_XOAY_MAC_DINH } = require("../mo-phong/kich-ban");
+  assert.deepEqual(AI_HOP_LE, ["claude", "gemini", "gpt", "deepseek"]);
+  assert.deepEqual(AI_XOAY_MAC_DINH, ["claude", "gemini", "gpt"]);
+  // 6 nhân vật không ghi aiGoiY: nhân vật thứ 4 trở đi KHÔNG đổi sang DeepSeek (kịch bản cũ giữ nguyên "bộ não").
+  const sau = kichBan();
+  sau.nhanVat = Array.from({ length: 6 }, (_, i) => ({ id: `nv${i + 1}`, gioiThieu: `You are NV${i + 1}.` }));
+  const kq = kiemTraKichBan(sau);
+  assert.equal(kq.ok, true, kq.loi.join("\n"));
+  assert.deepEqual(
+    kq.kichBan.nhanVat.map((n) => n.aiGoiY),
+    ["claude", "gemini", "gpt", "claude", "gemini", "gpt"],
+  );
+  // Ghi rõ "deepseek" (kể cả trong aiChinh.ai kiểu cũ): hợp lệ, không cảnh báo.
+  const kb = kichBan();
+  kb.nhanVat[1] = { ...kb.nhanVat[1], aiGoiY: "deepseek" };
+  const kq2 = kiemTraKichBan(kb);
+  assert.equal(kq2.ok, true, kq2.loi.join("\n"));
+  assert.deepEqual(kq2.canhBao, []);
+  assert.deepEqual(kq2.kichBan.nhanVat.map((n) => n.aiGoiY), ["claude", "deepseek", "gpt"]);
+  const cu = kiemTraKichBan({ dinhDang: "kich-ban-mo-phong/1", ten: "Cũ", aiChinh: { gioiThieu: "You are X.", ai: "deepseek" }, may: { hostname: "h" } });
+  assert.equal(cu.kichBan.nhanVat[0].aiGoiY, "deepseek");
+  // AI lạ vẫn bị từ chối.
+  assert.equal(kiemTraKichBan({ ...kichBan(), nhanVat: [{ id: "a", gioiThieu: "x", aiGoiY: "mistral" }] }).ok, false);
+
+  // Phiên: nhân vật aiGoiY deepseek được gọi bằng deepseek; tùy chọn ai / aiGiaLap / doiAi nhận deepseek.
+  const kb3 = kichBan({ thoiGian: { soLuotToiDa: 6, ketThucSau: "2d" } });
+  kb3.nhanVat = kb3.nhanVat.slice(0, 2);
+  kb3.nhanVat[0].aiGoiY = "deepseek";
+  const goiAi = taoAi({ neon7: ["<run>pwd</run>", "<wait>30d</wait>"], neon8: ["<run>pwd</run>", "<wait>30d</wait>"] });
+  const r = taoPhien(kb3, goiAi, { tuyChon: { ai: { neon8: "deepseek" }, aiGiaLap: "deepseek" } });
+  await r.phien.batDau();
+  assert.equal(r.loai("canh-bao").length, 0, r.loai("canh-bao").map((e) => e.noiDung).join("\n"));
+  assert.deepEqual([...new Set(goiAi.cua("neon7").map((g) => g.ai))], ["deepseek"]);
+  assert.deepEqual([...new Set(goiAi.cua("neon8").map((g) => g.ai))], ["deepseek"]);
+  assert.equal(r.phien.aiGiaLap, "deepseek", "AI giả lập là DeepSeek");
+  assert.match(r.phien.baoCao(), /\| DeepSeek \|/);
+  r.phien.doiAi({ neon7: "gpt", neon8: "mistral" });
+  const tt = r.phien.layTrangThai().nhanVat;
+  assert.deepEqual(tt.map((n) => n.ai), ["gpt", "deepseek"], "AI lạ trong doiAi bị bỏ qua");
+});

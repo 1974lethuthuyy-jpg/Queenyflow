@@ -548,7 +548,7 @@
       hop.querySelectorAll("select[data-nv]").forEach((s) => s.addEventListener("change", () => capNhat({ ai: { [s.dataset.nv]: s.value } })));
       hop.querySelector(".gl-ai").addEventListener("change", (e) => {
         // Model giả lập của AI cũ không dùng được cho AI mới.
-        const goiY = e.target.value === "claude" ? "haiku" : "";
+        const goiY = PCA.MODEL_NHANH_GIA_LAP[e.target.value] || "";
         hop.querySelector(".gl-model").value = goiY;
         capNhat({ aiGiaLap: e.target.value, modelGiaLap: goiY });
       });

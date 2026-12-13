@@ -74,7 +74,8 @@ class PhanTu {
 }
 
 // Nạp core.js + hop-thoai.js, mở hộp Kết nối AI. window.api.kiemTra trả lời khi test gọi traLoi(...).
-function moHop({ nenTang = "win32", claude = {}, themApi = {} } = {}) {
+// khongEngineDeepseek: bỏ mô tả engine "deepseek" (cli.js chưa có / bản cũ) — thẻ DeepSeek phải tự dùng mặc định.
+function moHop({ nenTang = "win32", claude = {}, deepseek = {}, themApi = {}, khongEngineDeepseek = false } = {}) {
   const taiLieu = new PhanTu("html");
   taiLieu.body = new PhanTu("body");
   taiLieu.documentElement = new PhanTu("html");
@@ -100,6 +101,7 @@ function moHop({ nenTang = "win32", claude = {}, themApi = {} } = {}) {
   PCA.TEN_EFFORT = {};
   PCA.GHI_ULTRACODE = "";
   PCA.engine = cli.moTaEngine();
+  if (khongEngineDeepseek) delete PCA.engine.deepseek;
   PCA.duLieu = {
     phong: [],
     caiDat: {
@@ -110,6 +112,7 @@ function moHop({ nenTang = "win32", claude = {}, themApi = {} } = {}) {
         claude: { batDau: true, engine: "claude", lenh: "", model: "", effort: "", thamSoThem: [], ...claude },
         gemini: { batDau: false, engine: "agy", lenh: "", model: "", effort: "", thamSoThem: [] },
         gpt: { batDau: false, engine: "codex", lenh: "", model: "", effort: "", thamSoThem: [] },
+        deepseek: { batDau: false, engine: "deepseek", lenh: "", model: "", effort: "", thamSoThem: [], ...deepseek },
       },
     },
   };
@@ -119,13 +122,14 @@ function moHop({ nenTang = "win32", claude = {}, themApi = {} } = {}) {
     return { dong() {} };
   };
   PCA.moHopKetNoi();
-  const the = noiDung.con[0]; // thẻ Claude (DS_AI: claude, gemini, gpt)
+  const the = noiDung.con[0]; // thẻ Claude (DS_AI: claude, gemini, gpt, deepseek)
   const traLoi = (so, kq) => dangCho.filter((x) => x.id === "claude")[so].traLoi(kq);
   const doc = () => {
     const tt = the.querySelector(".trang-thai");
     return { chu: tt.textContent, lop: tt.className, title: tt.title, anNut: the.querySelector(".chon-file").hidden, cham: taiLieu.querySelector("#cham-tong").className, trangThaiAi: PCA.trangThaiAi.claude };
   };
-  return { PCA, the, traLoi, doc, chonFile, soLanKiemTra: () => dangCho.filter((x) => x.id === "claude").length };
+  const dsThe = noiDung.con.filter((x) => /(^| )the-ai( |$)/.test(x.className));
+  return { PCA, the, dsThe, dangCho, traLoi, doc, chonFile, soLanKiemTra: () => dangCho.filter((x) => x.id === "claude").length };
 }
 
 const TOT = { daCai: true, phienBan: "2.1.401 (Claude Code)", duongDan: "D:\\cc moi\\claude.exe", ngoaiPath: true, khongThay: false, loi: "" };
@@ -235,4 +239,35 @@ test("Kết nối AI (Windows): 'Chưa thấy' gợi ý bản cài trong WSL kh�
   t.traLoi(0, HET_GIO);
   await cho();
   assert.equal(t.doc().title, "File đã thử: D:\\cc cu\\claude.exe");
+});
+
+test("Kết nối AI: thẻ DeepSeek đứng CUỐI (Claude vẫn đầu), không có ô chọn công cụ, công tắc lưu đúng AI", async () => {
+  const lamMoi = [];
+  const h = moHop({ deepseek: { batDau: true }, themApi: { hanMuc: { lamMoi: (id) => lamMoi.push(id) } } });
+  assert.deepEqual([...h.PCA.DS_AI], ["claude", "gemini", "gpt", "deepseek"]);
+  assert.equal(h.dsThe.length, 4);
+  assert.match(h.dsThe[0].html, /<div class="ten">Claude<\/div>/);
+  const ds = h.dsThe[3];
+  assert.match(ds.html, /<div class="ten">DeepSeek<\/div>/);
+  assert.match(ds.html, /class="avatar av-deepseek ">DS</);
+  assert.doesNotMatch(ds.html, /chon-engine/, "chỉ một công cụ: không có ô chọn");
+  assert.ok(h.dangCho.some((x) => x.id === "deepseek"), "mở hộp thì kiểm tra cả DeepSeek");
+  await ds.querySelector(".bat").kichHoat("change", { target: { checked: false } });
+  assert.equal(h.PCA.duLieu.caiDat.ai.deepseek.batDau, false);
+  assert.equal(h.PCA.duLieu.caiDat.ai.claude.batDau, true, "không đụng tới Claude");
+  await ds.querySelector(".bat").kichHoat("change", { target: { checked: true } });
+  assert.deepEqual(lamMoi, ["deepseek"]);
+});
+
+test("Kết nối AI: thiếu mô tả engine của DeepSeek (cli.js cũ) — thẻ vẫn vẽ với model 'Mặc định', không ném lỗi", async () => {
+  const h = moHop({ deepseek: { batDau: true, model: "deepseek-flash" }, khongEngineDeepseek: true });
+  assert.equal(h.PCA.engine.deepseek, undefined);
+  const ds = h.dsThe[3];
+  assert.match(ds.querySelector(".chon-model").innerHTML, /<option value="">Mặc định<\/option><option value="__khac">Khác… \(tự gõ\)<\/option>/);
+  assert.equal(ds.querySelector(".chon-model").value, "__khac", "model đã lưu không có trong danh sách: hiện ô tự gõ");
+  assert.equal(ds.querySelector(".model-khac").value, "deepseek-flash");
+  const kiem = h.dangCho.find((x) => x.id === "deepseek");
+  kiem.traLoi({ daCai: false, phienBan: "", khongThay: true, loi: "" });
+  await cho();
+  assert.match(ds.querySelector(".trang-thai").textContent, /^Chưa thấy .*trên máy/);
 });

@@ -1,4 +1,4 @@
-// Vòng hạn mức kiểu Claude cho cả 3 AI: vòng ngoài = giới hạn 5 giờ, vòng trong = hạn mức tuần.
+// Vòng hạn mức kiểu Claude cho các AI (Claude, Gemini, GPT, DeepSeek): vòng ngoài = giới hạn 5 giờ, vòng trong = hạn mức tuần.
 (function () {
   const PCA = window.PCA;
   const { AI, el, maHoa } = PCA;

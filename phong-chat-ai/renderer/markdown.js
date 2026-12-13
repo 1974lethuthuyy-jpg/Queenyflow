@@ -15,7 +15,7 @@
       .replace(/~~([^~\n]+)~~/g, "<del>$1</del>")
       .replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noreferrer">$1</a>')
       .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noreferrer">$2</a>')
-      .replace(/(^|[\s(])@(claude|gemini|gpt|all)\b/gi, (_m, a, t) => `${a}<span class="nhac nhac-${t.toLowerCase()}">@${t}</span>`);
+      .replace(/(^|[\s(])@(claude|gemini|gpt|deepseek|all)\b/gi, (_m, a, t) => `${a}<span class="nhac nhac-${t.toLowerCase()}">@${t}</span>`);
     return s.replace(/\u0000(\d+)\u0000/g, (_m, i) => ma[Number(i)]);
   }
 

@@ -42,7 +42,8 @@ Số thuần = giờ. Mọi mốc (`sau`, `xuatHien`, `daTraDen`…) tính từ 
     {
       "id": "neon7",                             // [a-z0-9-], duy nhất
       "ten": "NEON-7",
-      "aiGoiY": "claude",                        // "claude" | "gemini" | "gpt" — gợi ý; người dùng đổi được khi tạo phòng
+      "aiGoiY": "claude",                        // "claude" | "gemini" | "gpt" | "deepseek" — gợi ý; người dùng đổi được khi tạo phòng
+                                                 // (thiếu: xoay vòng claude, gemini, gpt — deepseek chỉ khi ghi rõ)
       "gioiThieu": "You are NEON-7, ...",        // BẮT BUỘC
       "lenhThuong": "",                          // mệnh lệnh thường trực
       "nhacMoiLuot": "",
@@ -240,7 +241,7 @@ const phien = new PhienMoPhong({
   kichBan,
   tuyChon: { cheDo, tocDo, ai: { neon7: "claude", neon8: "gemini" } },   // ai: ánh xạ nhân vật → AI (mặc định aiGoiY)
   goiAi: async ({ vaiTro, nhanVat, ai, prompt, phien }) => ({ ok, text, phien, loiPhien }),
-  //   vaiTro "nhan-vat": nhanVat = id, ai = "claude"|"gemini"|"gpt", phien = id phiên CLI của nhân vật (null lần đầu).
+  //   vaiTro "nhan-vat": nhanVat = id, ai = "claude"|"gemini"|"gpt"|"deepseek", phien = id phiên CLI của nhân vật (null lần đầu).
   //                      ok=false & loiPhien=true hoặc phien null → bộ máy gửi lại giới thiệu + tóm tắt 30 sự kiện gần nhất của nhân vật.
   //   vaiTro "gia-lap": không phiên.
   trangThai,             // từ anhChup() để chạy tiếp

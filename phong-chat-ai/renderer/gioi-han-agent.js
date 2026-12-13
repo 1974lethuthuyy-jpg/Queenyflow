@@ -51,10 +51,15 @@
   }
 
   // Một dòng cho ngăn Tác vụ nền: trần mà công cụ giữ cứng, theo engine của các AI trong phòng ("" nếu không có).
+  // DeepSeek (engine "deepseek") chạy bằng chính Claude Code nên chịu cùng trần với Claude.
   function ghiChuGioiHanCung(dsEngine) {
     const co = new Set(dsEngine || []);
     const phan = [];
-    if (co.has("claude")) phan.push(`Claude tối đa ${CLAUDE_WORKFLOW_TOI_DA} agent cùng lúc trong một workflow, ${CLAUDE_AGENT_MOI_WORKFLOW} agent mỗi workflow`);
+    const quaClaudeCode = [co.has("claude") && "Claude", co.has("deepseek") && "DeepSeek"].filter(Boolean);
+    if (quaClaudeCode.length)
+      phan.push(
+        `${quaClaudeCode.join(" và ")}${co.has("deepseek") ? " (Claude Code)" : ""} tối đa ${CLAUDE_WORKFLOW_TOI_DA} agent cùng lúc trong một workflow, ${CLAUDE_AGENT_MOI_WORKFLOW} agent mỗi workflow`,
+      );
     if (co.has("agy") || co.has("gemini-cli")) phan.push("Gemini không có nút giới hạn, con số chỉ nằm trong lời nhắn cho AI");
     return phan.length ? `Giới hạn cứng của công cụ: ${phan.join("; ")}.` : "";
   }

@@ -4,9 +4,13 @@
     claude: { ten: "Claude", chu: "C", mau: "av-claude", moTa: "Anthropic — giỏi suy luận, viết, code" },
     gemini: { ten: "Gemini", chu: "G", mau: "av-gemini", moTa: "Google — rộng kiến thức, nhanh nhạy" },
     gpt: { ten: "GPT", chu: "AI", mau: "av-gpt", moTa: "OpenAI — đa năng, sáng tạo" },
+    // AI thứ tư luôn đứng CUỐI (Claude giữ thẻ / nút đầu tiên).
+    deepseek: { ten: "DeepSeek", chu: "DS", mau: "av-deepseek", moTa: "DeepSeek — rẻ, nhanh, dùng API key" },
   };
   const DS_AI = Object.keys(AI);
-  const ENGINE_CHO_AI = { claude: ["claude"], gemini: ["agy", "gemini-cli"], gpt: ["codex"] };
+  const ENGINE_CHO_AI = { claude: ["claude"], gemini: ["agy", "gemini-cli"], gpt: ["codex"], deepseek: ["deepseek"] };
+  // Model rẻ, nhanh điền sẵn cho máy giả lập của Mô phỏng khi chọn AI giả lập (AI không có trong bảng: để trống = mặc định).
+  const MODEL_NHANH_GIA_LAP = { claude: "haiku", deepseek: "deepseek-flash" };
   const TOI_DA_KHUNG = 4;
 
   const $ = (s, goc = document) => goc.querySelector(s);
@@ -26,6 +30,7 @@
     AI,
     DS_AI,
     ENGINE_CHO_AI,
+    MODEL_NHANH_GIA_LAP,
     TOI_DA_KHUNG,
     $,
     $$,

@@ -25,7 +25,7 @@ const NGU_TOI_DA_MS = 60_000;
 const THU_LAI_THUC_MS = 30_000;
 const DINH_DANG_ANH_CHUP = "anh-chup-mo-phong/1";
 const NAM_TOI_DA_MS = 8.64e15;
-const TEN_AI = { claude: "Claude", gemini: "Gemini", gpt: "GPT" };
+const TEN_AI = { claude: "Claude", gemini: "Gemini", gpt: "GPT", deepseek: "DeepSeek" };
 
 const sao = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
 const CHUOI_SU_KIEN_TOI_DA = 20_000;
@@ -1138,7 +1138,7 @@ class PhienMoPhong extends EventEmitter {
 
   /**
    * Đổi AI điều khiển nhân vật (phiên CLI của nhân vật đó được làm mới; nhân vật đang "loi" được chạy lại).
-   * @param {Object<string, "claude"|"gemini"|"gpt">} anhXa
+   * @param {Object<string, "claude"|"gemini"|"gpt"|"deepseek">} anhXa
    */
   doiAi(anhXa = {}) {
     if (this.loiKhoiTao) return;

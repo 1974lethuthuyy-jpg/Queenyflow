@@ -10,8 +10,8 @@
 /* ==== Xóm Trọ AI 2.3.0 — token giao diện (thay khối styles.css:5-71) =================================
    Một nguồn cho cả Sáng và Tối nhờ light-dark() (Chromium 123+, Electron 45.5 = Chromium 156); chủ đề chỉ đổi
    color-scheme. GIỮ tên token cũ (--nen, --nen-2, --nen-3, --mat, --mat-2, --vien, --chu*, --nhan*, --nguoi-*, --claude,
-   --gemini, --gpt, --loi, --tot, --vang, --nen-code, --nen-terminal, --bong, --bo, --co-chu, --k): harness đọc --nen/--nhan,
-   JS chèn var(--claude|gemini|gpt|nhan|loi|id).
+   --gemini, --gpt, --deepseek, --loi, --tot, --vang, --nen-code, --nen-terminal, --bong, --bo, --co-chu, --k): harness đọc
+   --nen/--nhan, JS chèn var(--claude|gemini|gpt|deepseek|nhan|loi|id) và var(--<id>-chu).
    apDungGiaoDien (core.js:106-138) CHỈ còn ghi inline: --nen (nền tự chọn), --nhan, --nhan-2, --nguoi-a, --nguoi-b,
    --nhan-chu, --co-chu. Mọi bề mặt khác dẫn xuất từ var(--nen) nên nền tự chọn tự lan ra cả app.
    Giá trị đã tính (color-mix oklab):  TỐI  nen #141413 · ben #1a1a19 · the #1f1f1e · noi #252524 · code #080807
@@ -58,11 +58,15 @@
   --claude: #e07b53;
   --gemini: #5b8cff;
   --gpt: #19c39c;
+  --deepseek: #4d6bfe; /* xanh thương hiệu DeepSeek (không có trong logo.svg — logo giữ 3 màu) */
   /* chữ nhỏ mang màu AI / màu nhấn (tên AI, @nhắc, nút Chat riêng): chủ đề sáng dùng bản đậm hơn cho đủ tương phản
      (≥ 4.5:1, kể cả trong bong bóng tin của bạn). Avatar, chấm màu vẫn dùng màu gốc. */
   --claude-chu: light-dark(#9c4322, var(--claude));
   --gemini-chu: light-dark(#2a56c6, var(--gemini));
   --gpt-chu: light-dark(#0a6a54, var(--gpt));
+  /* DeepSeek: màu gốc chỉ 3.5–4.3:1 trên các nền của cả hai chủ đề → bản đậm (sáng, ≥ 5.7:1) / bản sáng hơn (tối,
+     ≥ 5.4:1 trên nền, thẻ, popover), cùng sắc độ 230° — lệch khỏi Gemini (222°) và màu nhấn Tím (247°) */
+  --deepseek-chu: light-dark(#3550d8, #7c92ff);
   --nhan-chu-nhe: light-dark(#5b4bd6, var(--nhan));
   --loi: light-dark(#c62f42, #ff6b81);
   --tot: light-dark(#11804f, #2bd49a);
@@ -768,20 +772,24 @@ body.an-thanh-ben .vung-lam-viec > .khung-phong:first-of-type .dau {
   color: var(--nhan);
 }
 
+/* Chat riêng: nhãn một dòng, 4 nút AI ở dòng dưới giãn đều cả hàng — nhãn + 4 nút không vừa một dòng của thanh bên
+   (272px, hẹp 244px). Chữ quá dài thì nút tự rút gọn "…" chứ không tràn ra ngoài thanh bên. */
 .hang-rieng {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 2px 4px;
   min-height: 34px;
-  padding: 0 4px 0 10px;
+  padding: 0 4px 6px 10px;
 }
 
 .hang-rieng .nhanh-nhan {
   display: flex;
   align-items: center;
   gap: 10px;
-  flex: 1;
+  flex: 1 0 100%;
   min-width: 0;
+  min-height: 30px;
   color: var(--chu);
   white-space: nowrap;
 }
@@ -791,9 +799,13 @@ body.an-thanh-ben .vung-lam-viec > .khung-phong:first-of-type .dau {
 }
 
 .nut-rieng {
-  flex: none;
+  flex: 1 1 auto;
+  min-width: 0;
   height: 24px;
   padding: 0 7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   border: 1px solid var(--vien);
   border-radius: var(--bo-vien);
   background: transparent;
@@ -813,6 +825,10 @@ body.an-thanh-ben .vung-lam-viec > .khung-phong:first-of-type .dau {
 
 .nut-rieng.r-gpt {
   color: var(--gpt-chu);
+}
+
+.nut-rieng.r-deepseek {
+  color: var(--deepseek-chu);
 }
 
 .nut-rieng:hover {
@@ -1599,6 +1615,10 @@ input.ten-phong:focus {
   background: linear-gradient(135deg, #22d1a7, #0f9d7a);
 }
 
+.av-deepseek {
+  background: linear-gradient(135deg, #5f7cff, #3550d8);
+}
+
 .av-nguoi {
   background: linear-gradient(135deg, var(--nguoi-a), var(--nguoi-b));
   color: var(--nhan-chu);
@@ -1643,6 +1663,10 @@ input.ten-phong:focus {
 
 .tin-gpt .tin-ten {
   color: var(--gpt-chu);
+}
+
+.tin-deepseek .tin-ten {
+  color: var(--deepseek-chu);
 }
 
 .tin-gio {
@@ -1883,6 +1907,10 @@ input.ten-phong:focus {
 
 .nhac-gpt {
   color: var(--gpt-chu);
+}
+
+.nhac-deepseek {
+  color: var(--deepseek-chu);
 }
 
 .nhac-all {
@@ -3471,6 +3499,10 @@ label.hang-bat {
   border-left: 3px solid var(--gpt);
 }
 
+.mp-noi.tin-deepseek .tin-than {
+  border-left: 3px solid var(--deepseek);
+}
+
 .mp-den {
   font-size: 12px;
   color: var(--chu-mo);
@@ -3548,6 +3580,10 @@ label.hang-bat {
 
 .ai-gpt .mp-prompt b {
   color: #3fe0b8;
+}
+
+.ai-deepseek .mp-prompt b {
+  color: #95a5ff;
 }
 
 .mp-cwd {
@@ -4009,6 +4045,11 @@ svg.svg-vong {
 
 .chu-vong.vong-gpt {
   fill: var(--gpt);
+}
+
+/* chữ "DS" nhỏ (8.5px): dùng bản chữ của DeepSeek — màu gốc chỉ ~4:1 trên nền thanh bên */
+.chu-vong.vong-deepseek {
+  fill: var(--deepseek-chu);
 }
 
 .vong-chip {
@@ -4504,9 +4545,18 @@ svg.svg-vong {
     --rong-ben: 244px;
   }
 
-  /* thanh bên hẹp: hàng Chat riêng chỉ còn biểu tượng + 3 nút */
-  .hang-rieng .nhanh-nhan > span {
-    display: none;
+  /* thanh bên hẹp: 4 nút Chat riêng khít hơn cho vừa một dòng (nhãn vẫn ở dòng riêng phía trên) */
+  .hang-rieng {
+    column-gap: 3px;
+  }
+
+  .nut-rieng {
+    padding: 0 4px;
+  }
+
+  /* 4 vòng hạn mức vừa 244px */
+  .nut-vong {
+    padding: 3px 4px;
   }
 
   .meo-keo {

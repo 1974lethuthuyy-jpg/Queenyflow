@@ -95,6 +95,13 @@ test("Dòng giới hạn cứng trong ngăn Tác vụ nền theo AI trong phòng
   assert.equal(gioiHan.ghiChuGioiHanCung([]), "");
 });
 
+test("Dòng giới hạn cứng: DeepSeek chạy bằng Claude Code nên cùng trần với Claude", () => {
+  assert.equal(gioiHan.ghiChuGioiHanCung(["deepseek"]), "Giới hạn cứng của công cụ: DeepSeek (Claude Code) tối đa 256 agent cùng lúc trong một workflow, 1000 agent mỗi workflow.");
+  const ca = gioiHan.ghiChuGioiHanCung(["claude", "agy", "codex", "deepseek"]);
+  assert.match(ca, /^Giới hạn cứng của công cụ: Claude và DeepSeek \(Claude Code\) tối đa 256 agent cùng lúc trong một workflow, 1000 agent mỗi workflow; Gemini không có nút giới hạn/);
+  assert.equal(ca.match(/256/g).length, 1, "không lặp lại dòng của Claude Code");
+});
+
 // ---------------------------------------------------------------- giao diện (phong-chat.js chạy trong vm, không DOM)
 function napPhongChat() {
   const AI = { claude: { ten: "Claude" }, gemini: { ten: "Gemini" }, gpt: { ten: "GPT" } };
