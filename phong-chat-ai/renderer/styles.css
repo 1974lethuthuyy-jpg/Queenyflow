@@ -5103,3 +5103,774 @@ svg.svg-vong {
     box-shadow: none;
   }
 }
+
+/* ==================================================================== BẢNG CHỌN MODEL KIỂU APP CHÍNH CHỦ (chon-model.js)
+   .cm-bang là một .popover (nền, viền, bóng, chất liệu Kính, tắt hiệu ứng khi giảm chuyển động dùng chung) với lề, góc, cỡ
+   riêng từng kiểu: .cm-claude (menu app Claude) · .cm-codex (bảng nhỏ Codex) · .cm-antigravity (danh sách Model) ·
+   .cm-deepseek. Bảng phụ (.cm-phu) là một .popover riêng cạnh bảng chính. Chỉ bố cục / cách bấm / chữ của app gốc —
+   font, màu, biểu tượng đều của app (không logo, không tài sản thương hiệu). */
+.cm-bang {
+  --cm-xanh: var(--nguoi-b);
+  --cm-tim: var(--nhan);
+  --cm-hong: light-dark(#b8329a, #ee6fd0);
+  --cm-dau: light-dark(color-mix(in oklab, var(--nguoi-b), #000 22%), var(--nguoi-b));
+  width: min(300px, calc(100vw - 16px));
+  padding: 6px;
+  gap: 0;
+  border-radius: 12px;
+  font-size: var(--co-ui);
+  overscroll-behavior: contain;
+}
+
+/* Kính: bảng chọn đặc hơn popover thường một chút (chữ nhỏ, nhiều dòng) — vẫn mờ nền như kính */
+@media not ((prefers-reduced-transparency: reduce) or (prefers-contrast: more)) {
+  :root[data-chat-lieu="kinh"]:not([data-kinh="tat"]):not([data-kinh-to="mau"]) .cm-bang {
+    --kinh-to: light-dark(rgb(252 252 253 / 0.8), rgb(30 30 34 / 0.82));
+  }
+}
+
+.cm-muc {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--bo-sm);
+  background: transparent;
+  color: var(--chu);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cm-muc:is(:hover, :focus) {
+  background: var(--nen-hover);
+  outline: none;
+}
+
+/* vòng tiêu điểm vẽ bên trong dòng (vòng ngoài chung của app chờm sang dòng bên / bảng phụ) */
+.cm-muc:focus-visible,
+.cm-ag-muc:focus-visible {
+  background: var(--nen-chon);
+  box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--nhan) 65%, transparent);
+}
+
+.cm-muc[aria-disabled="true"] {
+  cursor: default;
+}
+
+.cm-chu {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.cm-ten {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cm-ten > .icon {
+  flex: none;
+  color: var(--chu-phu);
+}
+
+.cm-chu small {
+  color: var(--chu-mo);
+  font-size: var(--co-ui-xs);
+  line-height: 1.4;
+}
+
+.cm-dau {
+  display: inline-grid;
+  flex: none;
+  color: var(--cm-dau);
+}
+
+.cm-phim {
+  flex: none;
+  min-width: 16px;
+  color: var(--chu-mo);
+  font-size: var(--co-ui-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.cm-phai {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--chu-mo);
+  font-size: var(--co-ui-sm);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cm-mui {
+  display: inline-grid;
+  flex: none;
+  margin-right: -4px;
+  color: var(--chu-mo);
+}
+
+.cm-ke {
+  flex: none;
+  height: 1px;
+  margin: 5px 8px;
+  background: var(--vien);
+}
+
+.cm-nhom {
+  flex: none;
+  padding: 8px 10px 3px;
+  color: var(--chu-mo);
+  font-size: var(--co-ui-xs);
+}
+
+.cm-ghi {
+  flex: none;
+  margin: 0;
+  padding: 6px 10px 8px;
+  color: var(--chu-mo);
+  font-size: var(--co-ui-sm);
+  line-height: 1.45;
+}
+
+.cm-ghi-nho,
+.cm-ghi-uc {
+  padding-top: 0;
+  font-size: var(--co-ui-xs);
+}
+
+.cm-huy-hieu {
+  flex: none;
+  padding: 0 8px;
+  border-radius: var(--bo-vien);
+  background: var(--nen-chon);
+  color: var(--chu-phu);
+  font-size: 11px;
+  line-height: 19px;
+  white-space: nowrap;
+}
+
+.cm-huy-hieu.cm-canh-bao {
+  background: color-mix(in oklab, var(--vang) 16%, transparent);
+  color: var(--vang);
+}
+
+/* công tắc kiểu iOS (chỉ để nhìn — cả dòng là menuitemcheckbox / switch) */
+.cm-cong-tac {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  border-radius: var(--bo-vien);
+  background: light-dark(rgb(27 27 25 / 0.16), rgb(255 255 255 / 0.2));
+  box-shadow: inset 0 0 0 1px light-dark(rgb(27 27 25 / 0.08), transparent);
+  transition: background-color 0.18s ease;
+}
+
+.cm-cong-tac::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+  transition: transform 0.18s ease;
+}
+
+.cm-cong-tac.bat {
+  background: var(--cm-xanh);
+}
+
+.cm-cong-tac.bat::before {
+  transform: translateX(14px);
+}
+
+/* hai mục riêng của app ở cuối bảng: nhỏ và mờ hơn */
+.cm-cuoi {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+}
+
+.cm-muc-phu {
+  min-height: 30px;
+  padding-block: 4px;
+  color: var(--chu-phu);
+  font-size: var(--co-ui-sm);
+}
+
+.cm-muc-phu .cm-cong-tac {
+  transform: scale(0.85);
+}
+
+/* ô tự gõ tên model */
+.cm-o-go {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  padding: 4px 6px 6px;
+}
+
+.cm-o-go .cm-o-model {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  font-size: var(--co-ui-sm);
+}
+
+.cm-nut-luu {
+  flex: none;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--vien-dam);
+  border-radius: var(--bo-sm);
+  background: transparent;
+  color: var(--chu);
+  font: inherit;
+  font-size: var(--co-ui-sm);
+  cursor: pointer;
+}
+
+.cm-nut-luu:is(:hover, :focus) {
+  background: var(--nen-hover);
+  outline: none;
+}
+
+/* ---- Claude: menu bo 12px; bảng Mức nỗ lực rộng hơn; dòng Ultracode = tiêu đề + mô tả hai dòng + công tắc */
+.cm-claude.cm-phu-effort {
+  width: min(332px, calc(100vw - 16px));
+}
+
+.cm-muc-cao {
+  align-items: flex-start;
+  padding-block: 8px;
+}
+
+.cm-muc-cao .cm-ten {
+  font-weight: 600;
+}
+
+.cm-muc-cao .cm-cong-tac {
+  margin-top: 2px;
+}
+
+/* ---- Codex: bảng nhỏ bo 16px — tiêu đề mức (màu theo mức), model ›, ↻, thanh trượt dải màu + nút ∞ */
+.cm-codex {
+  width: min(268px, calc(100vw - 16px));
+  padding: 10px 8px 6px;
+  border-radius: 16px;
+}
+
+.cm-codex.cm-phu {
+  width: min(292px, calc(100vw - 16px));
+  padding: 6px;
+  border-radius: 14px;
+}
+
+.cm-cx-dau {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 34px 0;
+}
+
+.cm-cx-tieu-de {
+  color: var(--chu-phu);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+  transition: color 0.2s ease;
+}
+
+.cm-cx-tieu-de[data-muc="low"] {
+  color: color-mix(in oklab, var(--cm-xanh) 50%, var(--chu-phu));
+}
+
+.cm-cx-tieu-de[data-muc="medium"] {
+  color: var(--cm-xanh);
+}
+
+.cm-cx-tieu-de[data-muc="high"] {
+  color: color-mix(in oklab, var(--cm-xanh), var(--cm-tim));
+}
+
+.cm-cx-tieu-de:is([data-muc="xhigh"], [data-muc="ultra"]) {
+  color: var(--nhan-chu-nhe);
+}
+
+.cm-cx-tieu-de[data-muc="max"] {
+  color: var(--cm-hong);
+}
+
+.cm-cx-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--bo-sm);
+  background: transparent;
+  color: var(--chu-mo);
+  font: inherit;
+  font-size: var(--co-ui-sm);
+  cursor: pointer;
+}
+
+.cm-cx-model:is(:hover, :focus),
+.cm-cx-model[aria-expanded="true"] {
+  background: var(--nen-hover);
+  color: var(--chu);
+  outline: none;
+}
+
+.cm-cx-dat-lai {
+  position: absolute;
+  top: -2px;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--chu-mo);
+  cursor: pointer;
+}
+
+.cm-cx-dat-lai:is(:hover, :focus) {
+  background: var(--nen-hover);
+  color: var(--chu);
+  outline: none;
+}
+
+.cm-cx-hang {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 14px 4px 12px;
+}
+
+.cm-truot {
+  --cao: 30px;
+  position: relative;
+  flex: 0 1 180px;
+  min-width: 120px;
+  height: var(--cao);
+  border-radius: var(--bo-vien);
+  background: var(--nen-chon);
+  box-shadow: inset 0 0 0 1px var(--vien);
+  cursor: pointer;
+  touch-action: none;
+  outline: none;
+}
+
+.cm-truot:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--vien), var(--vong-focus);
+}
+
+/* phần đã kéo: dải xanh → tím → hồng neo theo cả thanh (mức thấp chỉ thấy phần xanh) */
+.cm-truot-day {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--cao) + (100% - var(--cao)) * var(--vt));
+  overflow: hidden;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--cm-xanh), var(--cm-tim) 55%, var(--cm-hong)) 0 0 / 180px 100% no-repeat;
+  transition: width 0.16s ease, filter 0.2s ease;
+}
+
+/* đốm lấp lánh dày dần về phía mức cao */
+.cm-truot-sao {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 180px;
+  background-image:
+    radial-gradient(circle at 20% 30%, #fff 0 0.8px, transparent 1.3px),
+    radial-gradient(circle at 75% 65%, #fff 0 0.6px, transparent 1.1px),
+    radial-gradient(circle at 45% 85%, rgb(255 255 255 / 0.9) 0 0.7px, transparent 1.2px),
+    radial-gradient(circle at 60% 10%, rgb(255 255 255 / 0.8) 0 0.5px, transparent 1px);
+  background-size: 13px 11px, 19px 17px, 29px 23px, 7px 29px;
+  background-position: 0 0, 5px 3px, 11px 7px, 2px 13px;
+  -webkit-mask-image: linear-gradient(90deg, transparent 6%, rgb(0 0 0 / 0.5) 45%, #000 92%);
+  mask-image: linear-gradient(90deg, transparent 6%, rgb(0 0 0 / 0.5) 45%, #000 92%);
+  opacity: calc(0.2 + 0.8 * var(--vt));
+}
+
+.cm-truot[data-muc="mac-dinh"] .cm-truot-day {
+  filter: saturate(0.3);
+  opacity: 0.7;
+}
+
+.cm-truot[data-muc="ultra"] {
+  box-shadow: inset 0 0 0 1px var(--vien), 0 0 16px -3px color-mix(in oklab, var(--cm-tim) 75%, transparent);
+}
+
+.cm-truot-num {
+  position: absolute;
+  top: 3px;
+  left: calc(3px + (100% - var(--cao)) * var(--vt));
+  width: calc(var(--cao) - 6px);
+  height: calc(var(--cao) - 6px);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35), 0 0 0 0.5px rgb(0 0 0 / 0.1);
+  transition: left 0.16s ease;
+}
+
+.cm-vo-cuc {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1.5px solid var(--vien-dam);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--chu-phu);
+  cursor: pointer;
+}
+
+.cm-vo-cuc:is(:hover, :focus) {
+  background: var(--nen-hover);
+  color: var(--chu);
+  outline: none;
+}
+
+.cm-vo-cuc:focus-visible {
+  box-shadow: var(--vong-focus);
+}
+
+.cm-vo-cuc[aria-pressed="true"] {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--cm-xanh), var(--cm-tim) 55%, var(--cm-hong));
+  color: #fff;
+  box-shadow: 0 0 14px -2px color-mix(in oklab, var(--cm-tim) 75%, transparent);
+}
+
+.cm-vo-cuc[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ---- Antigravity: dòng đang chọn = tên · mức nỗ lực (bấm để đổi) · ⓘ · ✓ */
+.cm-ag-hang {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding-right: 10px;
+  border-radius: var(--bo-sm);
+}
+
+.cm-ag-hang > .cm-muc {
+  flex: 1;
+  min-width: 0;
+}
+
+/* rê / tiêu điểm vào tên model đang chọn: sáng cả dòng (mức, ⓘ, ✓ nằm cùng dòng) */
+.cm-ag-hang:has(> .cm-muc:is(:hover, :focus)) {
+  background: var(--nen-hover);
+}
+
+.cm-ag-hang > .cm-muc:is(:hover, :focus) {
+  background: transparent;
+}
+
+.cm-ag-muc {
+  flex: none;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: var(--bo-xs);
+  background: transparent;
+  color: var(--chu-mo);
+  font: inherit;
+  font-size: var(--co-ui-sm);
+  cursor: pointer;
+}
+
+.cm-ag-muc:is(:hover, :focus),
+.cm-ag-muc[aria-expanded="true"] {
+  background: var(--nen-chon);
+  color: var(--chu);
+  outline: none;
+}
+
+.cm-ag-i,
+.cm-ag-co-dinh {
+  display: inline-grid;
+  flex: none;
+  color: var(--chu-mo);
+  cursor: help;
+}
+
+.cm-hm-con {
+  flex: none;
+  color: var(--chu-phu);
+  font-size: var(--co-ui-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.cm-vong {
+  flex: none;
+}
+
+/* ---- DeepSeek: thẻ model + nút chia đoạn "Suy nghĩ" */
+.cm-deepseek {
+  padding: 8px;
+  border-radius: 14px;
+}
+
+.cm-the {
+  align-items: flex-start;
+  margin-bottom: 6px;
+  padding: 9px 12px;
+  border: 1px solid var(--vien);
+  border-radius: var(--bo-dong);
+}
+
+.cm-the .cm-ten {
+  font-weight: 600;
+}
+
+.cm-the[aria-checked="true"] {
+  border-color: color-mix(in oklab, var(--deepseek) 65%, transparent);
+  background: color-mix(in oklab, var(--deepseek) 10%, transparent);
+}
+
+.cm-the .cm-dau {
+  color: var(--deepseek-chu);
+}
+
+.cm-doan {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  margin: 2px 2px 6px;
+  padding: 3px;
+  border-radius: var(--bo-vien);
+  background: var(--nen-chon);
+}
+
+.cm-doan-muc {
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--bo-vien);
+  background: transparent;
+  color: var(--chu-phu);
+  font: inherit;
+  font-size: var(--co-ui-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cm-doan-muc:is(:hover, :focus) {
+  color: var(--chu);
+  outline: none;
+}
+
+.cm-doan-muc:focus-visible {
+  box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--nhan) 70%, transparent);
+}
+
+.cm-doan-muc[aria-checked="true"] {
+  background: light-dark(#fff, rgb(255 255 255 / 0.16));
+  color: var(--chu);
+  box-shadow: 0 1px 3px light-dark(rgb(0 0 0 / 0.14), rgb(0 0 0 / 0.45));
+}
+
+/* ---- nhãn tóm tắt: chip AI ở đầu khung và nút model ở ô soạn tin của phòng chat riêng */
+:is(.chip-tv, .cm-nut-soan) .cm-tt-them {
+  color: var(--nhan-chu-nhe);
+}
+
+.chip-tv .tv-ket-noi {
+  padding: 0 5px;
+  border: 1px solid var(--vien-dam);
+  border-radius: var(--bo-vien);
+  color: var(--chu-phu);
+  font-size: 10.5px;
+  line-height: 15px;
+}
+
+.cm-nut-soan {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 46%;
+  height: 32px;
+  padding: 0 8px 0 11px;
+  border: 0;
+  border-radius: var(--bo-vien);
+  background: transparent;
+  color: var(--chu);
+  font: inherit;
+  font-size: var(--co-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cm-nut-soan:hover,
+.cm-nut-soan[aria-expanded="true"] {
+  background: var(--nen-hover);
+}
+
+.cm-nut-soan:focus-visible {
+  outline: none;
+  box-shadow: var(--vong-focus);
+}
+
+.cm-nut-soan > .icon {
+  flex: none;
+  color: var(--chu-mo);
+}
+
+.cm-nut-chu {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cm-nut-soan .cm-tt-model {
+  font-weight: 500;
+}
+
+.cm-nut-soan .cm-tt-muc {
+  color: var(--chu-mo);
+}
+
+/* đầu khung chưa đủ rộng cho bốn chip đủ nhãn: chip chỉ ghi tên model (nhãn đủ nằm trong title của chip, trong bảng chọn
+   và ở nút model của ô soạn) để chip thành viên không bị cắt; dưới 640px chip ẩn hẳn nhãn (quy tắc ở phần khung hẹp) */
+@container (max-width: 1080px) {
+  .chip-tv :is(.cm-tt-muc, .cm-tt-them) {
+    display: none;
+  }
+}
+
+/* khung hẹp: nút ở ô soạn bỏ chữ mức nỗ lực (giữ Ultracode / Ultra / Nhanh; dài quá thì "…") */
+@container (max-width: 500px) {
+  .cm-nut-soan .cm-tt-muc {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cm-cong-tac,
+  .cm-cong-tac::before,
+  .cm-truot-day,
+  .cm-truot-num,
+  .cm-cx-tieu-de {
+    transition: none;
+  }
+}
+
+/* tương phản cao của Windows: màu hệ thống, viền rõ; công tắc / thanh trượt tự vẽ bằng màu hệ thống */
+@media (forced-colors: active) {
+  /* nền kính trong suốt giữ nguyên độ trong ở chế độ này (màu bị ép nhưng alpha giữ): bảng chọn tô đặc */
+  html:root .popover.cm-bang {
+    background: Canvas;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .cm-muc:is(:hover, :focus),
+  .cm-doan-muc:is(:hover, :focus),
+  :is(.cm-cx-model, .cm-cx-dat-lai, .cm-ag-muc, .cm-vo-cuc, .cm-nut-luu):focus {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .cm-cong-tac,
+  .cm-truot,
+  .cm-vo-cuc {
+    forced-color-adjust: none;
+  }
+
+  .cm-cong-tac {
+    background: Canvas;
+    box-shadow: inset 0 0 0 1px CanvasText;
+  }
+
+  .cm-cong-tac::before {
+    background: CanvasText;
+    box-shadow: none;
+  }
+
+  .cm-cong-tac.bat {
+    background: Highlight;
+  }
+
+  .cm-cong-tac.bat::before {
+    background: HighlightText;
+  }
+
+  .cm-truot {
+    background: Canvas;
+    box-shadow: inset 0 0 0 1px CanvasText;
+  }
+
+  .cm-truot-day {
+    background: Highlight;
+    filter: none;
+    opacity: 1;
+  }
+
+  .cm-truot-sao {
+    display: none;
+  }
+
+  .cm-truot-num {
+    background: HighlightText;
+    box-shadow: 0 0 0 1px CanvasText;
+  }
+
+  .cm-vo-cuc {
+    border-color: ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+  }
+
+  .cm-vo-cuc[aria-pressed="true"] {
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .cm-vo-cuc[aria-disabled="true"] {
+    border-color: GrayText;
+    color: GrayText;
+  }
+
+  .cm-doan-muc[aria-checked="true"],
+  .cm-the[aria-checked="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

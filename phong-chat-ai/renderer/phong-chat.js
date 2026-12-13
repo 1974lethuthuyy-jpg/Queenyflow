@@ -15,10 +15,11 @@
   const TEN_EFFORT = { "": "Mặc định", low: "Thấp", medium: "Vừa", high: "Cao", xhigh: "Rất cao", max: "Tối đa", ultra: "Siêu cao", ultracode: "Ultracode (nhiều agent)" };
   PCA.TEN_QUYEN = TEN_QUYEN;
   PCA.TEN_EFFORT = TEN_EFFORT;
-  // Claude ở mức "Ultracode": nỗ lực tối đa + tự dựng dynamic workflow (nhiều agent). Chỉ chạy khi phòng có công cụ.
+  // Claude bật Ultracode: tự dựng dynamic workflow (nhiều agent), đi với mức nỗ lực nào cũng được (công tắc riêng
+  // cd.ultracode; dữ liệu cũ: effort "ultracode" = Tối đa + Ultracode). Chỉ chạy khi phòng có công cụ.
   PCA.claudeUltracode = () => {
     const c = PCA.duLieu.caiDat.ai.claude;
-    return c?.engine === "claude" && c.effort === "ultracode";
+    return c?.engine === "claude" && (c.ultracode === true || c.effort === "ultracode");
   };
   PCA.GHI_ULTRACODE = "Ultracode: Claude tự lập kế hoạch rồi chia việc cho nhiều agent chạy song song (dynamic workflows), nỗ lực Tối đa. Tốn rất nhiều hạn mức. Chỉ chạy trong phòng có mức quyền từ 👁 Chỉ đọc trở lên.";
   // Nhãn mức nỗ lực trên tin nhắn: Ultracode không bật được (phòng chỉ trò chuyện / tài khoản không hỗ trợ) thì là max.
@@ -612,7 +613,7 @@
   async function hoiMotAi(p, id, run) {
     run.aiDangLam = id;
     run.ma = maMoi();
-    run.live = { id, chu: "", buoc: [], ghiChu: "", suyNghi: "", viec: null, batDauLuc: Date.now(), model: PCA.nhanModel(id), agent: new Map() };
+    run.live = { id, chu: "", buoc: [], ghiChu: "", suyNghi: "", viec: null, batDauLuc: Date.now(), model: PCA.nhanModel(id, p), agent: new Map() };
     PCA.yeuCau.set(run.ma, { onSuKien: (ev) => xuLySuKien(p.id, run, ev) });
     PCA.capNhatPhong(p.id, "live");
     await PCA.luuNgay();
@@ -975,87 +976,37 @@
       if (!p) return;
       this.e["ten-phong"].value = p.ten;
       this.e["bieu-tuong-phong"].innerHTML = p.rieng ? PCA.avatar(p.rieng, "nho") : PCA.icon("message-circle", 18);
+      // Chip AI giữ nguyên phần tử giữa các lần vẽ (chỉ đổi nội dung): bảng chọn model đang mở vẫn neo đúng chỗ.
       const tv = this.e["thanh-vien"];
-      tv.textContent = "";
+      const cu = new Map([...tv.children].map((c) => [c.dataset.ai, c]));
       const ds = p.rieng ? [p.rieng] : PCA.aiDangBat();
-      for (const id of ds) {
+      ds.forEach((id, i) => {
+        let chip = cu.get(id);
+        cu.delete(id);
+        if (!chip) {
+          chip = el("button", "chip-tv");
+          chip.type = "button";
+          chip.dataset.ai = id;
+          chip.setAttribute("aria-haspopup", PCA.chonModel.kieuMenu(id) === "codex" ? "dialog" : "menu");
+          chip.setAttribute("aria-expanded", "false");
+          chip.addEventListener("click", () => PCA.chonModel.mo(chip, id, { phong: this.phong }));
+        }
         const nghi = !p.rieng && p.thanhVien?.[id] === false;
-        const nhan = PCA.nhanModel(id);
+        const ketNoi = PCA.nhanKetNoi(id);
         const coHanMuc = PCA.phanTramCaoNhat?.(id);
         const vong = coHanMuc !== null && coHanMuc !== undefined ? `<span class="vong-chip muc-${PCA.mucDo(coHanMuc)}">${PCA.svgVong(id, 18, false)}</span>` : "";
-        const chip = el("button", `chip-tv${nghi ? " tat" : ""}`, `${PCA.avatar(id)}<span>${AI[id].ten}</span>${nhan ? `<small>${maHoa(nhan)}</small>` : ""}${vong}<span class="mui-xuong">${PCA.icon("chevron-down", 14)}</span>`);
-        chip.type = "button";
-        chip.title = `${AI[id].ten}: chọn model, mức nỗ lực${p.rieng ? "" : ", có mặt trong phòng"}${PCA.moTaHanMuc ? `\n${PCA.moTaHanMuc(id)}` : ""}`;
-        chip.addEventListener("click", () => this.moChonModel(chip, id));
-        tv.appendChild(chip);
-      }
+        chip.className = `chip-tv${nghi ? " tat" : ""}`;
+        chip.innerHTML = `${PCA.avatar(id)}<span>${AI[id].ten}</span><small class="tv-tom-tat">${PCA.chonModel.htmlTomTat(id, p)}</small>${
+          ketNoi ? `<small class="tv-ket-noi">${maHoa(ketNoi)}</small>` : ""
+        }${vong}<span class="mui-xuong">${PCA.icon("chevron-down", 14)}</span>`;
+        chip.title = `${AI[id].ten}: ${PCA.nhanModel(id, p)}\nBấm để chọn model, mức nỗ lực${p.rieng ? "" : ", có mặt trong phòng"}${PCA.moTaHanMuc ? `\n${PCA.moTaHanMuc(id)}` : ""}`;
+        if (tv.children[i] !== chip) tv.insertBefore(chip, tv.children[i] || null);
+      });
+      for (const c of cu.values()) c.remove();
+      PCA.chonModel.capNhatKhung(this);
       const nhieu = PCA.bocCuc.khung.length > 1;
       this.e["nut-dong-khung"].hidden = !nhieu;
       this.e["nut-tach"].hidden = PCA.bocCuc.khung.length >= PCA.TOI_DA_KHUNG;
-    }
-
-    moChonModel(neo, id) {
-      const p = this.phong;
-      const cd = PCA.duLieu.caiDat.ai[id];
-      const eng = PCA.engine[cd.engine] || { models: [["", "Mặc định"]], efforts: [""] };
-      const hop = el("div", "pop-model");
-      const coModel = eng.models.some(([v]) => v === (cd.model || ""));
-      hop.innerHTML = `<div class="pop-dau">${PCA.avatar(id)}<div><b>${AI[id].ten}</b><br><small>${maHoa(eng.ten || "")}</small></div></div>
-        <label>Model<select class="pm-model">${eng.models.map(([v, t]) => `<option value="${maHoa(v)}">${maHoa(t)}</option>`).join("")}<option value="__khac">Khác… (tự gõ)</option></select></label>
-        <input class="pm-model-khac" placeholder="Tên model, ví dụ claude-opus-5-5" ${coModel ? "hidden" : ""} value="${coModel ? "" : maHoa(cd.model || "")}">
-        <label>Mức nỗ lực (suy nghĩ)<select class="pm-effort">${(eng.efforts || [""]).map((v) => `<option value="${v}">${TEN_EFFORT[v] || v}${v && v !== "ultracode" ? ` (${v})` : ""}</option>`).join("")}</select></label>
-        <p class="pm-ghi pm-ultracode" hidden>🧩 ${maHoa(PCA.GHI_ULTRACODE)}</p>
-        ${p && !p.rieng ? `<label class="hang-bat"><input type="checkbox" class="pm-co-mat" ${p.thanhVien?.[id] === false ? "" : "checked"}> Có mặt trong phòng này</label>` : ""}
-        <p class="pm-ghi">${
-          id === "claude"
-            ? "Fable 5.2 (mạnh nhất): gói Max/Ultra được dùng tới 50% hạn mức tuần, quá thì tính vào usage credits; gói Pro luôn tính vào usage credits (tốn thêm tiền)."
-            : id === "gemini" && cd.engine === "agy"
-              ? "Gemini chạy lần lượt từng lượt (tránh lỗi của Antigravity)."
-              : id === "deepseek"
-                ? "DeepSeek trả tiền theo lượng dùng bằng API key DeepSeek; phòng có công cụ chạy trong Claude Code."
-                : ""
-        }</p>
-        <button type="button" class="nut-phu pm-nang-cao">Kết nối & cài đặt nâng cao…</button>`;
-      const chonModel = hop.querySelector(".pm-model");
-      const oKhac = hop.querySelector(".pm-model-khac");
-      chonModel.value = coModel ? cd.model || "" : "__khac";
-      const chonEffort = hop.querySelector(".pm-effort");
-      chonEffort.value = (eng.efforts || []).includes(cd.effort || "") ? cd.effort || "" : "";
-      const ghiUc = hop.querySelector(".pm-ultracode");
-      ghiUc.hidden = chonEffort.value !== "ultracode";
-      const luu = () => {
-        PCA.luu();
-        for (const v of PCA.khung.values()) {
-          v.capNhat?.("dau");
-          v.veCongCu?.();
-        }
-      };
-      chonModel.addEventListener("change", () => {
-        oKhac.hidden = chonModel.value !== "__khac";
-        if (chonModel.value !== "__khac") {
-          cd.model = chonModel.value;
-          luu();
-        } else oKhac.focus();
-      });
-      oKhac.addEventListener("change", () => {
-        cd.model = oKhac.value.trim();
-        luu();
-      });
-      chonEffort.addEventListener("change", () => {
-        cd.effort = chonEffort.value;
-        ghiUc.hidden = cd.effort !== "ultracode";
-        luu();
-      });
-      hop.querySelector(".pm-co-mat")?.addEventListener("change", (e) => {
-        p.thanhVien = { ...p.thanhVien, [id]: e.target.checked };
-        luu();
-        this.veChipGui();
-      });
-      hop.querySelector(".pm-nang-cao").addEventListener("click", () => {
-        PCA.dongPopover();
-        PCA.moHopKetNoi(id);
-      });
-      PCA.moPopover(neo, hop, { rong: 300 });
     }
 
     veCongCu() {
@@ -1089,8 +1040,8 @@
       ca.closest("label").title = chat
         ? "Chọn mức quyền cao hơn 'Chỉ trò chuyện' để AI chia việc cho agent con"
         : ca.indeterminate
-          ? "Claude đang ở mức Ultracode nên trong phòng này Claude LUÔN được chia việc cho nhiều agent (Workflow), kể cả khi ô này tắt.\nĐổi nỗ lực của Claude khỏi Ultracode nếu không muốn. Bật ô này để GPT / Gemini / DeepSeek cũng được chia agent.\nSố agent chạy cùng lúc: nút Agents → mục Giới hạn song song (cuối bảng)."
-          : `Cho phép AI chia việc ra nhiều agent con chạy song song (Claude Agent/Workflow, DeepSeek Agent, Codex spawn_agent, Antigravity subagent)\nSố agent chạy cùng lúc: nút Agents → mục Giới hạn song song (cuối bảng).${ucClaude ? "\nClaude đang ở mức Ultracode: luôn được chia agent." : ""}`;
+          ? "Claude đang bật Ultracode nên trong phòng này Claude LUÔN được chia việc cho nhiều agent (Workflow), kể cả khi ô này tắt.\nTắt Ultracode (chip Claude → Mức nỗ lực) nếu không muốn. Bật ô này để GPT / Gemini / DeepSeek cũng được chia agent.\nSố agent chạy cùng lúc: nút Agents → mục Giới hạn song song (cuối bảng)."
+          : `Cho phép AI chia việc ra nhiều agent con chạy song song (Claude Agent/Workflow, DeepSeek Agent, Codex spawn_agent, Antigravity subagent)\nSố agent chạy cùng lúc: nút Agents → mục Giới hạn song song (cuối bảng).${ucClaude ? "\nClaude đang bật Ultracode: luôn được chia agent." : ""}`;
       const kn = this.e["bat-ket-noi"];
       const toan = p.quyen === "toan";
       kn.checked = toan || !!p.dungKetNoi;
@@ -1107,7 +1058,7 @@
       const khongHoTro = PCA.aiTrongPhong(p).filter((id) => khongMayTinh(id, p.quyen));
       const ds = [];
       if (p.quyen === "toan") ds.push("⚡ Toàn quyền: AI có thể làm mọi thứ trên máy này.");
-      if (ucClaude && chat) ds.push("🧩 Ultracode cần mức quyền 👁 Chỉ đọc trở lên — ở mức Chỉ trò chuyện, Claude trả lời ở nỗ lực Tối đa, không chia agent.");
+      if (ucClaude && chat) ds.push("🧩 Ultracode cần mức quyền 👁 Chỉ đọc trở lên — ở mức Chỉ trò chuyện, Claude trả lời như thường, không chia agent.");
       if ((p.mayTinh?.trinhDuyet || p.mayTinh?.manHinh) && !chat && khongHoTro.length) {
         const chiToan = khongHoTro.filter((x) => PCA.engine[PCA.duLieu.caiDat.ai[x]?.engine]?.mayTinhChiToan);
         const khong = khongHoTro.filter((x) => !chiToan.includes(x));

@@ -508,17 +508,18 @@
     if (c) c.className = `cham-trang-thai ${tot ? "tot" : bat.length ? "loi" : ""}`;
   };
 
-  // Nhãn model/effort ngắn cho chip.
-  PCA.nhanModel = (id) => {
+  // Cách kết nối (Ultraconnector): "API" = trả theo lượng dùng bằng API key; "API→gói" = API trước, hết tiền dùng gói tháng.
+  PCA.nhanKetNoi = (id) => {
     const cd = PCA.duLieu.caiDat.ai[id] || {};
-    const eng = PCA.engine[cd.engine] || {};
-    const m = (eng.models || []).find(([v]) => v === (cd.model || ""));
-    const tenModel = cd.model ? (m ? m[1].split(" — ")[0] : cd.model) : "";
-    // "ultracode" không phải mức nỗ lực thường: hiện nhãn đầy đủ "Ultracode (nhiều agent)".
-    const effort = cd.effort === "ultracode" ? PCA.TEN_EFFORT?.ultracode || "Ultracode" : cd.effort;
-    // Cách kết nối (Ultraconnector): "API" = trả theo lượng dùng bằng API key; "API→gói" = API trước, hết tiền dùng gói tháng.
-    const ketNoi = eng.chiApi ? "" : cd.ketNoi === "api" ? "API" : cd.ketNoi === "tu-dong" ? "API→gói" : "";
-    return [tenModel, effort, ketNoi].filter(Boolean).join(" · ");
+    if (PCA.engine[cd.engine]?.chiApi) return "";
+    return cd.ketNoi === "api" ? "API" : cd.ketNoi === "tu-dong" ? "API→gói" : "";
+  };
+  // Nhãn ngắn của chip AI / tin đang trả lời: tóm tắt kiểu app chính chủ (chon-model.js, vd. "Opus 5.5 Cao hơn ·
+  // Ultracode", "6.3 Astra Ultra") + cách kết nối. phong: phòng 💬 Chỉ trò chuyện không ghi Ultracode (không chạy ở đó).
+  PCA.nhanModel = (id, phong) => {
+    const cd = PCA.duLieu.caiDat.ai[id] || {};
+    const tomTat = PCA.chonModel?.tomTat(id, cd, PCA.engine[cd.engine] || {}, { phong }) || "";
+    return [tomTat, PCA.nhanKetNoi(id)].filter(Boolean).join(" · ");
   };
 
   // ---------------------------------------------------------------- nút cuộn xuống cuối
@@ -644,7 +645,7 @@
     cn.onMoPhong((t) => PCA.moPhongTuThongBao(t?.phongId));
   };
 
-  // Popover dùng chung (chọn model, nhân vật…). Đóng khi bấm ra ngoài / Esc.
+  // Popover dùng chung (thư mục, nhân vật, hạn mức…). Đóng khi bấm ra ngoài / Esc. Bảng chọn model: chon-model.js.
   let popHienTai = null;
   PCA.moPopover = (neo, noiDung, { rong = 300 } = {}) => {
     PCA.dongPopover();

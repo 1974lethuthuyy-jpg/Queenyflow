@@ -96,7 +96,7 @@ function moHop({ nenTang = "win32", claude = {}, deepseek = {}, themApi = {}, kh
   const ngu = { window: win, document: taiLieu, console, setTimeout, clearTimeout, confirm: (...a) => xacNhan(...a) };
   win.document = taiLieu;
   vm.createContext(ngu);
-  for (const f of ["giao-dien-chuan.js", "core.js", "bieu-tuong.js", "hop-thoai.js"]) vm.runInContext(fs.readFileSync(path.join(RENDERER, f), "utf8"), ngu, { filename: f });
+  for (const f of ["giao-dien-chuan.js", "core.js", "bieu-tuong.js", "chon-model.js", "hop-thoai.js"]) vm.runInContext(fs.readFileSync(path.join(RENDERER, f), "utf8"), ngu, { filename: f });
   const PCA = win.PCA;
   PCA.TEN_EFFORT = {};
   PCA.GHI_ULTRACODE = "";
@@ -312,7 +312,7 @@ test("Ultraconnector: thẻ Claude mặc định 'Gói tháng' — ẩn khung AP
   assert.match(the.querySelector(".ghi-api").textContent, /Hết tiền thì AI báo lỗi/);
   await the.querySelector(".che-do").kichHoat("change", { target: { value: "tu-dong" } });
   assert.match(the.querySelector(".ghi-api").textContent, /tự trả lời bằng gói tháng/);
-  assert.equal(h.PCA.nhanModel("claude"), "API→gói", "chip model ghi rõ cách kết nối");
+  assert.equal(h.PCA.nhanModel("claude"), "Opus 5.5 · API→gói", "chip model ghi rõ cách kết nối");
   h.PCA.duLieu.caiDat.ai.claude.ketNoi = "api";
   h.PCA.duLieu.caiDat.ai.claude.model = "fable";
   assert.match(h.PCA.nhanModel("claude"), / · API$/);
@@ -382,7 +382,8 @@ test("Ultraconnector: DeepSeek chỉ có 'API key' (ô chọn bị khóa), khôn
   const tt = ds.querySelector(".trang-thai");
   assert.match(tt.textContent, /^Claude Code: chưa có trên máy — chỉ cần cho phòng có công cụ/);
   assert.equal(tt.className, "trang-thai chu-mo");
-  assert.equal(h.PCA.nhanModel("deepseek"), "", "DeepSeek luôn là API: chip không cần ghi thêm");
+  assert.equal(h.PCA.nhanKetNoi("deepseek"), "", "DeepSeek luôn là API: chip không cần ghi thêm");
+  assert.equal(h.PCA.nhanModel("deepseek"), "V4.1 Flash");
   // Claude ở chế độ gói tháng: nút Đăng nhập vẫn hiện.
   assert.equal(h.the.querySelector(".dang-nhap").hidden, false);
 });
