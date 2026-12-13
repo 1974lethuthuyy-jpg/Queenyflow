@@ -58,10 +58,20 @@ Mỗi AI: trên thẻ của AI đó bấm lần lượt các nút "Cài đặt",
 3. MODEL & MỨC NỖ LỰC
 ---------------------
 Bấm vào chip tên AI ở đầu phòng (hoặc trong Kết nối AI):
-- Model: Claude (Opus / Sonnet / Haiku / Fable…), Gemini (Gemini 4 Argon / Neon…), GPT (GPT-6.2 Sol / Astra…),
-  hoặc "Khác…" để tự gõ tên model mới.
+- Model: Claude (Opus 5.5 — khuyên dùng, mặc định của gói / Sonnet / Haiku / Fable 5.2 — mạnh nhất…), Gemini
+  (Gemini 4 Neon / Carbon / Hydrogen, Claude Opus 5.5 / Sonnet 5.5 chạy trong Antigravity, Orchestrator…), GPT
+  (GPT-6.3 Astra — mới, mạnh nhất / GPT-6.2 Sol / GPT-6.2 Astra…), hoặc "Khác…" để tự gõ tên model mới.
+  - Gemini 4 Argon đã bị Google gỡ khỏi gói Pro/Ultra (Gemini 4 Carbon thay thế): đang chọn Argon thì đổi model khác.
+  - Claude Opus / Sonnet 5.5 trong Antigravity chỉ có ở gói Google AI Pro trả phí (không phải dùng thử) và Ultra.
+  - Gemini CLI không còn nhận đăng nhập Google AI Pro/Ultra cá nhân (từ 18/06/2026) — gói cá nhân, kể cả Ultra, dùng
+    Antigravity CLI; Gemini CLI chỉ dành cho API key Gemini, Vertex AI hoặc Code Assist. Model Gemini 4 trong Gemini CLI
+    cần API key trả phí / Vertex.
+  - GPT-6.3 Astra cần Codex CLI 0.177.1 trở lên (bấm Cài đặt để cập nhật). GPT-5.5 không còn chạy bằng tài khoản
+    ChatGPT, chỉ dùng được với API key.
 - Mức nỗ lực (suy nghĩ): Thấp / Vừa / Cao / Rất cao / Tối đa… — càng cao càng thông minh nhưng chậm và tốn lượt.
-  Lưu ý: Fable 5.2 của Claude tính vào "usage credits" (tốn thêm tiền ngoài gói).
+  Orchestrator của Antigravity không có mức nỗ lực: app tự chạy không kèm mức đã chọn và báo một lần.
+  Lưu ý Fable 5.2 của Claude: gói Max/Ultra được dùng Fable tới 50% hạn mức tuần, quá thì tính vào "usage credits"
+  (tốn thêm tiền ngoài gói); gói Pro thì Fable luôn tính vào usage credits.
 - 🧩 Ultracode (nhiều agent) — chỉ có ở Claude: nỗ lực Tối đa + Claude tự lập kế hoạch rồi chia việc cho nhiều
   agent chạy song song (dynamic workflows của Claude Code). TỐN RẤT NHIỀU HẠN MỨC, hợp với việc lớn.
   Chỉ chạy trong phòng có mức quyền từ 👁 Chỉ đọc trở lên (ở 💬 Chỉ trò chuyện, Claude không có công cụ nào nên
